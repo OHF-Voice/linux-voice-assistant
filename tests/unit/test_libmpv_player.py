@@ -46,6 +46,16 @@ class TestInit:
         assert mock_mpv.call_args.kwargs["sub"] is False
         assert mock_mpv.call_args.kwargs["audio_display"] is False
 
+    def test_no_silence_is_played_before_a_sound(self):
+        with patch("linux_voice_assistant.player.libmpv.mpv.MPV", return_value=MagicMock()) as mock_mpv:
+            from linux_voice_assistant.player.libmpv import LibMpvPlayer
+
+            LibMpvPlayer()
+
+        options = [call.args[0] for call in mock_mpv.return_value.__setitem__.call_args_list]
+        assert "audio-stream-silence" not in options
+        assert "audio_stream_silence" not in mock_mpv.call_args.kwargs
+
 
 class TestVolumeLog:
     def test_logger_name_contains_player_name(self):
