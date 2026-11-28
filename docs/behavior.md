@@ -177,6 +177,14 @@ A second announcement replaces the first one. A media player announcement asks f
 
 Timers are created by voice ("set a timer for 5 minutes") and managed by Home Assistant. LVA keeps its own list of all timers, with the statuses of Home Assistant (`active`, `paused`, `finished`, `cancelled`), counts them down itself and rings them. The list is stored in `preferences.json` on every change, so it outlives a lost connection and a restart of LVA.
 
+> **Note:** To get its timer list back from Home Assistant after a reconnect, LVA calls the action `timer_list.get_timers` (see "Merge with the list of Home Assistant" below). Home Assistant performs it only if *Allow the device to perform Home Assistant actions* is turned on in the options of the ESPHome integration for this device (Settings → Devices & services → ESPHome → the LVA device → Configure). If it is off, Home Assistant rejects the call and logs an error on every connect, for example:
+>
+> ```
+> ERROR (MainThread) [homeassistant.components.esphome.manager] LVA - 4c77cbd4bc00: Service call timer_list.get_timers: with data {} rejected; If you trust this device and want to allow access for it to make Home Assistant service calls, you can enable this functionality in the options flow
+> ```
+>
+> Timers still work without it. Only timer events that Home Assistant sent while LVA was disconnected are missed. Turn the option on to stop the error and get the timer list after every connect.
+
 | Event | What happens |
 |-------|--------------|
 | Timer started / updated | The timer is added to the list or its end time is set again. A timer that Home Assistant reports as paused is kept with the time it had left and does not count down. Peripherals receive `timer_ticking` / `timer_updated` with the remaining time (for example to show a countdown on LEDs). |
