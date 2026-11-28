@@ -83,7 +83,8 @@
         "echo": true,
         "reveal": "always",
         "focus": false,
-        "panel": "dedicated"
+        "panel": "dedicated",
+        "close": true
       },
       "problemMatcher": []
     }
