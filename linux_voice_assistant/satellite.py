@@ -32,7 +32,6 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     VoiceAssistantConfigurationResponse,
     VoiceAssistantEventResponse,
     VoiceAssistantExternalWakeWord,
-    VoiceAssistantRequest,
     VoiceAssistantSetConfiguration,
     VoiceAssistantTimerEventResponse,
     VoiceAssistantWakeWord,
@@ -65,6 +64,7 @@ from .home_assistant_time import check_clock_offset, clock_offset, request_time_
 from .home_assistant_timers import GET_TIMERS_TIMEOUT_SECONDS, get_timers_request
 from .models import DetectionResult, ServerState
 from .peripheral_api import LVAEvent
+from .pipeline_start import pipeline_start_request
 from .timers import TimerEvent
 from .wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word_detection import has_active_wake_word
@@ -894,14 +894,14 @@ class VoiceSatelliteProtocol(APIServer):
     def _start_audio_streaming(self, wake_word_phrase: str) -> None:
         """Start streaming audio during wake sound detection."""
         _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s'", wake_word_phrase)
-        self.send_messages([VoiceAssistantRequest(start=True, wake_word_phrase=wake_word_phrase)])
+        self.send_messages([pipeline_start_request(wake_word_phrase)])
         self._is_streaming_audio = True
         self._emit(LVAEvent.LISTENING)
 
     def _on_wakeup_sound_finished(self, wake_word_phrase: str) -> None:
         """Callback invoked when the wakeup chime finishes; begin STT streaming."""
         _LOGGER.debug("Wakeup sound finished, sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s'", wake_word_phrase)
-        self.send_messages([VoiceAssistantRequest(start=True, wake_word_phrase=wake_word_phrase)])
+        self.send_messages([pipeline_start_request(wake_word_phrase)])
         self._is_streaming_audio = True
         self._emit(LVAEvent.LISTENING)
 
@@ -938,7 +938,7 @@ class VoiceSatelliteProtocol(APIServer):
     def _on_start_listening_sound_finished(self) -> None:
         """Callback invoked when the start-listening chime finishes; begin STT streaming."""
         _LOGGER.debug("Start-listening sound finished, sending VoiceAssistantRequest to Home Assistant with an empty wake_word_phrase")
-        self.send_messages([VoiceAssistantRequest(start=True, wake_word_phrase="")])
+        self.send_messages([pipeline_start_request("")])
         self._is_streaming_audio = True
         self._emit(LVAEvent.LISTENING)
 
@@ -999,7 +999,7 @@ class VoiceSatelliteProtocol(APIServer):
                     self.unduck()
                     return
                 _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
-                self.send_messages([VoiceAssistantRequest(start=True, wake_word_phrase=self._wake_word_phrase)])
+                self.send_messages([pipeline_start_request(self._wake_word_phrase)])
                 self._is_streaming_audio = True
                 _LOGGER.debug("Continued conversation started")
 
