@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Setup (incl. dev dependencies)",
+      "label": "Local - Setup",
       "type": "shell",
       "command": "./script/setup --dev",
       "group": "build",
@@ -16,7 +16,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Run Linter",
+      "label": "Local - Linter",
       "type": "shell",
       "command": "./script/lint",
       "group": "build",
@@ -29,7 +29,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Run Tests",
+      "label": "Local - Tests",
       "type": "shell",
       "command": "./script/tests",
       "group": "test",
@@ -42,24 +42,7 @@
       "problemMatcher": []
     },
     {
-      "label": "Run Application (Docker)",
-      "type": "shell",
-      "command": "docker-compose",
-      "args": ["-f", "docker-compose.dev.yml", "up"],
-      "group": "none",
-      "presentation": {
-        "echo": true,
-        "reveal": "always",
-        "focus": false,
-        "panel": "new"
-      },
-      "problemMatcher": [],
-      "options": {
-        "envFile": "${workspaceFolder}/.env"
-      }
-    },
-    {
-      "label": "Docker dev: down (remove orphans and volumes)",
+      "label": "Docker - DEV - shutdown & cleanup",
       "type": "shell",
       "command": "docker",
       "args": ["compose", "-f", "docker-compose.dev.yml", "down", "--remove-orphans", "-v"],
@@ -68,13 +51,13 @@
         "echo": true,
         "reveal": "always",
         "focus": false,
-        "panel": "shared",
-        "clear": true
+        "panel": "dedicated",
+        "close": true
       },
       "problemMatcher": []
     },
     {
-      "label": "Docker dev: up",
+      "label": "Docker - DEV - start",
       "type": "shell",
       "command": "docker",
       "args": ["compose", "-f", "docker-compose.dev.yml", "up"],
