@@ -1,5 +1,7 @@
-"""Unit tests for microphone.py: reconnecting recorder."""
+"""Unit tests for microphone.py: reconnecting recorder and detection of a microphone that stops delivering audio."""
 
+import asyncio
+import logging
 import sys
 from unittest.mock import MagicMock
 
@@ -46,7 +48,7 @@ class TestReconnectingRecorder:
         recorder = self._make_recorder(**{"record.return_value": block})
         mic = self._make_mic(recorder)
 
-        with microphone.ReconnectingRecorder(mic, 1, 1024) as rec:
+        with microphone.ReconnectingRecorder(mic, 1, 1024, microphone.MicrophoneActivity()) as rec:
             assert rec.record(1024) is block
 
         mic.recorder.assert_called_once_with(samplerate=16000, channels=1, blocksize=1024)
@@ -61,7 +63,7 @@ class TestReconnectingRecorder:
         healthy = self._make_recorder(**{"record.return_value": block})
         mic = self._make_mic(failed, healthy)
 
-        with microphone.ReconnectingRecorder(mic, 1, 1024) as rec:
+        with microphone.ReconnectingRecorder(mic, 1, 1024, microphone.MicrophoneActivity()) as rec:
             assert rec.record(1024) is block
 
         failed.__exit__.assert_called_once()
@@ -76,7 +78,7 @@ class TestReconnectingRecorder:
         healthy = self._make_recorder(**{"record.return_value": block})
         mic = self._make_mic(failed, OSError("device busy"), healthy)
 
-        with microphone.ReconnectingRecorder(mic, 1, 1024) as rec:
+        with microphone.ReconnectingRecorder(mic, 1, 1024, microphone.MicrophoneActivity()) as rec:
             assert rec.record(1024) is block
 
         assert mic.recorder.call_count == 3
@@ -91,7 +93,7 @@ class TestReconnectingRecorder:
         healthy = self._make_recorder(**{"record.return_value": block})
         mic = self._make_mic(failed, OSError("device busy"), healthy)
 
-        with microphone.ReconnectingRecorder(mic, 1, 1024) as rec:
+        with microphone.ReconnectingRecorder(mic, 1, 1024, microphone.MicrophoneActivity()) as rec:
             assert rec.record(1024) is block
 
         assert sleeps == [2.0]
@@ -104,12 +106,50 @@ class TestReconnectingRecorder:
         failed = self._make_recorder(**{"record.side_effect": RuntimeError("Recording failed, stream is in status FAILED")})
         mic = self._make_mic(failed, OSError("gone"), OSError("still gone"))
 
-        with microphone.ReconnectingRecorder(mic, 1, 1024) as rec:
+        with microphone.ReconnectingRecorder(mic, 1, 1024, microphone.MicrophoneActivity()) as rec:
             with pytest.raises(RuntimeError, match="Test Mic.*did not recover"):
                 rec.record(1024)
 
         assert sleeps == [2.0]
         assert mic.recorder.call_count == 3
+
+    def test_reports_pending_read_while_recording(self, microphone):
+        activity = microphone.MicrophoneActivity()
+        seen = []
+        recorder = self._make_recorder(**{"record.side_effect": lambda _frames: seen.append(activity.pending_read) or make_audio_chunk()})
+        mic = self._make_mic(recorder)
+
+        with microphone.ReconnectingRecorder(mic, 1, 1024, activity) as rec:
+            rec.record(1024)
+            rec.record(1024)
+
+        assert seen == [2, 3]
+        assert activity.pending_read is None
+
+    def test_reports_pending_read_while_opening(self, microphone):
+        activity = microphone.MicrophoneActivity()
+        seen = []
+        recorder = self._make_recorder(**{"__enter__.side_effect": lambda: seen.append(activity.pending_read)})
+        mic = self._make_mic(recorder)
+
+        with microphone.ReconnectingRecorder(mic, 1, 1024, activity):
+            assert activity.pending_read is None
+
+        assert seen == [1]
+
+    def test_clears_pending_read_when_recording_fails(self, microphone, monkeypatch):
+        monkeypatch.setattr(microphone.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(microphone.sc, "get_microphone", lambda mic_id: mic)
+
+        activity = microphone.MicrophoneActivity()
+        failed = self._make_recorder(**{"record.side_effect": RuntimeError("Recording failed, stream is in status FAILED")})
+        mic = self._make_mic(failed, OSError("gone"), OSError("still gone"))
+
+        with microphone.ReconnectingRecorder(mic, 1, 1024, activity) as rec:
+            with pytest.raises(RuntimeError):
+                rec.record(1024)
+
+        assert activity.pending_read is None
 
     def test_keeps_old_mic_object_without_id(self, microphone, monkeypatch):
         get_mic = MagicMock()
@@ -119,6 +159,153 @@ class TestReconnectingRecorder:
         mic.name = "Test Mic"
         mic.recorder.return_value = self._make_recorder()
 
-        microphone.ReconnectingRecorder(mic, 1, 1024)._refresh_mic()
+        microphone.ReconnectingRecorder(mic, 1, 1024, microphone.MicrophoneActivity())._refresh_mic()
 
         get_mic.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# MicrophoneActivity
+# ---------------------------------------------------------------------------
+
+
+def test_activity_has_no_pending_read_at_start(microphone):
+    assert microphone.MicrophoneActivity().pending_read is None
+
+
+def test_activity_reports_pending_read_until_finished(microphone):
+    activity = microphone.MicrophoneActivity()
+    activity.start_read()
+    assert activity.pending_read == 1
+    activity.finish_read()
+    assert activity.pending_read is None
+
+
+def test_activity_numbers_every_read(microphone):
+    activity = microphone.MicrophoneActivity()
+    activity.start_read()
+    activity.finish_read()
+    activity.start_read()
+    assert activity.pending_read == 2
+
+
+# ---------------------------------------------------------------------------
+# check_microphone / is_microphone_stalled
+# ---------------------------------------------------------------------------
+
+
+def test_check_counts_same_pending_read(microphone):
+    check = microphone.check_microphone(microphone.MicrophoneCheck(pending_read=4, checks=2), 4)
+    assert check == microphone.MicrophoneCheck(pending_read=4, checks=3)
+
+
+def test_check_starts_again_for_new_read(microphone):
+    check = microphone.check_microphone(microphone.MicrophoneCheck(pending_read=4, checks=9), 5)
+    assert check == microphone.MicrophoneCheck(pending_read=5, checks=0)
+
+
+def test_check_starts_again_when_not_waiting(microphone):
+    check = microphone.check_microphone(microphone.MicrophoneCheck(pending_read=4, checks=9), None)
+    assert check == microphone.MicrophoneCheck(pending_read=None, checks=0)
+
+
+def test_waited_seconds_counts_checks(microphone):
+    assert microphone.MicrophoneCheck(pending_read=1, checks=3).waited_seconds(0.5) == 1.5
+
+
+@pytest.mark.parametrize(
+    ("pending_read", "checks", "stalled"),
+    [
+        (1, 1, False),
+        (1, 2, True),
+        (None, 2, False),
+    ],
+)
+def test_stalled_only_when_same_read_reaches_timeout(microphone, pending_read, checks, stalled):
+    check = microphone.MicrophoneCheck(pending_read=pending_read, checks=checks)
+    assert microphone.is_microphone_stalled(check, interval=5.0, timeout=10.0) is stalled
+
+
+# ---------------------------------------------------------------------------
+# watch_microphone
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def instant_sleep(microphone, monkeypatch):
+    """Let the watchdog loop run without waiting, but still yield to the event loop."""
+    real_sleep = asyncio.sleep
+    monkeypatch.setattr(microphone.asyncio, "sleep", lambda _s: real_sleep(0))
+
+
+@pytest.mark.usefixtures("instant_sleep")
+async def test_watchdog_calls_on_stall_and_logs_once(microphone, caplog):
+    activity = microphone.MicrophoneActivity()
+    activity.start_read()
+    on_stall = MagicMock()
+
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.microphone"):
+        await asyncio.wait_for(microphone.watch_microphone(activity, "Test Mic", on_stall, interval=1.0, timeout=3.0), timeout=1)
+
+    on_stall.assert_called_once_with()
+    assert "Microphone watchdog started for 'Test Mic' (check every 1.0 s, timeout 3.0 s)" in caplog.text
+    errors = [record.getMessage() for record in caplog.records if record.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert errors[0].startswith("No audio from microphone 'Test Mic' for at least 3.0 s (timeout 3.0 s).")
+
+
+@pytest.mark.usefixtures("instant_sleep")
+async def test_watchdog_keeps_running_while_reads_finish(microphone):
+    activity = microphone.MicrophoneActivity()
+    on_stall = MagicMock()
+    task = asyncio.create_task(microphone.watch_microphone(activity, "Test Mic", on_stall, interval=1.0, timeout=3.0))
+
+    for _ in range(20):
+        activity.start_read()
+        await asyncio.sleep(0)
+        activity.finish_read()
+        await asyncio.sleep(0)
+
+    assert not task.done()
+    on_stall.assert_not_called()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+async def test_watchdog_counts_checks_not_clock_time(microphone, monkeypatch):
+    """Each check counts once, however long the process was frozen in between, so a paused process does not look stalled."""
+    sleeps = []
+
+    async def sleep_that_may_have_been_frozen(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) > 3:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(microphone.asyncio, "sleep", sleep_that_may_have_been_frozen)
+    activity = microphone.MicrophoneActivity()
+    activity.start_read()
+    on_stall = MagicMock()
+
+    with pytest.raises(asyncio.CancelledError):
+        await microphone.watch_microphone(activity, "Test Mic", on_stall, interval=1.0, timeout=3.0)
+
+    assert sleeps == [1.0, 1.0, 1.0, 1.0]
+    on_stall.assert_not_called()
+
+
+async def test_watchdog_checks_every_5_seconds_by_default(microphone, monkeypatch, caplog):
+    sleeps = []
+
+    async def recording_sleep(seconds):
+        sleeps.append(seconds)
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(microphone.asyncio, "sleep", recording_sleep)
+
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.microphone"):
+        with pytest.raises(asyncio.CancelledError):
+            await microphone.watch_microphone(microphone.MicrophoneActivity(), "Test Mic", MagicMock())
+
+    assert sleeps == [5.0]
+    assert "Microphone watchdog started for 'Test Mic' (check every 5.0 s, timeout 10.0 s)" in caplog.text

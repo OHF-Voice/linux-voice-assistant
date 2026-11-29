@@ -18,7 +18,7 @@ from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
 from .api_server import create_encryption_key_file, load_encryption_key_file
-from .microphone import ReconnectingRecorder
+from .microphone import MicrophoneActivity, ReconnectingRecorder, watch_microphone
 from .migrations import migrate_preferences
 from .models import Preferences, ServerState, initial_stop_word_threshold
 from .mpv_player import MpvMediaPlayer
@@ -689,12 +689,14 @@ async def main() -> None:
     # ------------------------------------------------------------------
     # Audio processing thread
     # ------------------------------------------------------------------
+    microphone_activity = MicrophoneActivity()
     process_audio_thread = threading.Thread(
         target=process_audio,
-        args=(state, mic, args.audio_input_block_size),
+        args=(state, mic, args.audio_input_block_size, microphone_activity),
         daemon=True,
     )
     process_audio_thread.start()
+    microphone_watchdog = loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
 
     # Auto discovery (zeroconf, mDNS)
     discovery = await start_discovery(
@@ -752,6 +754,7 @@ async def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        microphone_watchdog.cancel()
         countdown.cancel()
         if sendspin_stream_ducking is not None:
             sendspin_stream_ducking.cancel()
@@ -814,8 +817,14 @@ def _setup_logging(args: argparse.Namespace) -> None:
 # -----------------------------------------------------------------------------
 
 
-def process_audio(state: ServerState, mic, block_size: int):
-    """Process audio chunks from the microphone."""
+def process_audio(state: ServerState, mic, block_size: int, microphone_activity: MicrophoneActivity):
+    """
+    Process audio chunks from the microphone.
+    :param state: Shared server state.
+    :param mic: soundcard microphone to record from.
+    :param block_size: Frames per recorded block.
+    :param microphone_activity: Receives every wait for the microphone, for the microphone watchdog.
+    """
     n_channels = state.audio_input_channels
 
     wake_words: List[ActiveWakeWord] = []
@@ -834,7 +843,7 @@ def process_audio(state: ServerState, mic, block_size: int):
 
     try:
         _LOGGER.debug("Opening audio input device: %s", mic.name)
-        with ReconnectingRecorder(mic, n_channels, block_size) as mic_in:
+        with ReconnectingRecorder(mic, n_channels, block_size, microphone_activity) as mic_in:
             while True:
                 # Shape: (block_size, n_channels) for stereo, (block_size, 1) for mono.
                 raw = mic_in.record(block_size)  # float32, range [-1, 1]
@@ -962,8 +971,7 @@ def process_audio(state: ServerState, mic, block_size: int):
                     _LOGGER.exception("Unexpected error handling audio")
     except Exception:  # pylint: disable=broad-except
         _LOGGER.exception("Unexpected error processing audio, stopping because no audio can be recorded anymore")
-        logging.shutdown()
-        os._exit(1)  # pylint: disable=protected-access
+        _exit_without_microphone()
 
 
 # -----------------------------------------------------------------------------
@@ -979,6 +987,12 @@ def _float_to_pcm16(samples: np.ndarray, scalar: float) -> bytes:
     np.clip(scaled, -1.0, 1.0, out=scaled)
     scaled *= 32767.0
     return scaled.astype("<i2").tobytes()
+
+
+def _exit_without_microphone() -> None:
+    """Exit the whole process at once, so that Docker or systemd restarts it with a working microphone."""
+    logging.shutdown()
+    os._exit(1)  # pylint: disable=protected-access
 
 
 def run():
