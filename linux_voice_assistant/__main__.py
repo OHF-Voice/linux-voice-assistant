@@ -554,6 +554,9 @@ async def main() -> None:
         second_default_wake_word_id=args.wake_model_2,
     )
 
+    if default_wake_words_loaded:
+        preferences.default_wake_words_pending = True
+
     # TODO: allow openWakeWord for "stop"
     stop_model = load_stop_model(list(reversed(loaded_wake_words.dirs)), args.stop_model)
     assert stop_model is not None

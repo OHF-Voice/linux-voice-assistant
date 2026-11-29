@@ -47,6 +47,8 @@ No real microphone, speaker or Home Assistant is involved. The tests show that L
 
 `peripheral_api/` tests the peripheral WebSocket API the way a peripheral uses it, modelled on `examples/Peripheral web console`: the same registrations (light, button, button lock), the same commands and the events the console reacts to. They run against a second LVA instance (`peripheral_lva`), because registering entities adds them to the device and makes LVA reconnect Home Assistant once, which would change the entity list the other tests check. One test needs a ringing timer that stops after 3 s (`--timer-max-ring-seconds 3`), so it runs against a third instance (`auto_stop_lva`). Run them alone with `./script/e2e tests/e2e/peripheral_api`, they have their own job `LVA-Peripheral-API-V1` in `e2e-tests.yml`.
 
+`test_wake_word_select.py` checks that Home Assistant's wake word selects show the active wake words when it sets LVA up. `HomeAssistantSetup` in `fake_ha.py` rebuilds Home Assistant's side: it fetches the configuration only on connect and after sending a selection, its two selects follow the rules of `esphome/select.py` and miss the first fetch when the device is set up, and it connects again when LVA closes the connection. Each test gets its own LVA with an empty preferences file (`fresh_lva`), like a new installation.
+
 `test_sendspin.py` checks how each `--sendspin-player-duck-mode` ducks a Sendspin player while the assistant listens. Each mode runs against its own LVA instance (`sendspin_stop`, `sendspin_duck`) with a fake Sendspin player. The test of `pulse` (the default) is skipped: it needs a sound stream named `sendspin-cli` in the test environment, see #639.
 
 ## Fixtures
