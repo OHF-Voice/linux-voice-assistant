@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from linux_voice_assistant.sendspin_player import SendspinPlayer, SendspinStatus, parse_status
+from linux_voice_assistant.sendspin.player import SendspinPlayer, SendspinStatus, parse_status
 
 
 class FakePlayer:
