@@ -40,7 +40,7 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
 
 @pytest.fixture(scope="session")
 def virtual_audio() -> Iterator[VirtualAudio]:
-    missing = [tool for tool in ("pactl", "paplay", "parec") if shutil.which(tool) is None]
+    missing = [tool for tool in ("pactl", "paplay", "parec", "pacat") if shutil.which(tool) is None]
     if missing:
         pytest.skip(f"PulseAudio tools missing: {missing}")
     if subprocess.run(["pactl", "info"], check=False, capture_output=True).returncode != 0:
@@ -126,6 +126,12 @@ def sendspin_stop(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPath
 def sendspin_duck(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory) -> Iterator[SendspinSetup]:
     """LVA with --sendspin-player-duck-mode duck and a fake Sendspin player that plays."""
     yield from _sendspin_setup("duck", tmp_path_factory)
+
+
+@pytest.fixture(scope="session")
+def sendspin_pulse(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory) -> Iterator[SendspinSetup]:
+    """LVA with --sendspin-player-duck-mode pulse and a fake Sendspin player that plays. The tests start its sound stream themselves."""
+    yield from _sendspin_setup("pulse", tmp_path_factory)
 
 
 @pytest.fixture
