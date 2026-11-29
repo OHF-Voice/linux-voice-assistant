@@ -37,7 +37,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Soundcard name for input device | Autodetected |
+| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Without it, the default input of PulseAudio/PipeWire at startup is used, see [behavior.md](behavior.md#basics-two-audio-channels) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
 | `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`) | `pulse` |
