@@ -5,8 +5,8 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 from linux_voice_assistant.models import Preferences
-from linux_voice_assistant.pulse_stream_ducker import PulseStreamDucker, StreamDuck
-from linux_voice_assistant.sendspin_bridge import create_sendspin_player, start_sendspin_bridge
+from linux_voice_assistant.sendspin.pulse_stream_ducker import PulseStreamDucker, StreamDuck
+from linux_voice_assistant.sendspin.bridge import create_sendspin_player, start_sendspin_bridge
 from tests.unit.conftest import make_state
 
 
