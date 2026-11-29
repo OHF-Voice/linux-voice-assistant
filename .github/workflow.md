@@ -60,6 +60,10 @@ Builds images for pull requests using the PR number as tag.
 ghcr.io/ohf-voice/linux-voice-assistant:pr-<pr-number>
 ```
 
+## Issue labels
+
+[issue-labels.yaml](.github/workflows/issue-labels.yaml) runs when an issue is opened or edited. Both issue templates (`.github/ISSUE_TEMPLATE/`: "Report a bug" and "Submit a finished feature") start with a "Type of issue" list, with the box of the template already ticked. The workflow sets the label of the ticked box (`bug`, `new-feature` or `enhancement`) and removes the other two. With no box or several boxes ticked it leaves the labels alone. Feature ideas and questions go to the Discussions, see `config.yml`.
+
 ## Breaking change log
 
 Migration notes for breaking changes are collected in `breaking_change.md` (never edited by hand). The helper is `.github/scripts/breaking_change.py`.
