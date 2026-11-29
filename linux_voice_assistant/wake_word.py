@@ -196,7 +196,7 @@ def load_wake_models(
     :param first_default_wake_word_id: ID of the default model which is loaded if no others are specified.
     :param second_default_wake_word_id: ID (or base name) of the model for the second slot, loaded together with the default model. Empty means none.
         It is skipped with a log message if it is unknown, fails to load or equals the first default model.
-    :return: Tuple with (dictionary of loaded models, active wake word IDs in slot order, whether the default fallback was used).
+    :return: Tuple with (dictionary of loaded models, active wake word IDs in slot order, whether the default wake words were loaded).
     """
     active_wake_words: List[str] = []
     wake_models: Dict[str, Union[MicroWakeWord, OpenWakeWord]] = {}
@@ -238,9 +238,9 @@ def load_wake_models(
     _LOGGER.debug("Loaded %d wake models successfully", len(wake_models))
     _LOGGER.debug("Active wake words: %s", active_wake_words)
 
-    fallback_used = not active_wake_word_ids or not wake_models
+    default_wake_words_loaded = not active_wake_word_ids or not wake_models
 
-    return wake_models, active_wake_words, fallback_used
+    return wake_models, active_wake_words, default_wake_words_loaded
 
 
 def load_stop_model(wake_word_dirs: List[Path], stop_model_id: str) -> Optional[MicroWakeWord]:

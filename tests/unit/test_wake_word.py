@@ -382,7 +382,7 @@ class TestLoadWakeModels:
         assert "okay_nabu" in models
         assert fallback is True
 
-    def test_fallback_used_is_false_when_requested_loaded(self, tmp_path):
+    def test_default_wake_words_loaded_is_false_when_requested_loaded(self, tmp_path):
         available, _ = self._make_available(tmp_path)
         from linux_voice_assistant.wake_word import load_wake_models
 
