@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     )
     from .mpv_player import MpvMediaPlayer
     from .satellite import VoiceSatelliteProtocol
-    from .sendspin_player import SendspinPlayer
+    from .sendspin.player import SendspinPlayer
 
 _LOGGER = logging.getLogger(__name__)
 
