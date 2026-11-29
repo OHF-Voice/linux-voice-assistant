@@ -9,13 +9,19 @@ from the event loop.
 
 The watchdog counts its own checks instead of comparing clock times, so a process that was frozen as a whole
 (``docker pause``, a stopped debugger) is not taken for a stuck microphone.
+
+The audio server offers two kinds of input devices: real microphones and monitor sources, which record what a speaker
+plays. soundcard's ``default_microphone()`` also returns a monitor source, for example when no microphone is
+connected, and LVA would then listen to its own speaker (issue #671). ``select_default_microphone()`` never chooses
+a monitor as default, ``find_input_device()`` still finds one chosen by name, and ``input_device_lines()`` lists the
+two kinds separately. The caller does the lookups in the audio server and passes the devices in.
 """
 
 import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Iterable, List, Optional, Union
 
 import numpy as np
 import soundcard as sc
@@ -25,6 +31,105 @@ _LOGGER = logging.getLogger(__name__)
 MIC_RETRY_DELAY_SECONDS = 2.0
 CHECK_INTERVAL_SECONDS = 5.0
 STALL_TIMEOUT_SECONDS = 10.0
+
+
+MicrophoneLookup = Callable[..., Any]
+"""soundcard's ``get_microphone(id, include_loopback=...)``: returns the device or raises ``IndexError``."""
+
+
+@dataclass(frozen=True)
+class InputDevices:
+    """Input devices of the audio server, split by kind."""
+
+    microphones: tuple
+    """Devices that record from a microphone or another real input."""
+    monitors: tuple
+    """Monitor sources, which record what a speaker plays."""
+
+
+def is_monitor(device: Any) -> bool:
+    """
+    Tell whether an input device is a monitor source.
+    :param device: soundcard microphone.
+    """
+    return bool(getattr(device, "isloopback", False))
+
+
+def split_input_devices(devices: Iterable[Any]) -> InputDevices:
+    """
+    Split input devices into microphones and monitor sources, keeping their order.
+    :param devices: soundcard microphones, including monitor sources (``all_microphones(include_loopback=True)``).
+    """
+    devices = list(devices)
+    return InputDevices(
+        microphones=tuple(device for device in devices if not is_monitor(device)),
+        monitors=tuple(device for device in devices if is_monitor(device)),
+    )
+
+
+def input_device_lines(devices: InputDevices) -> List[str]:
+    """
+    Describe the input devices for the device list and for error messages, microphones first.
+    :param devices: Input devices of the audio server.
+    """
+    lines = ["Microphones:"]
+    lines += _device_lines(devices.microphones)
+    lines.append("Monitor sources (record what a speaker plays, only used when chosen with --audio-input-device):")
+    lines += _device_lines(devices.monitors)
+    return lines
+
+
+def find_input_device(requested: Union[str, int], lookup: MicrophoneLookup, required: bool = True) -> Optional[Any]:
+    """
+    Find the input device given with ``--audio-input-device``, microphones first, then monitor sources.
+    :param requested: Device id, name or part of a name.
+    :param lookup: soundcard's ``get_microphone``.
+    :param required: False if the assistant can run without a microphone (``--output-only``).
+    :return: The device, or None if neither a microphone nor a monitor source matches. None is logged as an error,
+        or as a warning if no microphone is required.
+
+    Microphones are searched first, so a part of a name that matches a microphone and a monitor source (for example
+    ``Built-in Audio``) keeps choosing the microphone. A matching monitor source is used with a warning in the log.
+    """
+    for include_monitors in (False, True):
+        try:
+            device = lookup(requested, include_loopback=include_monitors)
+        except IndexError:
+            continue
+        if is_monitor(device):
+            _LOGGER.warning("Input device %r is the monitor source '%s': it records what a speaker plays, not a microphone", requested, device.name)
+        else:
+            _LOGGER.debug("Input device %r matched microphone '%s'", requested, device.name)
+        return device
+    _log_no_microphone(f"input device {requested!r} matches neither a microphone nor a monitor source", required)
+    return None
+
+
+def select_default_microphone(default: Optional[Any], devices: InputDevices, required: bool = True) -> Optional[Any]:
+    """
+    Choose the microphone to use without ``--audio-input-device``. Monitor sources are never chosen.
+    :param default: Default input of the audio server (soundcard's ``default_microphone()``), None if it has none.
+    :param devices: Input devices of the audio server.
+    :param required: False if the assistant can run without a microphone (``--output-only``).
+    :return: The default input if it is a microphone, otherwise the first microphone, or None if there is no
+        microphone. None is logged as an error, or as a warning if no microphone is required.
+    """
+    if default is not None and not is_monitor(default):
+        _LOGGER.debug("Using the default input '%s' as microphone", default.name)
+        return default
+    if devices.microphones:
+        microphone = devices.microphones[0]
+        if default is None:
+            _LOGGER.debug("The audio server reports no default input, using the first microphone '%s'", microphone.name)
+        else:
+            _LOGGER.warning(
+                "The default input '%s' is a monitor source (it records what a speaker plays) and is not used, using the first microphone '%s' instead",
+                default.name,
+                microphone.name,
+            )
+        return microphone
+    _log_no_microphone(f"the audio server offers no microphone ({len(devices.monitors)} monitor sources, used only with --audio-input-device)", required)
+    return None
 
 
 class MicrophoneActivity:
@@ -139,7 +244,7 @@ class ReconnectingRecorder:
         """Look up the microphone again, because the device object can be stale after a suspend or replug."""
         mic_id = getattr(self._mic, "id", None)
         if mic_id is not None:
-            self._mic = sc.get_microphone(mic_id)
+            self._mic = sc.get_microphone(mic_id, include_loopback=True)
 
 
 @dataclass(frozen=True)
@@ -214,3 +319,16 @@ async def watch_microphone(
             )
             on_stall()
             return
+
+
+def _device_lines(devices: tuple) -> List[str]:
+    if not devices:
+        return ["  (none)"]
+    return [f"  [{idx}] {device.name}" for idx, device in enumerate(devices)]
+
+
+def _log_no_microphone(reason: str, required: bool) -> None:
+    if required:
+        _LOGGER.error("No microphone found: %s. Exiting so that Docker or systemd tries again", reason)
+    else:
+        _LOGGER.warning("No microphone found: %s. Running without a microphone (output only): no wake word and no stop word", reason)
