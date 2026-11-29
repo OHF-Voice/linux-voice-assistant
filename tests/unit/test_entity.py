@@ -497,7 +497,7 @@ class TestMediaPlayerEntityAnnouncing:
 class TestMediaPlayerEntitySendspin:
     @staticmethod
     def _make(sendspin_state="playing", volume=1.0):
-        from linux_voice_assistant.sendspin_player import SendspinPlayer
+        from linux_voice_assistant.sendspin.player import SendspinPlayer
 
         entity = make_media_player(key=1, initial_volume=volume)
         entity.sendspin_player = MagicMock(spec=SendspinPlayer)
@@ -509,7 +509,7 @@ class TestMediaPlayerEntitySendspin:
 
     @staticmethod
     def _status(state="playing", volume=100, muted=False):
-        from linux_voice_assistant.sendspin_player import SendspinStatus
+        from linux_voice_assistant.sendspin.player import SendspinStatus
 
         return SendspinStatus(state=state, volume=volume, muted=muted)
 
