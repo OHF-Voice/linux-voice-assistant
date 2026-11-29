@@ -1,8 +1,18 @@
 ---
-name: Bug report
+name: "🐛 Report a bug"
 about: Something does not work as described in docs/behavior.md
 labels: bug
 ---
+
+## Type of issue
+
+<!--
+Tick exactly one box. CI sets the label from the ticked box.
+-->
+
+- [x] Bug (something does not work as described) — `bug`
+- [ ] New feature, submitted with a pull request — `new-feature`
+- [ ] Enhancement to an existing feature, submitted with a pull request — `enhancement`
 
 ## What happened?
 
