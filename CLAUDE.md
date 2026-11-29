@@ -10,6 +10,7 @@ Dense codebase map for AI agents. `AGENTS.md` (imported above) holds the rules; 
 |------|---------|------|
 | All unit tests | `./script/tests` | ~13 s (920 tests) |
 | End-to-end tests (real LVA, virtual mic/speaker, fake HA; needs PulseAudio, see `tests/e2e/README.md`) | `./script/e2e` (LVA tests: `--ignore=tests/e2e/peripheral_api`, peripheral API tests: `tests/e2e/peripheral_api`) | ~4.5 min (41 tests: 23 LVA, 18 peripheral API) |
+| Docker Compose smoke test (only when `docker-compose*.yml` or `docker-entrypoint.sh` changed, otherwise the PR job Docker-Compose-Test is enough; builds nothing: needs a built image, PulseAudio and Docker) | `LVA_IMAGE=<image> LVA_IMAGE_TAG=<tag> .github/scripts/compose_smoke_test.sh` (other ports: `COMPOSE_TEST_PORT=16053 COMPOSE_TEST_PERIPHERAL_PORT=16055`) | ~30 s |
 | One file / one test | `.venv/bin/python -m pytest tests/unit/test_satellite.py -k timer -q` | <1 s |
 | All lint | `./script/lint` | ~15 s |
 | Auto-format | `./script/lint_black --auto && ./script/lint_isort --auto` | |
