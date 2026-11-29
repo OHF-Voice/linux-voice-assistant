@@ -40,7 +40,7 @@ from google.protobuf import message
 
 from .api_server import APIServer
 from .mpv_player import MpvMediaPlayer
-from .sendspin_player import SendspinPlayer, SendspinStatus
+from .sendspin.player import SendspinPlayer, SendspinStatus
 from .util import call_all
 
 SENDSPIN_URI_PREFIX = "sendspin://"
