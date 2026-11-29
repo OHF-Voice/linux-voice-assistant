@@ -389,6 +389,26 @@ class TestLoadWakeModels:
         _, _, fallback = load_wake_models({"okay_nabu": available}, ["okay_nabu"], "okay_nabu")
         assert fallback is False
 
+    def test_default_wake_words_loaded_when_stored_wake_word_is_unknown(self, tmp_path):
+        available, _ = self._make_available(tmp_path)
+        from linux_voice_assistant.wake_word import load_wake_models
+
+        models, active, default_wake_words_loaded = load_wake_models({"okay_nabu": available}, ["unknown_word"], "okay_nabu")
+        assert list(models) == ["okay_nabu"]
+        assert active == ["okay_nabu"]
+        assert default_wake_words_loaded is True
+
+    def test_default_wake_words_loaded_when_stored_wake_word_fails_to_load(self, tmp_path):
+        default, _ = self._make_available(tmp_path, "okay_nabu")
+        broken, _ = self._make_available(tmp_path, "hey_jarvis")
+        broken.load.side_effect = OSError("broken model")
+        from linux_voice_assistant.wake_word import load_wake_models
+
+        models, active, default_wake_words_loaded = load_wake_models({"okay_nabu": default, "hey_jarvis": broken}, ["hey_jarvis"], "okay_nabu")
+        assert list(models) == ["okay_nabu"]
+        assert active == ["okay_nabu"]
+        assert default_wake_words_loaded is True
+
     def test_skips_unknown_wake_word_id(self, tmp_path):
         available, _ = self._make_available(tmp_path)
         from linux_voice_assistant.wake_word import load_wake_models

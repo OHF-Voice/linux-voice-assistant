@@ -222,7 +222,8 @@ def load_wake_models(
             except Exception as ex:
                 _LOGGER.error("❌ Failed to load wake model %s: %s", wake_word_id, ex, exc_info=True)
 
-    if not wake_models:
+    default_wake_words_loaded = not wake_models
+    if default_wake_words_loaded:
         # No models loaded, fall back to default model
         _LOGGER.debug("No wake models loaded, falling back to default model")
         first_id, first_model = _load_first_default_wake_word(available_wake_words, first_default_wake_word_id)
@@ -237,8 +238,6 @@ def load_wake_models(
 
     _LOGGER.debug("Loaded %d wake models successfully", len(wake_models))
     _LOGGER.debug("Active wake words: %s", active_wake_words)
-
-    default_wake_words_loaded = not active_wake_word_ids or not wake_models
 
     return wake_models, active_wake_words, default_wake_words_loaded
 
