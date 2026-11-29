@@ -238,7 +238,7 @@ Notes:
 
 The stop word (default model `stop`, configurable with `--stop-model`) is a safety word that is **only listened for when something is audible that you might want to cancel**:
 
-- while a spoken reply is playing,
+- while a spoken reply (the TTS output of the assistant's answer) is playing,
 - while an announcement is playing,
 - while the thinking sound is playing,
 - while a timer is ringing.
