@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from linux_voice_assistant.pulse_stream_ducker import (
+from linux_voice_assistant.sendspin.pulse_stream_ducker import (
     PulseStreamDucker,
     StreamDuck,
     StreamPlan,
