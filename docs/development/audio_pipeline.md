@@ -105,7 +105,7 @@ Everything from capture to `send_messages()` runs on one thread, the audio threa
 | Item | Value |
 |------|-------|
 | Library | `soundcard`, `mic.recorder(samplerate=16000, channels=N, blocksize=B)` |
-| Device | `--audio-input-device` (name or index), otherwise the default microphone |
+| Device | `--audio-input-device` (name or a part of it), otherwise the default input of PulseAudio/PipeWire at startup |
 | Sample rate | fixed 16 kHz |
 | Channels `N` | `--audio-input-channels` (1 or 2, default 1) |
 | Block size `B` | `--audio-input-block-size` (default 1024 samples, 64 ms at 16 kHz) |

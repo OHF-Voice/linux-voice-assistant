@@ -18,6 +18,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [Mute](#mute)
 - [Volume](#volume)
 - [Directories and files at startup](#directories-and-files-at-startup)
+- [Microphone failure](#microphone-failure)
 - [Peripheral API versions](#peripheral-api-versions)
 - [Connection to Home Assistant](#connection-to-home-assistant)
 - [Quick reference: what happens to music?](#quick-reference-what-happens-to-music)
@@ -33,7 +34,9 @@ LVA has two independent audio players that share one volume setting:
 | **Music player** | Media sent from Home Assistant (music, radio, `media_player.play_media` without `announce`) |
 | **Assistant player** | Wake / mute / unmute chimes, the thinking sound, spoken replies (TTS), announcements, timer ringing, button sounds |
 
-The music player can be sent to a different sound card with `--music-output-device`. By default both use `--audio-output-device`. `--audio-output-device` defaults to `pulse`, the default PulseAudio output (PulseAudio itself, or PipeWire through `pipewire-pulse`). A device name carries its mpv driver as a prefix (for example `pulse/...`) and that driver is used.
+The music player can be sent to a different sound card with `--music-output-device`. By default both use `--audio-output-device`. `--audio-output-device` defaults to `pulse`, the default PulseAudio output (PulseAudio itself, or PipeWire through `pipewire-pulse`). With `pulse` alone LVA names no device, so the sound server decides where the sound goes and the output follows a change of the default output while LVA runs, for example when a USB sound card is unplugged (observed with PipeWire). A device name carries its mpv driver as a prefix (for example `pulse/...`) and that driver is used.
+
+The microphone is chosen with `--audio-input-device`, by its name (or a part of it) from `--list-input-devices`. Without it, LVA uses the **default input** (default source) of PulseAudio/PipeWire, not the first entry of that list; the list does not mark which entry is the default. Unlike the output, LVA looks the default input up **once at startup** and then keeps recording from that device: if the default input is changed later, LVA does not follow the change until it is restarted. What happens when that device disappears is described under [Microphone failure](#microphone-failure).
 
 Both players start a sound as soon as the output accepts it; no silence is played ahead of it, and the sound is played to its end. When playback is paused, the player pauses its output stream instead of feeding it silence.
 
@@ -322,9 +325,14 @@ If a path cannot be used, LVA logs one error per path, then one error saying tha
 
 ## Microphone failure
 
-If the audio server reports that the microphone stream failed (for example after the device was suspended, unplugged, or PipeWire/PulseAudio restarted), the assistant logs an error naming the microphone and immediately tries to reopen it. If that fails, it waits 2 seconds and tries once more. After a successful reconnect, listening continues without a restart.
+If the audio server reports that the microphone stream failed (for example after the device was suspended, unplugged, or PipeWire/PulseAudio restarted), the assistant logs an error naming the microphone and immediately tries to reopen it. If that fails, it waits 2 seconds and tries once more. After a successful reconnect, listening continues without a restart. Both attempts reopen the device chosen at startup, not the current default input.
 
 If the second attempt also fails, the assistant logs the error and exits with a non-zero status, so a supervisor such as Docker (`restart: unless-stopped`) or systemd (`Restart=on-failure`) restarts it.
+
+**Unplugged microphone.** When the microphone in use is unplugged (for example a USB microphone or a USB sound board) and the audio server reports the stream as failed, both reconnect attempts fail, because the device is gone. The assistant then stops with exit code 1. Docker or systemd restarts it, if they are set up to do so as above; without such a supervisor it stays stopped. What happens after the restart depends on how the microphone was chosen:
+
+- **Without `--audio-input-device`:** the restarted assistant looks up the default input again. If the USB device is still unplugged, that is whatever the audio server now uses as default input (for example the built-in microphone), and the assistant keeps recording from it. When the USB device is plugged in again later, the assistant does not switch back on its own; it uses the USB device again only after the next restart, and only if the audio server makes it the default input again.
+- **With `--audio-input-device`:** the restarted assistant looks for that device only. As long as it is unplugged, it logs that the device was not found and exits with exit code 1 again, so Docker or systemd keeps restarting it until the device is back.
 
 The microphone can also stop delivering audio without the audio server reporting a failure, for example when its source is suspended. The assistant records all the time, also while muted and without a connection to Home Assistant, so this never happens on purpose. The assistant checks this every 5 seconds. If no audio has arrived for 10 to 15 seconds (counted from the moment the assistant started waiting for the microphone, including opening and reconnecting it), it logs an error naming the microphone and exits with a non-zero status in the same way. It does not try to reconnect first, because the stuck recording cannot be interrupted safely. A process that was paused as a whole (for example with `docker pause`) does not count as a stuck microphone.
 
