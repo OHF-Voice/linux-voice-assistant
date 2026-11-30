@@ -1293,9 +1293,11 @@ class VoiceSatelliteProtocol(APIServer):
         if action.next_step != self.state.wake_word_list_reload:
             _LOGGER.debug("Wake word list reload: %s -> %s", self.state.wake_word_list_reload.value, action.next_step.value)
         self.state.wake_word_list_reload = action.next_step
-        if action.next_step == WakeWordListReload.NONE and self.state.preferences.wake_word_names_changed:
-            self.state.preferences.wake_word_names_changed = False
-            self.state.preferences.save(self.state.preferences_path)
+        preferences = self.state.preferences
+        if action.next_step == WakeWordListReload.NONE and (preferences.wake_word_names_changed or preferences.default_wake_words_pending):
+            preferences.wake_word_names_changed = False
+            preferences.default_wake_words_pending = False
+            preferences.save(self.state.preferences_path)
 
         if action.reconnect:
             self._reconnect_home_assistant()
