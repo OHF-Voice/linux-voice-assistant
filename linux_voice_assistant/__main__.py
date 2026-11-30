@@ -17,7 +17,7 @@ from aioesphomeapi.api_pb2 import NumberStateResponse  # type: ignore  # pylint:
 from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
-from .api_server import create_encryption_key_file, load_encryption_key_file
+from .encryption import encryption_key_path, read_or_create_encryption_key
 from .migrations import migrate_preferences
 from .models import Preferences, ServerState, initial_stop_word_threshold
 from .mpv_player import MpvMediaPlayer
@@ -25,6 +25,7 @@ from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
 from .satellite import VoiceSatelliteProtocol
 from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
+from .startup_paths import check_paths, log_path_errors, required_paths
 from .stop_word import process_stop_word
 from .timers import TimerList
 from .util import (
@@ -35,7 +36,7 @@ from .util import (
     resolve_mac_address,
     warn_about_removed_options,
 )
-from .wake_word import find_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
+from .wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word_detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, wake_words_need_refresh
 from .wake_word_names import replace_hidden_wake_words
 from .webrtc import WebRTCProcessor
@@ -410,21 +411,28 @@ async def main() -> None:
 
     device_name = f"lva-{mac_address_clean}"
 
+    # Resolve and check the preferences and encryption key paths
+    preferences_path = Path(args.preferences_file)
+    key_path = encryption_key_path(args.encryption_key_file, preferences_path)
+
+    path_errors = check_paths(
+        required_paths(
+            preferences_path=preferences_path,
+            encryption_enabled=args.enable_encryption,
+            encryption_key_path=key_path,
+        )
+    )
+    if path_errors:
+        log_path_errors(path_errors)
+        _LOGGER.error("Cannot use the preferences or encryption key file, app stopped.")
+        sys.exit(1)
+
     # Resolve encryption key
     noise_psk: Optional[bytes] = None
     if args.enable_encryption:
-        key_path = Path(args.encryption_key_file) if args.encryption_key_file else Path(args.preferences_file).parent / "encryption.key"
-        try:
-            if not key_path.exists():
-                create_encryption_key_file(key_path)
-                # Only the path is logged, never the key: logs are less protected than the key file
-                _LOGGER.warning("Created encryption key file: %s. Home Assistant will ask for this key, read it from that file.", key_path)
-            noise_psk = load_encryption_key_file(key_path)
-        except OSError as err:
-            _LOGGER.error("Cannot read the encryption key file: %s, app stopped.", err)
-            sys.exit(1)
-        except ValueError as err:
-            _LOGGER.error("%s (%s), app stopped.", err, key_path)
+        noise_psk = read_or_create_encryption_key(key_path)
+        if noise_psk is None:
+            _LOGGER.error("Cannot use the encryption key file %s, app stopped.", key_path)
             sys.exit(1)
         _LOGGER.info("API encryption: enabled (key file %s)", key_path)
     else:
@@ -470,15 +478,14 @@ async def main() -> None:
 
     # Load available wake words
     wake_word_root = Path(args.wake_word_root_dir)
-    # Lowest priority first: a wake word id found in a later directory replaces the same id found earlier
-    wake_word_dirs = [wake_word_root / origin / engine for origin in ("internal", "downloaded", "custom") for engine in ("microwakeword", "openwakeword")]
-    for wake_word_dir in wake_word_dirs:
-        wake_word_dir.mkdir(parents=True, exist_ok=True)
+    loaded_wake_words = load_available_wake_words(wake_word_root, args.stop_model)
+    if loaded_wake_words is None:
+        _LOGGER.error("Cannot use the wake word directories below %s, app stopped.", wake_word_root)
+        sys.exit(1)
 
-    available_wake_words = find_available_wake_words(wake_word_dirs, args.stop_model)
+    available_wake_words = loaded_wake_words.available
 
     # Load preferences
-    preferences_path = Path(args.preferences_file)
     if preferences_path.exists():
         _LOGGER.debug("Loading preferences: %s", preferences_path)
         with open(preferences_path, "r", encoding="utf-8") as preferences_file:
@@ -548,7 +555,7 @@ async def main() -> None:
     )
 
     # TODO: allow openWakeWord for "stop"
-    stop_model = load_stop_model(list(reversed(wake_word_dirs)), args.stop_model)
+    stop_model = load_stop_model(list(reversed(loaded_wake_words.dirs)), args.stop_model)
     assert stop_model is not None
 
     sendspin_player, sendspin_stream_ducker = create_sendspin_player(args.enable_sendspin_bridge == 1, args.sendspin_control_dir, args.sendspin_player_duck_mode, preferences)
