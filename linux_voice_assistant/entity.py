@@ -40,7 +40,7 @@ from google.protobuf import message
 
 from .api_server import APIServer
 from .mpv_player import MpvMediaPlayer
-from .sendspin_player import SendspinPlayer, SendspinStatus
+from .sendspin.player import SendspinPlayer, SendspinStatus
 from .util import call_all
 
 SENDSPIN_URI_PREFIX = "sendspin://"
@@ -450,12 +450,12 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
         """
-        Take over the group volume and mute of the Sendspin player. Skipped while LVA ducks it (in every duck mode), while it does not play and shortly after LVA set it.
+        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it.
         :param status: Status of the Sendspin player.
         :return: True if the entity changed.
         """
         player = self.sendspin_player
-        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until or self._sendspin_state == "idle":
+        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
             return False
 
         changed = False
