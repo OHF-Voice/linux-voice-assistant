@@ -690,7 +690,6 @@ class TestMediaPlayerEntitySendspinVolumeWhileIdle:
         assert entity.volume == 0.5
 
 
-
 class TestMediaPlayerEntitySendspinAnnouncement:
     _make = staticmethod(TestMediaPlayerEntitySendspin._make)  # pylint: disable=protected-access
     _status = staticmethod(TestMediaPlayerEntitySendspin._status)  # pylint: disable=protected-access
