@@ -5,8 +5,17 @@
 - NEVER automatically reply on Github (PRs or Discussions) without explicit consent from the developer.
 - Always run `./script/lint` and `./script/tests` after code changes to ensure standards are met.
 
-- `docs/behavior.md` is the source of truth for user-visible behavior. Follow it when changing code. If the code contradicts it, ask which one is wrong instead of silently picking one.
+- `docs/behavior.md` is the source of truth for user-visible behavior, and `docs/peripheral_api/v1.md` / `v2.md` for what LVA does for peripherals (per API version). Follow them when changing code. If the code contradicts it, ask which one is wrong instead of silently picking one.
 - When a change alters user-visible behavior, update `docs/behavior.md` in the same change and list every behavior change separately under "Behavior changes" in the PR description (see `.github/PULL_REQUEST_TEMPLATE.md`).
+
+### End-to-end tests (`tests/e2e/`)
+
+The end-to-end tests pin down the behavior users rely on. An AI agent must not weaken them to make a change pass.
+
+- **Adding is allowed, changing needs explicit confirmation.** An AI agent may add new end-to-end tests on its own: a new test or test file, and the new fixtures, helpers and fixture files they need, as long as nothing that already exists is changed. It never changes anything that already exists under `tests/e2e/` (tests, fixtures, the harness) or the end-to-end workflow on its own. It first tells the user what it wants to change and why, and waits for the user's explicit confirmation in the chat. This includes adding, removing or loosening assertions, changing timeouts or thresholds, changing an existing fixture or helper, and skipping, unskipping or deleting a test. Confirmation for one change does not cover the next one.
+- **Every addition and change is checked against `docs/behavior.md`.** Before adding an end-to-end test or proposing a change to one, the agent checks it against `docs/behavior.md` and states the result. A new test only expects behavior that `docs/behavior.md` describes. A failing end-to-end test is never fixed by adapting the test, unless `docs/behavior.md` says the new behavior is the right one. If the test and `docs/behavior.md` disagree, ask which one is wrong, do not pick one.
+- **Every addition and change is logged in the PR.** The PR description states in the section "End-to-end test changes" of `.github/PULL_REQUEST_TEMPLATE.md` whether end-to-end tests were added and whether existing ones were changed. Each added test is listed on its own line under "Added" (which file or test, what it checks), each change on its own line under "Changed" (which file or test, what was changed and why). Every PR fills this section, also when nothing under `tests/e2e/` changed.
+- **Behavior changes need the developers' approval in the PR.** A change that makes an end-to-end test expect different behavior is a behavior change. The AI prepares the request for the developers in the PR: it lists the change under "Behavior changes" in the PR description, with what changes, why and what `docs/behavior.md` says. The change is only allowed once the developers have approved it in the PR. The AI never treats its own review as that approval, and posting anything to GitHub still needs the explicit consent above.
 
 ## Project Overview
 
@@ -35,7 +44,7 @@ LVA always means **Linux Voice Assistant**, this project.
 - `linux_voice_assistant/player/libmpv.py` - libmpv wrapper: playback, thread-safe state, volume/ducking, end-of-file callbacks
 - `linux_voice_assistant/entity.py` - Entity definitions (MediaPlayer, MuteSwitch, etc.)
 - `linux_voice_assistant/api_server.py` - ESPHome API server 
-- `linux_voice_assistant/peripheral_api.py` - Peripheral WebSocket API server
+- `linux_voice_assistant/peripheral_api/` - Peripheral WebSocket API server, one module per API version
 - `linux_voice_assistant/models.py` - Preferences and ServerState dataclasses
 
 ## Development Commands
