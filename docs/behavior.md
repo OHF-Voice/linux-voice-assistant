@@ -324,7 +324,11 @@ If a path cannot be used, LVA logs one error per path, then one error saying tha
 
 If the audio server reports that the microphone stream failed (for example after the device was suspended, unplugged, or PipeWire/PulseAudio restarted), the assistant logs an error naming the microphone and immediately tries to reopen it. If that fails, it waits 2 seconds and tries once more. After a successful reconnect, listening continues without a restart.
 
-If the second attempt also fails, the assistant logs the error and exits with a non-zero status, so a supervisor such as Docker (`restart: unless-stopped`) or systemd (`Restart=on-failure`) restarts it. It never keeps running without a working microphone.
+If the second attempt also fails, the assistant logs the error and exits with a non-zero status, so a supervisor such as Docker (`restart: unless-stopped`) or systemd (`Restart=on-failure`) restarts it.
+
+The microphone can also stop delivering audio without the audio server reporting a failure, for example when its source is suspended. The assistant records all the time, also while muted and without a connection to Home Assistant, so this never happens on purpose. The assistant checks this every 5 seconds. If no audio has arrived for 10 to 15 seconds (counted from the moment the assistant started waiting for the microphone, including opening and reconnecting it), it logs an error naming the microphone and exits with a non-zero status in the same way. It does not try to reconnect first, because the stuck recording cannot be interrupted safely. A process that was paused as a whole (for example with `docker pause`) does not count as a stuck microphone.
+
+Not detected: if the microphone disappears and the audio server moves the recording to another source (PulseAudio does this), audio keeps arriving and the assistant keeps running on that other source.
 
 ---
 

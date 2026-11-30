@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import List, Optional
 
 import numpy as np
 import soundcard as sc
@@ -18,6 +18,7 @@ from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
 from .encryption import encryption_key_path, read_or_create_encryption_key
+from .microphone import MicrophoneActivity, ReconnectingRecorder, watch_microphone
 from .migrations import migrate_preferences
 from .models import Preferences, ServerState, initial_stop_word_threshold
 from .mpv_player import MpvMediaPlayer
@@ -44,7 +45,6 @@ from .zeroconf import start_discovery
 
 _LOGGER = logging.getLogger(__name__)
 
-_MIC_RETRY_DELAY_SECONDS = 2.0
 _LOG_FORMAT = "%(asctime)s.%(msecs)03d %(levelname)s:%(name)s:%(message)s"
 _LOG_DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 _MODULE_DIR = Path(__file__).parent
@@ -699,12 +699,14 @@ async def main() -> None:
     # ------------------------------------------------------------------
     # Audio processing thread
     # ------------------------------------------------------------------
+    microphone_activity = MicrophoneActivity()
     process_audio_thread = threading.Thread(
         target=process_audio,
-        args=(state, mic, args.audio_input_block_size),
+        args=(state, mic, args.audio_input_block_size, microphone_activity),
         daemon=True,
     )
     process_audio_thread.start()
+    microphone_watchdog = loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
 
     # Auto discovery (zeroconf, mDNS)
     discovery = await start_discovery(
@@ -762,6 +764,7 @@ async def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        microphone_watchdog.cancel()
         countdown.cancel()
         if sendspin_stream_ducking is not None:
             sendspin_stream_ducking.cancel()
@@ -824,8 +827,14 @@ def _setup_logging(args: argparse.Namespace) -> None:
 # -----------------------------------------------------------------------------
 
 
-def process_audio(state: ServerState, mic, block_size: int):
-    """Process audio chunks from the microphone."""
+def process_audio(state: ServerState, mic, block_size: int, microphone_activity: MicrophoneActivity):
+    """
+    Process audio chunks from the microphone.
+    :param state: Shared server state.
+    :param mic: soundcard microphone to record from.
+    :param block_size: Frames per recorded block.
+    :param microphone_activity: Receives every wait for the microphone, for the microphone watchdog.
+    """
     n_channels = state.audio_input_channels
 
     wake_words: List[ActiveWakeWord] = []
@@ -844,7 +853,7 @@ def process_audio(state: ServerState, mic, block_size: int):
 
     try:
         _LOGGER.debug("Opening audio input device: %s", mic.name)
-        with _ReconnectingRecorder(mic, n_channels, block_size) as mic_in:
+        with ReconnectingRecorder(mic, n_channels, block_size, microphone_activity) as mic_in:
             while True:
                 # Shape: (block_size, n_channels) for stereo, (block_size, 1) for mono.
                 raw = mic_in.record(block_size)  # float32, range [-1, 1]
@@ -972,8 +981,7 @@ def process_audio(state: ServerState, mic, block_size: int):
                     _LOGGER.exception("Unexpected error handling audio")
     except Exception:  # pylint: disable=broad-except
         _LOGGER.exception("Unexpected error processing audio, stopping because no audio can be recorded anymore")
-        logging.shutdown()
-        os._exit(1)  # pylint: disable=protected-access
+        _exit_without_microphone()
 
 
 # -----------------------------------------------------------------------------
@@ -991,83 +999,10 @@ def _float_to_pcm16(samples: np.ndarray, scalar: float) -> bytes:
     return scaled.astype("<i2").tobytes()
 
 
-class _ReconnectingRecorder:
-    """Microphone recorder that reopens its stream when the audio server reports a failure."""
-
-    def __init__(self, mic, n_channels: int, block_size: int) -> None:
-        """
-        :param mic: soundcard microphone to record from.
-        :param n_channels: Number of channels to record.
-        :param block_size: Frames per recorded block.
-        """
-        self._mic = mic
-        self._n_channels = n_channels
-        self._block_size = block_size
-        self._recorder: Any = None
-
-    def __enter__(self) -> "_ReconnectingRecorder":
-        self._open()
-        return self
-
-    def __exit__(self, *exc_info) -> None:
-        self._close()
-
-    def record(self, frames: int) -> np.ndarray:
-        """
-        Record a block, reopening the microphone stream if it failed.
-        :param frames: Number of frames to record.
-        """
-        try:
-            return self._recorder.record(frames)  # type: ignore[no-any-return]
-        except RuntimeError as err:
-            self._recover(err)
-            return self._recorder.record(frames)  # type: ignore[no-any-return]
-
-    def _open(self) -> None:
-        self._recorder = self._mic.recorder(samplerate=16000, channels=self._n_channels, blocksize=self._block_size)
-        self._recorder.__enter__()  # pylint: disable=unnecessary-dunder-call
-
-    def _close(self) -> None:
-        recorder, self._recorder = self._recorder, None
-        if recorder is not None:
-            try:
-                recorder.__exit__(None, None, None)
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.debug("Ignoring error while closing failed microphone stream", exc_info=True)
-
-    def _recover(self, err: Exception) -> None:
-        """
-        Reopen the microphone stream immediately and, if that fails, once more after a short delay.
-        :param err: Error that interrupted recording.
-        """
-        name = getattr(self._mic, "name", self._mic)
-        _LOGGER.error(
-            "Recording from microphone '%s' failed: %s. The device may have been suspended, unplugged or the audio server restarted. Trying to reconnect...",
-            name,
-            err,
-        )
-        last_err: Exception = err
-        for attempt in (1, 2):
-            if attempt == 2:
-                time.sleep(_MIC_RETRY_DELAY_SECONDS)
-            self._close()
-            try:
-                self._refresh_mic()
-                self._open()
-                _LOGGER.info("Microphone '%s' reconnected (attempt %d)", name, attempt)
-                return
-            except Exception as open_err:  # pylint: disable=broad-except
-                last_err = open_err
-                _LOGGER.warning("Reconnecting microphone '%s' failed (attempt %d): %s", name, attempt, open_err)
-
-        self._close()
-        raise RuntimeError(f"Microphone '{name}' did not recover after 2 reconnect attempts: {last_err}") from last_err
-
-    def _refresh_mic(self) -> None:
-        """Look up the microphone again, because the device object can be stale after a suspend or replug."""
-        mic_id = getattr(self._mic, "id", None)
-        if mic_id is not None:
-            self._mic = sc.get_microphone(mic_id)
+def _exit_without_microphone() -> None:
+    """Exit the whole process at once, so that Docker or systemd restarts it with a working microphone."""
+    logging.shutdown()
+    os._exit(1)  # pylint: disable=protected-access
 
 
 def run():
