@@ -547,12 +547,15 @@ async def main() -> None:
         preferences.save(preferences_path)
 
     # Load wake/stop models
-    wake_models, wake_word_slots, fallback_used = load_wake_models(
+    wake_models, wake_word_slots, default_wake_words_loaded = load_wake_models(
         available_wake_words,
         [word for word in active_wake_word_ids if word is not None],
         first_default_wake_word_id=args.wake_model,
         second_default_wake_word_id=args.wake_model_2,
     )
+
+    if default_wake_words_loaded:
+        preferences.default_wake_words_pending = True
 
     # TODO: allow openWakeWord for "stop"
     stop_model = load_stop_model(list(reversed(loaded_wake_words.dirs)), args.stop_model)
@@ -607,9 +610,9 @@ async def main() -> None:
         listen_during_wake_sound=args.listen_during_wake_sound,
     )
 
-    if fallback_used:
+    if default_wake_words_loaded:
         # Fallback to the default model was used, save as active wake words
-        _LOGGER.debug("Fallback was used, save default wake words in Preferences.")
+        _LOGGER.debug("Default wake words loaded, saving them in the preferences")
         state.preferences.active_wake_words = wake_word_selections_for_ids(list(wake_word_slots), available_wake_words)
         state.active_wake_words = set(wake_word_slots)
         state.wake_words = wake_models
