@@ -9,11 +9,11 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Tuple
 
+from .player import CONTROL_SOCKET_NAME, DUCK_MODE_PULSE, SendspinPlayer
 from .pulse_stream_ducker import SENDSPIN_APPLICATION_NAME, PulseStreamDucker, StreamDuck
-from .sendspin_player import CONTROL_SOCKET_NAME, DUCK_MODE_PULSE, SendspinPlayer
 
 if TYPE_CHECKING:
-    from .models import Preferences, ServerState
+    from ..models import Preferences, ServerState
 
 _LOGGER = logging.getLogger(__name__)
 
