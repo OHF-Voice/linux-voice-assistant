@@ -71,11 +71,14 @@ class LibMpvPlayer(AudioPlayer):
         # noticeable latency for a user-facing notification sound.
         self._mpv["audio-buffer"] = _AUDIO_BUFFER_SECS
 
-        # Feed silence instead of stopping the audio output on pause and seeks.
-        # mpv only does this while a file is loaded: once playback ends the
-        # audio device is closed, so this does NOT keep the PulseAudio/PipeWire
-        # stream open between files.
-        self._mpv["audio-stream-silence"] = True
+        # audio-stream-silence is deliberately not set. It does not keep the
+        # PulseAudio/PipeWire stream open between files (mpv closes the audio
+        # device when a file ends), but it plays about 100 ms of silence before
+        # every sound on PulseAudio, which delays each start, and the last
+        # ~100 ms of each sound were measured to be lost with it. mpv meant it for
+        # outputs that swallow the start of audio (A/V receivers over HDMI);
+        # enable it again only for such hardware.
+        # self._mpv["audio-stream-silence"] = True
 
         # Callback Handling
         self._done_callback: Optional[Callable[[], None]] = None
