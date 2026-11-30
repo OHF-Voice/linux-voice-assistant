@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Union
 
@@ -8,10 +9,39 @@ from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
 from .models import AvailableWakeWord, WakeWordSelection, WakeWordType
+from .startup_paths import RequiredPath, check_paths, log_path_errors
 
 _LOGGER = logging.getLogger(__name__)
 
 _ORIGIN_LABELS = {"internal": "Internal", "downloaded": "Download", "custom": "Custom"}
+
+
+@dataclass(frozen=True)
+class LoadedWakeWords:
+    """The wake word directories and the wake words found in them."""
+
+    dirs: List[Path]
+    available: Dict[str, AvailableWakeWord]
+
+
+def load_available_wake_words(wake_word_root: Path, stop_model_id: str) -> Optional[LoadedWakeWords]:
+    """
+    Creates and checks the wake word directories below the root, then finds the wake words in them.
+    :param wake_word_root: Root directory of the wake word layout (`--wake-word-root-dir`).
+    :param stop_model_id: ID of the stop model, which is not listed as available wake word.
+    :return: The directories (lowest priority first: a wake word id found in a later directory replaces the same id found earlier) and the
+        wake words, or None if a directory cannot be used. The errors are logged then.
+
+    All directories must be readable. `downloaded/microwakeword`, where the wake words offered by Home Assistant are downloaded to, must also be writable.
+    """
+    wake_word_dirs = [wake_word_root / origin / engine for origin in ("internal", "downloaded", "custom") for engine in ("microwakeword", "openwakeword")]
+    download_dir = wake_word_root / "downloaded" / "microwakeword"
+    path_errors = check_paths([RequiredPath(path=path, is_directory=True, writable=path == download_dir) for path in wake_word_dirs])
+    if path_errors:
+        log_path_errors(path_errors)
+        return None
+
+    return LoadedWakeWords(dirs=wake_word_dirs, available=find_available_wake_words(wake_word_dirs, stop_model_id))
 
 
 def wake_word_display_name(origin: str, wake_word_type: WakeWordType, wake_word: str) -> str:
@@ -166,7 +196,7 @@ def load_wake_models(
     :param first_default_wake_word_id: ID of the default model which is loaded if no others are specified.
     :param second_default_wake_word_id: ID (or base name) of the model for the second slot, loaded together with the default model. Empty means none.
         It is skipped with a log message if it is unknown, fails to load or equals the first default model.
-    :return: Tuple with (dictionary of loaded models, active wake word IDs in slot order, whether the default fallback was used).
+    :return: Tuple with (dictionary of loaded models, active wake word IDs in slot order, whether the default wake words were loaded).
     """
     active_wake_words: List[str] = []
     wake_models: Dict[str, Union[MicroWakeWord, OpenWakeWord]] = {}
@@ -192,7 +222,8 @@ def load_wake_models(
             except Exception as ex:
                 _LOGGER.error("❌ Failed to load wake model %s: %s", wake_word_id, ex, exc_info=True)
 
-    if not wake_models:
+    default_wake_words_loaded = not wake_models
+    if default_wake_words_loaded:
         # No models loaded, fall back to default model
         _LOGGER.debug("No wake models loaded, falling back to default model")
         first_id, first_model = _load_first_default_wake_word(available_wake_words, first_default_wake_word_id)
@@ -208,9 +239,7 @@ def load_wake_models(
     _LOGGER.debug("Loaded %d wake models successfully", len(wake_models))
     _LOGGER.debug("Active wake words: %s", active_wake_words)
 
-    fallback_used = not active_wake_word_ids or not wake_models
-
-    return wake_models, active_wake_words, fallback_used
+    return wake_models, active_wake_words, default_wake_words_loaded
 
 
 def load_stop_model(wake_word_dirs: List[Path], stop_model_id: str) -> Optional[MicroWakeWord]:
