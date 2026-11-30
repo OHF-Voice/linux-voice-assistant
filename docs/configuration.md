@@ -37,7 +37,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Without it, the default input of PulseAudio/PipeWire at startup is used, see [behavior.md](behavior.md#basics-two-audio-channels) | Default input at startup |
+| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-two-audio-channels) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
 | `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`) | `pulse` |
@@ -49,7 +49,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--mic-volume` | `MIC_VOLUME` | Microphone volume 0 to 100, overrides the stored Mic Volume on every start. Leave it unset or empty to keep the stored value | stored value, else 100 |
 | `--mic-auto-gain` | `MIC_AUTO_GAIN` | Add WebRTC Gain to Mic | 0 |
 | `--mic-noise-suppression` | `MIC_NOISE_SUPPRESSION` | Add WebRTC Noise Suppression to Mic | 0 |
-| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode | False |
+| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode. The microphone is optional: without one, LVA logs a warning and runs without recording (no wake word, no stop word), see [behavior.md](behavior.md#basics-two-audio-channels) | False |
 
 </details>
 

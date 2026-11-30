@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import List, NoReturn, Optional
 
 import numpy as np
 import soundcard as sc
@@ -18,7 +18,15 @@ from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
 from .encryption import encryption_key_path, read_or_create_encryption_key
-from .microphone import MicrophoneActivity, ReconnectingRecorder, watch_microphone
+from .microphone import (
+    MicrophoneActivity,
+    ReconnectingRecorder,
+    find_input_device,
+    input_device_lines,
+    select_default_microphone,
+    split_input_devices,
+    watch_microphone,
+)
 from .migrations import migrate_preferences
 from .models import Preferences, ServerState, initial_stop_word_threshold
 from .mpv_player import MpvMediaPlayer
@@ -64,12 +72,13 @@ async def main() -> None:
     )
     parser.add_argument(
         "--audio-input-device",
-        help="Name for the audio input device (see --list-input-devices)",
+        help="Name (or a part of it) of the audio input device, see --list-input-devices. Microphones are searched first, then monitor sources. "
+        "Without it, the default input of the audio server is used, or the first microphone if the default input is a monitor source",
     )
     parser.add_argument(
         "--list-input-devices",
         action="store_true",
-        help="List audio input devices and exit",
+        help="List audio input devices (microphones and monitor sources separately) and exit",
     )
     parser.add_argument(
         "--audio-input-block-size",
@@ -338,7 +347,7 @@ async def main() -> None:
     parser.add_argument(
         "--output-only",
         action="store_true",
-        help="Enable output only mode",
+        help="Enable output only mode. The microphone is optional: without one, LVA runs without recording (no wake word, no stop word)",
     )
     args = parser.parse_args()
 
@@ -354,8 +363,8 @@ async def main() -> None:
     if args.list_input_devices:
         print("Audio Input devices:")
         print("=" * 13)
-        for idx, mic in enumerate(sc.all_microphones()):
-            print(f"[{idx}]", mic.name)
+        for line in input_device_lines(split_input_devices(sc.all_microphones(include_loopback=True))):
+            print(line)
         return
 
     if args.list_output_devices:
@@ -456,16 +465,11 @@ async def main() -> None:
         except ValueError:
             pass
 
-        try:
-            mic = sc.get_microphone(args.audio_input_device)
-        except IndexError:
-            _LOGGER.error("Audio input device %r not found.", args.audio_input_device)
-            _LOGGER.error("Available input devices:")
-            for idx, available_mic in enumerate(sc.all_microphones()):
-                _LOGGER.error("  [%d] %s", idx, available_mic.name)
-            sys.exit(1)
+        mic = find_input_device(args.audio_input_device, sc.get_microphone, required=not args.output_only)
     else:
-        mic = sc.default_microphone()
+        mic = select_default_microphone(_default_input(), split_input_devices(sc.all_microphones(include_loopback=True)), required=not args.output_only)
+    if mic is None and not args.output_only:
+        _exit_with_input_devices()
 
     # Validate output devices, mpv silently accepts unknown names
     for output_device in (args.audio_output_device, args.music_output_device):
@@ -699,14 +703,17 @@ async def main() -> None:
     # ------------------------------------------------------------------
     # Audio processing thread
     # ------------------------------------------------------------------
-    microphone_activity = MicrophoneActivity()
-    process_audio_thread = threading.Thread(
-        target=process_audio,
-        args=(state, mic, args.audio_input_block_size, microphone_activity),
-        daemon=True,
-    )
-    process_audio_thread.start()
-    microphone_watchdog = loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
+    process_audio_thread: Optional[threading.Thread] = None
+    microphone_watchdog: Optional[asyncio.Task] = None
+    if mic is not None:
+        microphone_activity = MicrophoneActivity()
+        process_audio_thread = threading.Thread(
+            target=process_audio,
+            args=(state, mic, args.audio_input_block_size, microphone_activity),
+            daemon=True,
+        )
+        process_audio_thread.start()
+        microphone_watchdog = loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
 
     # Auto discovery (zeroconf, mDNS)
     discovery = await start_discovery(
@@ -764,12 +771,14 @@ async def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
-        microphone_watchdog.cancel()
+        if microphone_watchdog is not None:
+            microphone_watchdog.cancel()
         countdown.cancel()
         if sendspin_stream_ducking is not None:
             sendspin_stream_ducking.cancel()
         await endpoint.close()
-        process_audio_thread.join()
+        if process_audio_thread is not None:
+            process_audio_thread.join()
         if peripheral_api is not None:
             await peripheral_api.stop()
 
@@ -997,6 +1006,23 @@ def _float_to_pcm16(samples: np.ndarray, scalar: float) -> bytes:
     np.clip(scaled, -1.0, 1.0, out=scaled)
     scaled *= 32767.0
     return scaled.astype("<i2").tobytes()
+
+
+def _default_input():
+    """Default input of the audio server, or None if it reports none (no input devices, or the default is gone)."""
+    try:
+        return sc.default_microphone()
+    except Exception as err:  # pylint: disable=broad-except
+        _LOGGER.debug("The audio server reports no usable default input: %r", err)
+        return None
+
+
+def _exit_with_input_devices() -> NoReturn:
+    """Log the available input devices and exit, so that Docker or systemd tries again."""
+    _LOGGER.error("Available input devices:")
+    for line in input_device_lines(split_input_devices(sc.all_microphones(include_loopback=True))):
+        _LOGGER.error("%s", line)
+    sys.exit(1)
 
 
 def _exit_without_microphone() -> None:

@@ -127,7 +127,7 @@ AUDIO_INPUT_DEVICE="Built-in Audio Analog Stereo"
 AUDIO_OUTPUT_DEVICE="pulse"
 ```
 
-For the input, use the name from the input list (or a part of it). Leave `AUDIO_INPUT_DEVICE` unset to use the default input of PulseAudio/PipeWire; the value `default` is not a device name and makes LVA exit with `Audio input device 'default' not found`. Device numbers from the list such as `0` do not work either.
+The input list shows microphones and monitor sources (they record what a speaker plays) separately. For the input, use the name from the input list (or a part of it). Leave `AUDIO_INPUT_DEVICE` unset to use the default input of PulseAudio/PipeWire; the value `default` is not a device name and makes LVA exit with `No microphone found: input device 'default' matches neither a microphone nor a monitor source`. Device numbers from the list such as `0` do not work either. If LVA exits with `No microphone found: the audio server offers no microphone`, connect a microphone; LVA uses a monitor source only when it is set in `AUDIO_INPUT_DEVICE`.
 
 The output list contains the same device several times, once per mpv audio driver (`pipewire/...`, `pulse/...`, `alsa/...`). Use the `pulse/...` entry, for example `AUDIO_OUTPUT_DEVICE="pulse/alsa_output.usb-Example.analog-stereo"`. `AUDIO_OUTPUT_DEVICE="pulse"` selects the default PulseAudio output without a device name.
 
