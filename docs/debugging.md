@@ -56,7 +56,7 @@ The Linux audio stack consists of multiple layers working together:
 │  │                                                     │    │
 │  │  Environment Variables:                             │    │
 │  │  - LVA_XDG_RUNTIME_DIR=/run/user/1000 (host path)       │    │
-│  │  - AUDIO_INPUT_DEVICE="default"                     │    │
+│  │  - AUDIO_INPUT_DEVICE="Built-in Audio Analog Stereo"│    │
 │  │  - AUDIO_OUTPUT_DEVICE="pulse"                      │    │
 │  └─────────────────────────────────────────────────────┘    │
 │                                                             │
@@ -100,7 +100,7 @@ services:
     image: ghcr.io/ohf-voice/linux-voice-assistant:latest
     environment:
       - LVA_XDG_RUNTIME_DIR=/run/user/1000
-      - AUDIO_INPUT_DEVICE=default
+      - AUDIO_INPUT_DEVICE=Built-in Audio Analog Stereo
       - AUDIO_OUTPUT_DEVICE=pulse
     volumes:
       - /run/user/1000:/run/user/1000:rw
@@ -123,9 +123,11 @@ docker run --rm -it -e LIST_DEVICES="1" ghcr.io/florian-asche/linux-voice-assist
 Update the `.env` file with your device names:
 
 ``` ini
-AUDIO_INPUT_DEVICE="default"
+AUDIO_INPUT_DEVICE="Built-in Audio Analog Stereo"
 AUDIO_OUTPUT_DEVICE="pulse"
 ```
+
+For the input, use the name from the input list (or a part of it). Leave `AUDIO_INPUT_DEVICE` unset to use the default input of PulseAudio/PipeWire; the value `default` is not a device name and makes LVA exit with `Audio input device 'default' not found`. Device numbers from the list such as `0` do not work either.
 
 The output list contains the same device several times, once per mpv audio driver (`pipewire/...`, `pulse/...`, `alsa/...`). Use the `pulse/...` entry, for example `AUDIO_OUTPUT_DEVICE="pulse/alsa_output.usb-Example.analog-stereo"`. `AUDIO_OUTPUT_DEVICE="pulse"` selects the default PulseAudio output without a device name.
 
