@@ -455,7 +455,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         :return: True if the entity changed.
         """
         player = self.sendspin_player
-        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until or self._sendspin_state == "idle":
+        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
             return False
 
         changed = False
