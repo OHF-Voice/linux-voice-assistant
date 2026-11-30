@@ -35,10 +35,13 @@ LVA has two independent audio players that share one volume setting:
 
 The music player can be sent to a different sound card with `--music-output-device`. By default both use `--audio-output-device`. `--audio-output-device` defaults to `pulse`, the default PulseAudio output (PulseAudio itself, or PipeWire through `pipewire-pulse`). A device name carries its mpv driver as a prefix (for example `pulse/...`) and that driver is used.
 
+Both players start a sound as soon as the output accepts it; no silence is played ahead of it, and the sound is played to its end. When playback is paused, the player pauses its output stream instead of feeding it silence.
+
 Two rules apply everywhere:
 
 - **Music is never ended by the assistant on its own.** During a conversation it is lowered (*ducked*). During a TTS / announcement sent to the media player (for example `tts.speak` with `announce: true`) it is **ducked** for the duration of the announcement and then restored, and the media player reports `announcing`. Only an explicit *stop* from Home Assistant or a peripheral, or losing the connection to Home Assistant (see below), stops it for good.
 - **Ducking** means the music volume is reduced to **50 %** of the volume you set. When the interaction is over it returns to 100 % of your set volume. The music stays ducked as long as something still wants it ducked: a conversation, a ringing timer, a voice announcement and a media player announcement ask for it separately, so the music returns to full volume only when all of them are over. For example, a timer that is stopped during a conversation does not end the ducking of the conversation. When the last Home Assistant client disconnects, all of them are released, except the one of a ringing timer, which keeps ringing.
+- **When a sound counts as finished.** Whatever waits for a sound or reply (listening after the wake sound, restoring the music, the next sound of a playlist, the pause before the timer sound repeats) starts when the sound has been played out of the speaker, about 0.1 s after its last sample. The output keeps up to about a second of audio in a buffer, so LVA works out how much of the file is still in it from the file's length and the position played so far. A short chime therefore ends after its own length, not after a fixed second. If the length of the file is unknown (for example a stream), LVA waits a fixed 0.9 s. The wait is logged at debug level (`Playout delay`, with the length, the played position and the time left).
 - **Pause mode (`--mpv-player-duck-mode pause`, `MPV_PLAYER_DUCK_MODE=pause`).** The default is `duck`, which lowers the volume as described above. With `pause` the music of LVA is **paused** instead of lowered, and resumed when the last reason for ducking is over. Music that was already paused stays paused. A pause or stop from Home Assistant or a peripheral during that time takes over, so the music is not resumed against it. While it is paused for ducking, the media player keeps reporting `playing`. Music that is started while it is ducked plays at full volume, because nothing pauses it again. The option only applies to the music player, not to the voice player (announcements, chimes, TTS, timer sound).
 
 ---
@@ -109,7 +112,7 @@ A Sendspin player (`sendspin-cli`, for example the [Music Assistant Local Audio 
 | Sendspin starts playing while LVA's own music plays or is paused | LVA's music is **stopped**, so only one of them plays. |
 | Sendspin starts playing | Peripherals get `media_player_playing` (version 1), like for music from Home Assistant. Not while a conversation is running, so it does not replace the state of the conversation. |
 | Volume or mute set on the media player entity (Home Assistant or peripheral) | Applied to LVA's own volume as before **and** sent to the Sendspin player as its group volume / mute. |
-| Volume or mute changed at the Sendspin group (Music Assistant, another player) while Sendspin plays | The entity follows it, so the volume of the card and LVA's shared volume ([Volume](#volume)) change too. Not taken over while LVA ducks the player (in every duck mode, until the last reason for ducking is over, because the group volume is then not the real volume) and for 2 s after LVA set the volume itself. A change made during that time is taken over with the next status after the ducking. |
+| Volume or mute changed at the Sendspin group (Music Assistant, another player), whether Sendspin plays or not | The entity follows it, also while the player is paused or stopped, so the volume of the card and LVA's shared volume ([Volume](#volume)) change too and both directions stay in sync at all times. Not taken over while LVA ducks the player (in every duck mode, until the last reason for ducking is over, because the group volume is then not the real volume) and for 2 s after LVA set the volume itself. A change made during that time is taken over with the next status after the ducking. |
 | `media_player.play_media` with `sendspin://current` | Resumes the Sendspin player. |
 | `media_player.play_media` with any other `sendspin://` URL | Ignored with a warning. LVA cannot make the player connect to a server, the player announces itself over mDNS. |
 | Ducking (wake word, button, conversation, voice or media player announcement, timer ringing) | Depends on `--sendspin-player-duck-mode`, see below. The ducking ends when the last of them is over, like for LVA's own music. |
@@ -178,6 +181,14 @@ A second announcement replaces the first one. A media player announcement asks f
 
 Timers are created by voice ("set a timer for 5 minutes") and managed by Home Assistant. LVA keeps its own list of all timers, with the statuses of Home Assistant (`active`, `paused`, `finished`, `cancelled`), counts them down itself and rings them. The list is stored in `preferences.json` on every change, so it outlives a lost connection and a restart of LVA.
 
+> **Note:** To get its timer list back from Home Assistant after a reconnect, LVA calls the action `timer_list.get_timers` (see "Merge with the list of Home Assistant" below). Home Assistant performs it only if *Allow the device to perform Home Assistant actions* is turned on in the options of the ESPHome integration for this device (Settings → Devices & services → ESPHome → the LVA device → Configure). If it is off, Home Assistant rejects the call and logs an error on every connect, for example:
+>
+> ```
+> ERROR (MainThread) [homeassistant.components.esphome.manager] LVA - 4c77cbd4bc00: Service call timer_list.get_timers: with data {} rejected; If you trust this device and want to allow access for it to make Home Assistant service calls, you can enable this functionality in the options flow
+> ```
+>
+> Timers still work without it. Only timer events that Home Assistant sent while LVA was disconnected are missed. Turn the option on to stop the error and get the timer list after every connect.
+
 | Event | What happens |
 |-------|--------------|
 | Timer started / updated | The timer is added to the list or its end time is set again. A timer that Home Assistant reports as paused is kept with the time it had left and does not count down. Peripherals receive `timer_ticking` / `timer_updated` with the remaining time (for example to show a countdown on LEDs). |
@@ -230,7 +241,7 @@ Notes:
 
 The stop word (default model `stop`, configurable with `--stop-model`) is a safety word that is **only listened for when something is audible that you might want to cancel**:
 
-- while a spoken reply is playing,
+- while a spoken reply (the TTS output of the assistant's answer) is playing,
 - while an announcement is playing,
 - while the thinking sound is playing,
 - while a timer is ringing.

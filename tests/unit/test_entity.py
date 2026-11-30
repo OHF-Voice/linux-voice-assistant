@@ -497,7 +497,7 @@ class TestMediaPlayerEntityAnnouncing:
 class TestMediaPlayerEntitySendspin:
     @staticmethod
     def _make(sendspin_state="playing", volume=1.0):
-        from linux_voice_assistant.sendspin_player import SendspinPlayer
+        from linux_voice_assistant.sendspin.player import SendspinPlayer
 
         entity = make_media_player(key=1, initial_volume=volume)
         entity.sendspin_player = MagicMock(spec=SendspinPlayer)
@@ -509,7 +509,7 @@ class TestMediaPlayerEntitySendspin:
 
     @staticmethod
     def _status(state="playing", volume=100, muted=False):
-        from linux_voice_assistant.sendspin_player import SendspinStatus
+        from linux_voice_assistant.sendspin.player import SendspinStatus
 
         return SendspinStatus(state=state, volume=volume, muted=muted)
 
@@ -662,6 +662,32 @@ class TestMediaPlayerEntitySendspin:
         list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_media_url=True, media_url="sendspin://192.168.1.2:8927")))
         entity.music_player.play.assert_not_called()
         entity.sendspin_player.play.assert_called_once()
+
+
+class TestMediaPlayerEntitySendspinVolumeWhileIdle:
+    def test_volume_follows_sendspin_while_it_is_idle(self):
+        entity = TestMediaPlayerEntitySendspin._make("idle", volume=1.0)
+        entity.on_sendspin_status(TestMediaPlayerEntitySendspin._status("idle", volume=30))
+        assert entity.volume == 0.3
+        entity.music_player.set_volume.assert_called_with(30)
+        entity.announce_player.set_volume.assert_called_with(30)
+        entity.sendspin_player.set_volume.assert_not_called()
+        entity.server.state.persist_volume.assert_called_with(0.3)
+        entity.server.state.broadcast.assert_called_once()
+
+    def test_mute_follows_sendspin_while_it_is_idle(self):
+        entity = TestMediaPlayerEntitySendspin._make("idle", volume=0.5)
+        entity.on_sendspin_status(TestMediaPlayerEntitySendspin._status("idle", volume=50, muted=True))
+        assert entity.muted is True
+        entity.sendspin_player.set_muted.assert_not_called()
+
+        entity.on_sendspin_status(TestMediaPlayerEntitySendspin._status("idle", volume=50, muted=False))
+        assert entity.muted is False
+
+    def test_volume_is_kept_when_sendspin_is_unreachable(self):
+        entity = TestMediaPlayerEntitySendspin._make("idle", volume=0.5)
+        entity.on_sendspin_status(None)
+        assert entity.volume == 0.5
 
 
 class TestMediaPlayerEntitySendspinAnnouncement:

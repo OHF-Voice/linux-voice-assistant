@@ -1,8 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: "🐛 Report a bug"
-    url: https://github.com/OHF-Voice/linux-voice-assistant/issues/new?template=bug_report.md
-    about: Report bugs in the Linux Voice Assistant.
   - name: "💬 Discord community & support"
     url: https://discord.com/channels/330944238910963714/1464387232201703547
     about: Chat with the community and get help from other users.
@@ -11,4 +8,4 @@ contact_links:
     about: Ask how-to questions and search previous answers.
   - name: "💡 Feature requests & ideas"
     url: https://github.com/OHF-Voice/linux-voice-assistant/discussions
-    about: Suggest and vote on new features and enhancements.
+    about: Suggest and vote on new features and enhancements. A finished feature with a pull request uses the issue template above.
