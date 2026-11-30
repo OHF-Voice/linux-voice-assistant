@@ -17,6 +17,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [The stop word](#the-stop-word)
 - [Mute](#mute)
 - [Volume](#volume)
+- [Directories and files at startup](#directories-and-files-at-startup)
 - [Peripheral API versions](#peripheral-api-versions)
 - [Connection to Home Assistant](#connection-to-home-assistant)
 - [Quick reference: what happens to music?](#quick-reference-what-happens-to-music)
@@ -33,6 +34,8 @@ LVA has two independent audio players that share one volume setting:
 | **Assistant player** | Wake / mute / unmute chimes, the thinking sound, spoken replies (TTS), announcements, timer ringing, button sounds |
 
 The music player can be sent to a different sound card with `--music-output-device`. By default both use `--audio-output-device`. `--audio-output-device` defaults to `pulse`, the default PulseAudio output (PulseAudio itself, or PipeWire through `pipewire-pulse`). A device name carries its mpv driver as a prefix (for example `pulse/...`) and that driver is used.
+
+Both players start a sound as soon as the output accepts it; no silence is played ahead of it, and the sound is played to its end. When playback is paused, the player pauses its output stream instead of feeding it silence.
 
 Two rules apply everywhere:
 
@@ -75,7 +78,8 @@ Details:
 - **Reloading the wake word list in Home Assistant.** Home Assistant reads the list of wake words only when it connects. When the names change, Home Assistant no longer finds the option its wake word select had and shows *No wake word*. After a download, LVA closes every connection 1 s after the download, so Home Assistant reconnects at once and reads the new list; after the update that introduced plain phrases, the first connection already reads it. In the handshake with the new list, LVA closes the connection once more 1 s later, and in the handshake after that it reports only the first active wake word, because Home Assistant restores its first wake word select only from *No wake word* and only with exactly one active wake word. Music of LVA's music player keeps playing during these reconnects, also if Home Assistant does not come back. Everything else behaves as on any disconnect (TTS stops, ducking ends, a ringing timer keeps ringing). With two active wake words, Home Assistant's second select shows *No wake word* afterwards, while LVA keeps listening for both; a warning says to choose it again. Until then, changing the first select in Home Assistant deactivates the second wake word, and the second wake word starts the pipeline of the first assistant, because Home Assistant chooses the pipeline by the text of its select.
 - **Stored wake words.** `preferences.json` stores each active wake word with its origin, engine and file name, for example `{"origin": "internal", "engine": "mww", "file_id": "hey_jarvis"}`. Once after the update that introduced this, wake words stored under a former id (`hey_jarvis`) or a name (`Hey Jarvis`, `Hey Jarvis (OWW)` or `Internal - MWW - Hey Jarvis`) are replaced by such an entry and a message is logged. A plain phrase means the microWakeWord model. Values that match nothing are kept and then skipped at startup with a warning. A former id that Home Assistant still sends is resolved to the wake word as well. The numbers of the migrations that ran are stored in `applied_migrations`.
 - **No wake word active.** When both wake word selects in Home Assistant are set to *No wake word*, no wake word starts the assistant, and LVA keeps running without any load. A button cannot start listening either, as it does not while muted. The stored wake words are then empty, so after a restart the default wake words (`--wake-model`) are active again.
-- **Default wake words.** `--wake-model` fills the first slot and `--wake-model-2` the second one, but only while no wake words are stored yet (first start, or after the preferences file was removed). Once the active wake words are stored, the choice made in Home Assistant is kept and both options are ignored. Without `--wake-model-2` (the default), only one wake word is active. If it is unknown, fails to load or is the same as the first wake word, it is skipped with a log message and the assistant starts with one wake word.
+- **Default wake words.** `--wake-model` fills the first slot and `--wake-model-2` the second one, but only while no wake words are stored yet (first start, or after the preferences file was removed) or none of the stored wake words can be loaded (for example a custom wake word whose file was deleted). The default wake words then replace the stored ones in `preferences.json`. Once the active wake words are stored, the choice made in Home Assistant is kept and both options are ignored. Without `--wake-model-2` (the default), only one wake word is active. If it is unknown, fails to load or is the same as the first wake word, it is skipped with a log message and the assistant starts with one wake word.
+- **Default wake words in Home Assistant.** When Home Assistant sets the device up, its wake word selects miss the first configuration handshake and show *No wake word*, although the default wake word is active. So whenever LVA starts with its default wake words (nothing stored, or none of the stored wake words could be loaded), it goes through the same steps as after a rename (see *Reloading the wake word list in Home Assistant*): it closes the connection 1 s after the next handshake, and in the handshake after that it reports only the first active wake word, so Home Assistant shows it in its first select. This is stored in `preferences.json` until done, so it also works if LVA restarts before Home Assistant sets the device up. With `--wake-model-2`, the second select stays at *No wake word* while LVA listens for both, and a warning says to choose it again. If the device was already set up in Home Assistant, this only means one extra reconnect after such a start.
 
 ---
 
@@ -109,7 +113,7 @@ A Sendspin player (`sendspin-cli`, for example the [Music Assistant Local Audio 
 | Sendspin starts playing while LVA's own music plays or is paused | LVA's music is **stopped**, so only one of them plays. |
 | Sendspin starts playing | Peripherals get `media_player_playing` (version 1), like for music from Home Assistant. Not while a conversation is running, so it does not replace the state of the conversation. |
 | Volume or mute set on the media player entity (Home Assistant or peripheral) | Applied to LVA's own volume as before **and** sent to the Sendspin player as its group volume / mute. |
-| Volume or mute changed at the Sendspin group (Music Assistant, another player) while Sendspin plays | The entity follows it, so the volume of the card and LVA's shared volume ([Volume](#volume)) change too. Not taken over while LVA ducks the player (in every duck mode, until the last reason for ducking is over, because the group volume is then not the real volume) and for 2 s after LVA set the volume itself. A change made during that time is taken over with the next status after the ducking. |
+| Volume or mute changed at the Sendspin group (Music Assistant, another player), whether Sendspin plays or not | The entity follows it, also while the player is paused or stopped, so the volume of the card and LVA's shared volume ([Volume](#volume)) change too and both directions stay in sync at all times. Not taken over while LVA ducks the player (in every duck mode, until the last reason for ducking is over, because the group volume is then not the real volume) and for 2 s after LVA set the volume itself. A change made during that time is taken over with the next status after the ducking. |
 | `media_player.play_media` with `sendspin://current` | Resumes the Sendspin player. |
 | `media_player.play_media` with any other `sendspin://` URL | Ignored with a warning. LVA cannot make the player connect to a server, the player announces itself over mDNS. |
 | Ducking (wake word, button, conversation, voice or media player announcement, timer ringing) | Depends on `--sendspin-player-duck-mode`, see below. The ducking ends when the last of them is over, like for LVA's own music. |
@@ -238,7 +242,7 @@ Notes:
 
 The stop word (default model `stop`, configurable with `--stop-model`) is a safety word that is **only listened for when something is audible that you might want to cancel**:
 
-- while a spoken reply is playing,
+- while a spoken reply (the TTS output of the assistant's answer) is playing,
 - while an announcement is playing,
 - while the thinking sound is playing,
 - while a timer is ringing.
@@ -298,6 +302,21 @@ Some hardware can also mute its microphone itself. That **hardware mute** is sep
 - **Media player mute** (the speaker icon on the media player card) sets the volume to 0 and remembers the previous value. Unmuting restores it.
 - **Ducking** is temporary and independent of the set volume: it always means 50 % of the current volume.
 - A separate **Mic Volume** controls the microphone level. It does not affect playback, see [configuration.md](configuration.md). It is saved in `preferences.json` and restored after a restart. Only an explicitly given `--mic-volume` (0 to 100) overrides the stored value on start. Without it, the stored value is used, or 100 if none is stored yet.
+
+---
+
+## Directories and files at startup
+
+At startup LVA checks every directory and file it needs and creates missing directories: the preferences and encryption key files before it loads the encryption key, the wake word directories before it loads the wake words.
+
+| Path | Needed |
+|---|---|
+| Wake word directories below `--wake-word-root-dir` (`internal`, `downloaded` and `custom`, each with `microwakeword` and `openwakeword`) | created if missing, readable |
+| `downloaded/microwakeword` (wake words downloaded from Home Assistant) | also writable |
+| `--preferences-file` | readable and writable; if it does not exist yet, its directory is created if missing and must be writable |
+| `--encryption-key-file`, only with `--enable-encryption` | readable (write access is not needed); if it does not exist yet, its directory is created if missing and must be writable |
+
+If a path cannot be used, LVA logs one error per path, then one error saying that it stopped (`Cannot use the preferences or encryption key file, app stopped.` or `Cannot use the wake word directories below <root>, app stopped.`), and exits with a non-zero status before it connects to anything. The error names the path and the problem: it cannot be created, it cannot be read or written, or a file is where a directory is needed (or the other way round). For missing permissions or a read-only file system it also names the user and group LVA runs as and the owner and permissions of the path, or of the nearest existing directory above it, and says how to fix it: in Docker, use the `docker-compose.yml` of the same LVA version as the image, so that the volumes and the `fix-permissions` service match the paths this version uses; without Docker, give the user access.
 
 ---
 

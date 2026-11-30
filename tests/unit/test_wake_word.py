@@ -1,6 +1,8 @@
 """Unit tests for wake_word.py — find_available_wake_words, load_wake_models, load_stop_model."""
 
 import json
+import logging
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -380,12 +382,32 @@ class TestLoadWakeModels:
         assert "okay_nabu" in models
         assert fallback is True
 
-    def test_fallback_used_is_false_when_requested_loaded(self, tmp_path):
+    def test_default_wake_words_loaded_is_false_when_requested_loaded(self, tmp_path):
         available, _ = self._make_available(tmp_path)
         from linux_voice_assistant.wake_word import load_wake_models
 
         _, _, fallback = load_wake_models({"okay_nabu": available}, ["okay_nabu"], "okay_nabu")
         assert fallback is False
+
+    def test_default_wake_words_loaded_when_stored_wake_word_is_unknown(self, tmp_path):
+        available, _ = self._make_available(tmp_path)
+        from linux_voice_assistant.wake_word import load_wake_models
+
+        models, active, default_wake_words_loaded = load_wake_models({"okay_nabu": available}, ["unknown_word"], "okay_nabu")
+        assert list(models) == ["okay_nabu"]
+        assert active == ["okay_nabu"]
+        assert default_wake_words_loaded is True
+
+    def test_default_wake_words_loaded_when_stored_wake_word_fails_to_load(self, tmp_path):
+        default, _ = self._make_available(tmp_path, "okay_nabu")
+        broken, _ = self._make_available(tmp_path, "hey_jarvis")
+        broken.load.side_effect = OSError("broken model")
+        from linux_voice_assistant.wake_word import load_wake_models
+
+        models, active, default_wake_words_loaded = load_wake_models({"okay_nabu": default, "hey_jarvis": broken}, ["hey_jarvis"], "okay_nabu")
+        assert list(models) == ["okay_nabu"]
+        assert active == ["okay_nabu"]
+        assert default_wake_words_loaded is True
 
     def test_skips_unknown_wake_word_id(self, tmp_path):
         available, _ = self._make_available(tmp_path)
@@ -490,3 +512,76 @@ class TestLoadStopModel:
 
             load_stop_model([dir1, dir2], "stop")
             mock_load.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# load_available_wake_words
+# ---------------------------------------------------------------------------
+
+
+def test_load_available_wake_words_creates_the_directories_lowest_priority_first(tmp_path):
+    from linux_voice_assistant.wake_word import load_available_wake_words
+
+    root = tmp_path / "wakewords"
+
+    loaded = load_available_wake_words(root, "stop")
+
+    assert loaded is not None
+    assert loaded.dirs == [
+        root / "internal" / "microwakeword",
+        root / "internal" / "openwakeword",
+        root / "downloaded" / "microwakeword",
+        root / "downloaded" / "openwakeword",
+        root / "custom" / "microwakeword",
+        root / "custom" / "openwakeword",
+    ]
+    assert all(path.is_dir() for path in loaded.dirs)
+    assert loaded.available == {}
+
+
+def test_load_available_wake_words_finds_the_wake_words(tmp_path):
+    from linux_voice_assistant.wake_word import load_available_wake_words
+
+    root = tmp_path / "wakewords"
+    custom = root / "custom" / "microwakeword"
+    custom.mkdir(parents=True)
+    (custom / "okay_nabu.json").write_text(json.dumps(make_micro_json()), encoding="utf-8")
+
+    loaded = load_available_wake_words(root, "stop")
+
+    assert loaded is not None
+    assert [wake_word.file_id for wake_word in loaded.available.values()] == ["okay_nabu"]
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can write into a read-only directory")
+def test_load_available_wake_words_refuses_a_download_directory_without_write_access(tmp_path, caplog):
+    from linux_voice_assistant.wake_word import load_available_wake_words
+
+    root = tmp_path / "wakewords"
+    download_dir = root / "downloaded" / "microwakeword"
+    download_dir.mkdir(parents=True)
+    download_dir.chmod(0o555)
+    try:
+        with caplog.at_level(logging.ERROR):
+            loaded = load_available_wake_words(root, "stop")
+    finally:
+        download_dir.chmod(0o755)
+
+    assert loaded is None
+    assert f"LVA cannot write to the directory {download_dir}" in caplog.text
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory without read permission")
+def test_load_available_wake_words_accepts_read_only_directories_except_the_download_one(tmp_path):
+    from linux_voice_assistant.wake_word import load_available_wake_words
+
+    root = tmp_path / "wakewords"
+    custom = root / "custom" / "openwakeword"
+    custom.mkdir(parents=True)
+    custom.chmod(0o555)
+    try:
+        loaded = load_available_wake_words(root, "stop")
+    finally:
+        custom.chmod(0o755)
+
+    assert loaded is not None
