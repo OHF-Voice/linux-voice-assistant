@@ -68,7 +68,7 @@ from .models import DetectionResult, ServerState
 from .peripheral_api import LVAEvent
 from .timers import TimerEvent
 from .wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
-from .wake_word_detection import has_active_wake_word
+from .wake_word_detection import has_active_wake_word, stored_slot_sensitivities
 from .wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
 from .wake_word_names import name_for_wake_word_id, offered_wake_words
 from .wake_word_reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
@@ -1280,6 +1280,13 @@ class VoiceSatelliteProtocol(APIServer):
         _LOGGER.debug("Active wake words: %s", active_wake_words)
         _LOGGER.debug("Wake word positions: [0]=%s, [1]=%s", new_wake_words[0], new_wake_words[1])
 
+        self.state.preferences.wake_word_1_sensitivity, self.state.preferences.wake_word_2_sensitivity = stored_slot_sensitivities(
+            stored_wake_word_ids,
+            new_wake_words,
+            self.state.available_wake_words,
+            first_sensitivity=self.state.preferences.wake_word_1_sensitivity,
+            second_sensitivity=self.state.preferences.wake_word_2_sensitivity,
+        )
         self.state.preferences.active_wake_words = wake_word_selections_for_ids(new_wake_words, self.state.available_wake_words)
         self.state.preferences.save(self.state.preferences_path)
         self.state.wake_words_changed = True

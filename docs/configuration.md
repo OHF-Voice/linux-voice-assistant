@@ -249,6 +249,8 @@ Values range from `0.0` to `1.0`:
 
 The defaults come from the `probability_cutoff` field in each model's `.json` manifest, for example `okay_nabu` (0.85) and `hey_jarvis` (0.97).
 
+The values are stored in the preferences file. A missing value is taken from the model's manifest and stored. A value you set is kept, also across restarts. When you select another wake word for a slot, its value is replaced by the cutoff of the new model. Selecting "No wake word" for a slot keeps its value.
+
 **Tuning:**
 
 - If the wake word **rarely activates**, lower the value in steps of `0.05`.
