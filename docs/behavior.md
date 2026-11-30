@@ -17,6 +17,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [The stop word](#the-stop-word)
 - [Mute](#mute)
 - [Volume](#volume)
+- [Directories and files at startup](#directories-and-files-at-startup)
 - [Peripheral API versions](#peripheral-api-versions)
 - [Connection to Home Assistant](#connection-to-home-assistant)
 - [Quick reference: what happens to music?](#quick-reference-what-happens-to-music)
@@ -300,6 +301,21 @@ Some hardware can also mute its microphone itself. That **hardware mute** is sep
 - **Media player mute** (the speaker icon on the media player card) sets the volume to 0 and remembers the previous value. Unmuting restores it.
 - **Ducking** is temporary and independent of the set volume: it always means 50 % of the current volume.
 - A separate **Mic Volume** controls the microphone level. It does not affect playback, see [configuration.md](configuration.md). It is saved in `preferences.json` and restored after a restart. Only an explicitly given `--mic-volume` (0 to 100) overrides the stored value on start. Without it, the stored value is used, or 100 if none is stored yet.
+
+---
+
+## Directories and files at startup
+
+At startup LVA checks every directory and file it needs and creates missing directories: the preferences and encryption key files before it loads the encryption key, the wake word directories before it loads the wake words.
+
+| Path | Needed |
+|---|---|
+| Wake word directories below `--wake-word-root-dir` (`internal`, `downloaded` and `custom`, each with `microwakeword` and `openwakeword`) | created if missing, readable |
+| `downloaded/microwakeword` (wake words downloaded from Home Assistant) | also writable |
+| `--preferences-file` | readable and writable; if it does not exist yet, its directory is created if missing and must be writable |
+| `--encryption-key-file`, only with `--enable-encryption` | readable (write access is not needed); if it does not exist yet, its directory is created if missing and must be writable |
+
+If a path cannot be used, LVA logs one error per path, then one error saying that it stopped (`Cannot use the preferences or encryption key file, app stopped.` or `Cannot use the wake word directories below <root>, app stopped.`), and exits with a non-zero status before it connects to anything. The error names the path and the problem: it cannot be created, it cannot be read or written, or a file is where a directory is needed (or the other way round). For missing permissions or a read-only file system it also names the user and group LVA runs as and the owner and permissions of the path, or of the nearest existing directory above it, and says how to fix it: in Docker, use the `docker-compose.yml` of the same LVA version as the image, so that the volumes and the `fix-permissions` service match the paths this version uses; without Docker, give the user access.
 
 ---
 
