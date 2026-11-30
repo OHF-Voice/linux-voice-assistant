@@ -43,6 +43,9 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Docker images for linux/amd64, linux/aarch64 and linux/arm/v7 on the [GitHub Container Registry](https://github.com/OHF-Voice/linux-voice-assistant/pkgs/container/linux-voice-assistant), built automatically with artifact attestation
   - Tested with Python 3.11 and 3.13
 
+> [!NOTE]
+> Second wake word verification (Home Assistant checks the wake word again on the audio before it) is not supported yet. It is being worked on in [#549](https://github.com/OHF-Voice/linux-voice-assistant/pull/549).
+
 ## Requirements
 
 - **Microphone:** Device must support 16kHz mono audio
