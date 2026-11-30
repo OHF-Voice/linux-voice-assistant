@@ -13,11 +13,11 @@ The process is straight-forward.
 
 ## Feature suggestions
 
-If you want to suggest a new feature for LVA, please open a discussion on GitHub.
+If you want to suggest a new feature for LVA, please open a discussion on GitHub. If you have built the feature and open a pull request for it, use the issue template "Submit a finished feature".
 
 ## Issue Tracker
 
-If you want to report an issue, please create an issue on the repository.
+If you want to report a bug, please use the issue template "Report a bug".
 
 ## AI Policy
 

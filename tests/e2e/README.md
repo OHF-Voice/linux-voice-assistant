@@ -14,7 +14,7 @@ These tests start a real LVA process and drive it the way a user and Home Assist
 | Virtual audio | `audio.py` | Creates the null sinks, plays wav files into the microphone, records the speaker and detects tones and sound |
 | LVA process | `lva.py` | Starts `python -m linux_voice_assistant --debug` with the virtual devices, collects the log. Tests wait for its debug log lines (`Detected wake word`, `Playing TTS response`, `TTS response finished`, `Stopping timer finished sound`, ...) to follow what LVA does |
 | Fake Home Assistant | `fake_ha.py` | ESPHome API client (`aioesphomeapi`) that subscribes to the voice assistant, receives microphone audio, answers requests with the pipeline events and serves TTS/media URLs over HTTP |
-| Fake Sendspin player | `fake_sendspin.py` | Control socket (`control.sock`) that answers `status-kv` like `sendspin-cli` with a playing player and records the commands LVA sends. It plays no audio |
+| Fake Sendspin player | `fake_sendspin.py` | Control socket (`control.sock`) that answers `status-kv` like `sendspin-cli` with a playing player and records the commands LVA sends. For the duck mode `pulse` also its sound stream: an endless 700 Hz tone that `pacat --client-name=sendspin-cli` plays on the virtual speaker, so the stream has the application name LVA looks for |
 
 One LVA instance runs for the whole session. Every test opens a fresh fake Home Assistant connection and waits for the wake word refractory period, so tests do not influence each other as long as each one ends with LVA idle.
 
@@ -27,7 +27,7 @@ Playback is verified without a microphone or speaker in two ways:
 
 ## Running locally
 
-Needs `libmpv`, `pactl`, `paplay`, `parec` and a running PulseAudio or PipeWire-Pulse server. The tests create and remove their own virtual devices and skip when no server is available.
+Needs `libmpv`, `pactl`, `paplay`, `parec`, `pacat` and a running PulseAudio or PipeWire-Pulse server. The tests create and remove their own virtual devices and skip when no server is available.
 
 ```bash
 ./script/e2e                                  # everything (LVA and peripheral API tests), about 4.5 minutes
@@ -49,7 +49,7 @@ No real microphone, speaker or Home Assistant is involved. The tests show that L
 
 `test_wake_word_select.py` checks that Home Assistant's wake word selects show the active wake words when it sets LVA up. `HomeAssistantSetup` in `fake_ha.py` rebuilds Home Assistant's side: it fetches the configuration only on connect and after sending a selection, its two selects follow the rules of `esphome/select.py` and miss the first fetch when the device is set up, and it connects again when LVA closes the connection. Each test gets its own LVA with an empty preferences file (`fresh_lva`), like a new installation.
 
-`test_sendspin.py` checks how each `--sendspin-player-duck-mode` ducks a Sendspin player while the assistant listens. Each mode runs against its own LVA instance (`sendspin_stop`, `sendspin_duck`) with a fake Sendspin player. The test of `pulse` (the default) is skipped: it needs a sound stream named `sendspin-cli` in the test environment, see #639.
+`test_sendspin.py` checks how each `--sendspin-player-duck-mode` ducks a Sendspin player while the assistant listens. Each mode runs against its own LVA instance (`sendspin_stop`, `sendspin_duck`, `sendspin_pulse`) with a fake Sendspin player. For `pulse` (the default) the test starts the sound stream of the player and checks at the virtual speaker that its tone is lowered while the assistant listens and restored afterwards, and that nothing is sent to the group. PulseAudio volumes are cubic, so the 50 % volume of the ducked stream is 1/8 of its amplitude. A second test without a stream checks that LVA logs an error and does not switch to another duck mode. LVA lowers every stream named `sendspin-cli` on the sound server: if a real Sendspin player plays on the same server while the tests run locally, it is ducked as well.
 
 ## Fixtures
 

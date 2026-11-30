@@ -153,7 +153,9 @@ VS Code development uses a local Python virtual environment (`.venv/`):
 **Available VS Code Tasks:**
 - `Ctrl+Shift+B` - Run Setup or Linter
 - `Ctrl+Shift+T` - Run Tests
-- `Ctrl+Shift+P` → "Tasks: Run Task" - Show all tasks (Setup, Linter, Tests, Run App)
+- `Ctrl+Shift+P` → "Tasks: Run Task" - Show all tasks (Setup, Linter, Tests, Run App, Docker dev: up, Docker dev: down)
+  - "Docker dev: down (remove orphans and volumes)" runs `docker compose -f docker-compose.dev.yml down --remove-orphans -v` and deletes the volumes of the dev project
+  - "Docker dev: up" runs `docker compose -f docker-compose.dev.yml up`
 
 </details>
 
