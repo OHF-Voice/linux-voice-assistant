@@ -137,7 +137,7 @@ async def test_apply_without_stream_logs_that_there_is_nothing_to_duck(caplog):
     pulse = FakePulse([_sink_input(2, 1.0, name="mpv")])
     ducker = PulseStreamDucker("sendspin-cli")
     ducker.duck()
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.pulse_stream_ducker"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         await ducker._apply(pulse)  # pylint: disable=protected-access
 
     assert pulse.set_volumes == []
@@ -165,7 +165,7 @@ async def test_follow_reacts_to_requests_and_new_streams(caplog):
     task = asyncio.create_task(ducker._follow(pulse))  # pylint: disable=protected-access
     await asyncio.sleep(0)
 
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.pulse_stream_ducker"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         ducker.duck()
         await asyncio.sleep(0.01)
         assert pulse.set_volumes == []
@@ -207,10 +207,10 @@ async def test_run_retries_and_warns_once_without_sound_server(monkeypatch, capl
         if len(sleeps) >= 3:
             raise asyncio.CancelledError
 
-    monkeypatch.setattr("linux_voice_assistant.pulse_stream_ducker.pulsectl_asyncio.PulseAsync", Unreachable)
-    monkeypatch.setattr("linux_voice_assistant.pulse_stream_ducker.asyncio.sleep", fake_sleep)
+    monkeypatch.setattr("linux_voice_assistant.sendspin.pulse_stream_ducker.pulsectl_asyncio.PulseAsync", Unreachable)
+    monkeypatch.setattr("linux_voice_assistant.sendspin.pulse_stream_ducker.asyncio.sleep", fake_sleep)
 
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.pulse_stream_ducker"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         with pytest.raises(asyncio.CancelledError):
             await PulseStreamDucker("sendspin-cli").run()
 
@@ -238,7 +238,7 @@ async def test_apply_logs_all_streams_and_why_a_stream_is_left_alone(caplog):
     pulse = FakePulse([_sink_input(1, 0.6), _sink_input(2, 1.0, name="mpv")])
     ducker = PulseStreamDucker("sendspin-cli", saved=StreamDuck(original=0.8, ducked=0.4))
     ducker.duck()
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.pulse_stream_ducker"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         await ducker._apply(pulse)  # pylint: disable=protected-access
 
     assert pulse.set_volumes == []
@@ -251,7 +251,7 @@ async def test_apply_logs_the_remembered_ducking(caplog):
     pulse = FakePulse([_sink_input(1, 0.8)])
     ducker = PulseStreamDucker("sendspin-cli")
     ducker.duck()
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.pulse_stream_ducker"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         await ducker._apply(pulse)  # pylint: disable=protected-access
 
     assert "Remembered ducking of sendspin-cli: none -> 0.800 -> 0.400" in caplog.text

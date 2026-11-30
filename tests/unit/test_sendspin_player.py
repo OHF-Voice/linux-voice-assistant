@@ -168,7 +168,7 @@ def test_pulse_mode_leaves_a_player_alone_that_does_not_play(tmp_path, fake, cap
     fake.state = "paused"
     stream_ducker = MagicMock()
     player = SendspinPlayer(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker)
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin_player"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
         player.duck()
     player.unduck()
 
@@ -212,7 +212,7 @@ def test_duck_persistence_leaves_volume_alone_that_was_changed(tmp_path, fake, c
     saved = MagicMock()
     player = SendspinPlayer(tmp_path / "control.sock", duck_mode="duck")
     player.set_duck_persistence(saved, (80, 40))
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin_player"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
         player._recover_duck()  # pylint: disable=protected-access
 
     assert fake.commands() == []
@@ -222,7 +222,7 @@ def test_duck_persistence_leaves_volume_alone_that_was_changed(tmp_path, fake, c
 
 def test_unreachable_socket_is_logged_once(tmp_path, caplog):
     player = SendspinPlayer(tmp_path / "missing.sock", duck_mode="stop")
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin_player"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
         player.duck()
         player.unduck()
         assert player.status() is None
@@ -237,7 +237,7 @@ def test_reachable_again_is_logged(tmp_path, caplog):
     player.status()
     fake = FakePlayer(tmp_path / "control.sock")
     try:
-        with caplog.at_level(logging.INFO, logger="linux_voice_assistant.sendspin_player"):
+        with caplog.at_level(logging.INFO, logger="linux_voice_assistant.sendspin.player"):
             player.status()
     finally:
         fake.close()
@@ -250,7 +250,7 @@ def test_poll_interval_slows_down_while_unreachable(tmp_path, monkeypatch):
     assert player._poll_interval() == 1.0  # pylint: disable=protected-access
 
     now = 1000.0
-    monkeypatch.setattr("linux_voice_assistant.sendspin_player.time.monotonic", lambda: now)
+    monkeypatch.setattr("linux_voice_assistant.sendspin.player.time.monotonic", lambda: now)
     player.status()
     for elapsed, interval in ((10, 1.0), (30, 5.0), (120, 30.0), (600, 60.0)):
         now = 1000.0 + elapsed
@@ -259,7 +259,7 @@ def test_poll_interval_slows_down_while_unreachable(tmp_path, monkeypatch):
 
 def test_pulse_mode_logs_asking_and_restoring_the_stream(tmp_path, fake, caplog):
     player = SendspinPlayer(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=MagicMock())
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin_player"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
         player.duck()
         player.unduck()
 
@@ -270,7 +270,7 @@ def test_pulse_mode_logs_asking_and_restoring_the_stream(tmp_path, fake, caplog)
 
 def test_duck_without_socket_logs_why_nothing_happens(tmp_path, caplog):
     player = SendspinPlayer(tmp_path / "missing.sock", duck_mode="pulse", stream_ducker=MagicMock())
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin_player"):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
         player.duck()
 
     assert "Sendspin not ducked now: the control socket is not reachable, so it is unknown whether the player plays" in caplog.text
