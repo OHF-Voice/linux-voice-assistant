@@ -24,7 +24,7 @@ from .mpv_player import MpvMediaPlayer
 from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
 from .satellite import VoiceSatelliteProtocol
-from .sendspin_bridge import create_sendspin_player, start_sendspin_bridge
+from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
 from .stop_word import process_stop_word
 from .timers import TimerList
 from .util import (
