@@ -72,7 +72,7 @@ Migration notes for breaking changes are collected in `breaking_change.md` (neve
 |----------|---------|--------------|
 | [pr-labels.yaml](.github/workflows/pr-labels.yaml) | PR opened/edited | When the PR gets the `breaking-change` label, fails the check unless the "Breaking change migration" section of the PR description has text. |
 | [breaking-change-log.yml](.github/workflows/breaking-change-log.yml) | PR merged with label `breaking-change` | Adds `#<number> <title>` and the migration text at the top of the `## Unreleased` section and pushes to `main`. A PR that is already listed is not added twice. |
-| [gen_changelog.yml](.github/workflows/gen_changelog.yml) | Release published (not prereleases) | Renames `## Unreleased` to `## <tag> (<date>)`, appends the entries as `## Breaking change migration` to the release notes (before `CHANGELOG.md` is generated from them) and pushes the file to `main`. |
+| [gen_changelog.yml](.github/workflows/gen_changelog.yml) | Release published as a full release, or a prerelease turned into a release (not while it is a prerelease); can also be started by hand with the tag of a published release | Renames `## Unreleased` to `## <tag> (<date>)`, appends the entries as `## Breaking change migration` to the release notes (before `CHANGELOG.md` is generated from them) and pushes the file to `main`. |
 
 ## Multi-Architecture Support
 
