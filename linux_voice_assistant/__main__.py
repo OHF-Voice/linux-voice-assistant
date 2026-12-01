@@ -46,7 +46,7 @@ from .util import (
     warn_about_removed_options,
 )
 from .wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
-from .wake_word_detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, wake_words_need_refresh
+from .wake_word_detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, stored_slot_sensitivities, wake_words_need_refresh
 from .wake_word_names import replace_hidden_wake_words
 from .webrtc import WebRTCProcessor
 from .zeroconf import start_discovery
@@ -510,10 +510,6 @@ async def main() -> None:
     initial_volume = max(0.0, min(1.0, float(initial_volume)))
     preferences.volume = initial_volume
 
-    # Load stop word sensitivity from preferences on startup, and ensure it's between 0.0 and 1.0
-    initial_threshold = initial_stop_word_threshold(preferences.stop_word_sensitivity)
-    preferences.stop_word_sensitivity = initial_threshold
-
     # Load button-lock state from preferences on startup. This must happen
     # before ServerState is constructed (and therefore before the peripheral
     # WebSocket server can accept any connection), because the very first
@@ -564,6 +560,21 @@ async def main() -> None:
     # TODO: allow openWakeWord for "stop"
     stop_model = load_stop_model(list(reversed(loaded_wake_words.dirs)), args.stop_model)
     assert stop_model is not None
+
+    # Sensitivities come from the preferences; missing ones are taken from the model files and stored
+    initial_threshold = initial_stop_word_threshold(preferences.stop_word_sensitivity, stop_model.probability_cutoff)
+    wake_word_layout: List[Optional[str]] = list(wake_word_slots) if default_wake_words_loaded else active_wake_word_ids
+    first_sensitivity, second_sensitivity = stored_slot_sensitivities(
+        active_wake_word_ids,
+        wake_word_layout,
+        available_wake_words,
+        first_sensitivity=preferences.wake_word_1_sensitivity,
+        second_sensitivity=preferences.wake_word_2_sensitivity,
+    )
+    sensitivities = (initial_threshold, first_sensitivity, second_sensitivity)
+    if sensitivities != (preferences.stop_word_sensitivity, preferences.wake_word_1_sensitivity, preferences.wake_word_2_sensitivity):
+        preferences.stop_word_sensitivity, preferences.wake_word_1_sensitivity, preferences.wake_word_2_sensitivity = sensitivities
+        preferences.save(preferences_path)
 
     sendspin_player, sendspin_stream_ducker = create_sendspin_player(args.enable_sendspin_bridge == 1, args.sendspin_control_dir, args.sendspin_player_duck_mode, preferences)
 
@@ -903,8 +914,6 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                     state.wake_words_changed = False
                     wake_words = select_active_wake_words(state)
                     wake_words_refreshed = True
-
-                    # TODO: Load default stop word value from json into state and preferences missing.
 
                     apply_sensitivities(state, wake_words)
                     has_oww = any(isinstance(word.model, OpenWakeWord) for word in wake_words)

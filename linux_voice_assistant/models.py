@@ -390,12 +390,14 @@ class ServerState:
         self.preferences.save(self.preferences_path)
 
 
-def initial_stop_word_threshold(saved_sensitivity: Optional[float]) -> float:
+def initial_stop_word_threshold(saved_sensitivity: Optional[float], model_cutoff: float) -> float:
     """
     Resolve the stop word probability cutoff to start from, clamped to 0.0-1.0.
     :param saved_sensitivity: Value persisted in preferences, or None if it has never been set.
+    :param model_cutoff: ``probability_cutoff`` of the stop word model, used when nothing is persisted.
     """
     if saved_sensitivity is None:
-        return ServerState.stop_word_threshold
+        _LOGGER.debug("No stop word sensitivity stored, using the cutoff %.3f of the stop word model", model_cutoff)
+        return max(0.0, min(1.0, float(model_cutoff)))
 
     return max(0.0, min(1.0, float(saved_sensitivity)))
