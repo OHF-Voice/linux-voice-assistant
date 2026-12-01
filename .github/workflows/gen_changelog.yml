@@ -1,7 +1,13 @@
 name: Generate changelog
 on:
   release:
-    types: [published]
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of an already published release to generate the changelog for (for example v2.0.0)
+        required: true
+        type: string
 
 jobs:
   changelog:
@@ -16,9 +22,9 @@ jobs:
 
       - name: Close the unreleased breaking changes
         id: breaking
-        if: github.event.release.prerelease == false
+        if: github.event.release.prerelease != true
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           python3 .github/scripts/breaking_change.py release \
             --version "$TAG" --date "$(date -u +%F)" --notes-out "$RUNNER_TEMP/breaking_notes.md"
@@ -30,7 +36,7 @@ jobs:
         if: steps.breaking.outputs.has_notes == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/release_body.md"
           if grep -q '^## Breaking change migration' "$RUNNER_TEMP/release_body.md"; then
@@ -48,7 +54,7 @@ jobs:
 
       - name: Commit the closed breaking change section
         env:
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: |
           if git diff --quiet -- breaking_change.md; then
             echo "breaking_change.md unchanged."
