@@ -18,6 +18,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [Mute](#mute)
 - [Volume](#volume)
 - [Directories and files at startup](#directories-and-files-at-startup)
+  - [Docker Compose version](#docker-compose-version)
 - [Microphone failure](#microphone-failure)
 - [Peripheral API versions](#peripheral-api-versions)
 - [Connection to Home Assistant](#connection-to-home-assistant)
@@ -324,6 +325,19 @@ At startup LVA checks every directory and file it needs and creates missing dire
 | `--encryption-key-file`, only with `--enable-encryption` | readable (write access is not needed); if it does not exist yet, its directory is created if missing and must be writable |
 
 If a path cannot be used, LVA logs one error per path, then one error saying that it stopped (`Cannot use the preferences or encryption key file, app stopped.` or `Cannot use the wake word directories below <root>, app stopped.`), and exits with a non-zero status before it connects to anything. The error names the path and the problem: it cannot be created, it cannot be read or written, or a file is where a directory is needed (or the other way round). For missing permissions or a read-only file system it also names the user and group LVA runs as and the owner and permissions of the path, or of the nearest existing directory above it, and says how to fix it: in Docker, use the `docker-compose.yml` of the same LVA version as the image, so that the volumes and the `fix-permissions` service match the paths this version uses; without Docker, give the user access.
+
+### Docker Compose version
+
+`docker-compose.yml` and `docker-compose.dev.yml` set `LVA_COMPOSE_VERSION` in the environment of the LVA container. It numbers the layout of the Compose file (volumes, mounts) and goes up when the image needs a changed Compose file. It belongs to the Compose file and is not set in `.env`. A Compose file without it is version 1 (the `docker-compose.yml` up to 1.1.18). The Docker image checks it before LVA starts. When the version is supported, it logs `Compose version: <n> (this image supports <oldest> to <current>)`:
+
+| Compose version | What happens |
+|---|---|
+| current (2) | LVA starts normally. |
+| older, but still supported (1) | LVA starts and logs a warning that `docker-compose.yml` is outdated, with a link to the current one. |
+| newer than the image knows | The container logs an error that the Compose file needs a newer image and exits with status 1 before LVA starts. |
+| older than the image supports, or not a number | The container logs an error and exits with status 1 before LVA starts. |
+
+**Compose version 1.** Its volume for downloaded wake words is mounted at `/app/local`, and its `fix-permissions` service does not give LVA write access to `/app/wakewords/downloaded`, so LVA would stop with a path error (see above). With compose version 1, no `WAKE_WORD_ROOT_DIR`, `/app/wakewords/downloaded` not writable and `/app/local` writable, the image instead builds a wake word root in `/tmp/lva-wakewords`: `internal` and `custom` point to the directories in `/app/wakewords`, `downloaded` points to the volume at `/app/local`. Wake words that 1.1.18 or older downloaded from Home Assistant (`/app/local/external_wake_words`) are copied to `/app/local/microwakeword`, unless a file of the same name is already there, so they are found again without a new download. They are copied, not moved, so an older image still finds them. The image logs a warning with the number of copied files. The Sendspin control directory is not mounted by compose version 1, so the Sendspin bridge has no control socket there.
 
 ---
 
