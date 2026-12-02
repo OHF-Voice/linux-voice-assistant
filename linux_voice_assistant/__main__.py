@@ -221,6 +221,11 @@ async def main() -> None:
         help="Sound to play when the voice pipeline ends without a response (e.g. no speech detected)",
     )
     parser.add_argument(
+        "--continue-conversation-sound",
+        default=str(_SOUNDS_DIR / "wake_word_triggered.flac"),
+        help="Sound to play when the microphone re-opens for a follow-up question, if enabled with --enable-continue-conversation-sound 1",
+    )
+    parser.add_argument(
         "--button-double-press-sound",
         default=str(_SOUNDS_DIR / "button_double_press.flac"),
         help="Sound to play for button double press",
@@ -274,6 +279,13 @@ async def main() -> None:
         "--enable-thinking-sound",
         action="store_true",
         help="Enable thinking sound on startup",
+    )
+    parser.add_argument(
+        "--enable-continue-conversation-sound",
+        type=int,
+        default=0,
+        choices=(0, 1),
+        help="1 plays --continue-conversation-sound when the microphone re-opens for a follow-up question, 0 does not (default: %(default)s)",
     )
     # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
@@ -605,6 +617,8 @@ async def main() -> None:
         button_double_press_sound=args.button_double_press_sound,
         button_triple_press_sound=args.button_triple_press_sound,
         button_long_press_sound=args.button_long_press_sound,
+        continue_conversation_sound=args.continue_conversation_sound,
+        continue_conversation_sound_enabled=args.enable_continue_conversation_sound == 1,
         preferences=preferences,
         preferences_path=preferences_path,
         timers=TimerList.from_dicts(preferences.timers),

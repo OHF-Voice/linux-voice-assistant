@@ -202,6 +202,7 @@ class ServerState:
     # Sendspin player controlled through its control socket, None if the Sendspin bridge is off.
     sendspin_player: "Optional[SendspinPlayer]" = None
 
+    continue_conversation_sound: str = ""
     media_player_entity: "Optional[MediaPlayerEntity]" = None
     satellite: "Optional[VoiceSatelliteProtocol]" = None
     connections: "List[VoiceSatelliteProtocol]" = field(default_factory=list)
@@ -248,6 +249,7 @@ class ServerState:
     wake_words_changed: bool = False
     refractory_seconds: float = 0.0
     thinking_sound_enabled: bool = False
+    continue_conversation_sound_enabled: bool = False
     button_controls_locked: bool = False
     output_only: bool = False
     muted: bool = False

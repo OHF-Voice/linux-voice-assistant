@@ -999,10 +999,17 @@ class VoiceSatelliteProtocol(APIServer):
                     self._pipeline_active = False
                     self.unduck()
                     return
-                _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
-                self.send_messages([_pipeline_start_request(self._wake_word_phrase)])
-                self._is_streaming_audio = True
-                _LOGGER.debug("Continued conversation started")
+
+                if not (self.state.continue_conversation_sound_enabled and self.state.continue_conversation_sound):
+                    self._send_continued_conversation_request()
+                elif self.state.listen_during_wake_sound:
+                    _LOGGER.debug("Playing continued conversation sound while listening (listen_during_wake_sound enabled)")
+                    self.state.tts_player.play(self.state.continue_conversation_sound)
+                    self._send_continued_conversation_request()
+                else:
+                    # The sound plays first, so the microphone does not stream it back to Home Assistant
+                    _LOGGER.debug("Playing continued conversation sound before listening")
+                    self.state.tts_player.play(self.state.continue_conversation_sound, done_callback=self._on_continued_conversation_sound_finished)
 
             threading.Timer(self.state.continue_conversation_delay, _start_continued_conversation).start()
         elif pipeline_ended and self.state.pipeline_ended_sound:
@@ -1016,6 +1023,24 @@ class VoiceSatelliteProtocol(APIServer):
             self._emit(LVAEvent.IDLE)
 
         _LOGGER.debug("TTS response finished")
+
+    def _on_continued_conversation_sound_finished(self) -> None:
+        """Callback invoked when the continued conversation sound finishes or is stopped; begin STT streaming unless the conversation was ended meanwhile."""
+        # tts_player.stop() also invokes this callback, after stop() or a disconnect has ended the conversation
+        if not self._pipeline_active or self.state.muted:
+            _LOGGER.debug("Skipping continued conversation after the continued conversation sound (pipeline active: %s, muted: %s)", self._pipeline_active, self.state.muted)
+            self._pipeline_active = False
+            self.unduck()
+            self._emit(LVAEvent.IDLE)
+            return
+        self._send_continued_conversation_request()
+
+    def _send_continued_conversation_request(self) -> None:
+        """Ask Home Assistant to listen for the answer to a follow-up question."""
+        _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
+        self.send_messages([_pipeline_start_request(self._wake_word_phrase)])
+        self._is_streaming_audio = True
+        _LOGGER.debug("Continued conversation started")
 
     def _pipeline_ended_sound_finished(self) -> None:
         self._pipeline_active = False
