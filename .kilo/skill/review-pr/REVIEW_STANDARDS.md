@@ -27,7 +27,7 @@ Key standards for LVA:
 - Python 3.11, 3.12, 3.13 supported
 - Black formatting with 200 char line length
 - isort import sorting with black profile
-- mypy type checking with strict settings
+- mypy type checking (non-strict, configured in `mypy.ini`)
 - pylint code quality checks (many checks disabled in pyproject.toml)
 
 ## Architecture-Specific Checks
@@ -44,7 +44,7 @@ Lint runs on Python 3.13, tests run on Python 3.12 with libmpv-dev.
 ### What CI Checks
 
 - **Lint**: `.github/workflows/lint.yml` runs all linting checks
-- **Tests**: `.github/workflows/tests.yml` runs pytest unit tests
+- **Tests**: `.github/workflows/unit-tests.yml` runs pytest unit tests
 
 ## Skip These (Low Value)
 

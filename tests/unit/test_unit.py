@@ -241,3 +241,63 @@ class TestGetDefaultIpv4:
             mock_netifaces.ifaddresses.return_value = {}
             result = util.get_default_ipv4("eth0")
         assert result is None
+
+
+class TestResolveMacAddress:
+    def test_given_one_is_used_lowercase(self):
+        import linux_voice_assistant.util as util
+
+        with patch("linux_voice_assistant.util.get_mac_address") as mock_get:
+            result = util.resolve_mac_address("02:AB:00:00:00:01", "eth0")
+        assert result == "02:ab:00:00:00:01"
+        mock_get.assert_not_called()
+
+    def test_invalid_one_is_refused(self):
+        import pytest
+
+        import linux_voice_assistant.util as util
+
+        with pytest.raises(ValueError):
+            util.resolve_mac_address("02:ab:00:00:00", "eth0")
+
+    def test_default_is_the_interfaces(self):
+        import linux_voice_assistant.util as util
+
+        with patch("linux_voice_assistant.util.get_mac_address", return_value="aa:bb:cc:dd:ee:ff") as mock_get:
+            result = util.resolve_mac_address(None, "eth0")
+        assert result == "aa:bb:cc:dd:ee:ff"
+        mock_get.assert_called_once_with(interface="eth0")
+
+    def test_no_interface_mac_is_an_error(self):
+        import pytest
+
+        import linux_voice_assistant.util as util
+
+        with patch("linux_voice_assistant.util.get_mac_address", return_value=None):
+            with pytest.raises(ValueError):
+                util.resolve_mac_address(None, "eth0")
+
+
+class TestWarnAboutRemovedOptions:
+    def test_no_warning_when_options_are_not_given(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options(None, None)
+        assert caplog.text == ""
+
+    def test_warns_about_wake_word_dir(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options("/app/wakewords/custom", None)
+        assert "--wake-word-dir (WAKE_WORD_DIR) '/app/wakewords/custom' is ignored" in caplog.text
+        assert "--download-dir" not in caplog.text
+
+    def test_warns_about_download_dir(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options(None, "/app/local")
+        assert "--download-dir '/app/local' is ignored" in caplog.text
+        assert "--wake-word-dir" not in caplog.text

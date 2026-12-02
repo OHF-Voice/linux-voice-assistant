@@ -1,16 +1,24 @@
 import logging
 import threading
+import time
 from typing import Callable, Optional
 
 import mpv
 
 from linux_voice_assistant.player.base import AudioPlayer
+from linux_voice_assistant.player.playout import (
+    PLAYOUT_MARGIN_SECONDS,
+    playout_delay_seconds,
+)
 from linux_voice_assistant.player.state import PlayerState
 
 _AUDIO_BUFFER_SECS = 0.8
-# mpv reports eof once the last samples are handed to the audio output, so the
-# end of the file is audible about this long after the event arrives.
-_EOF_DRAIN_DELAY_SECS = _AUDIO_BUFFER_SECS + 0.1
+# mpv reports eof once the last samples are handed to the audio output. The rest of
+# the file is worked out from its duration and the played position (see playout.py).
+# These two bound that wait: the fallback when the duration is unknown, and the most
+# audio the output can still hold (PulseAudio may buffer a bit more than requested).
+_EOF_DRAIN_DELAY_SECS = _AUDIO_BUFFER_SECS + PLAYOUT_MARGIN_SECONDS
+_MAX_PLAYOUT_SECS = 2 * _AUDIO_BUFFER_SECS
 
 
 class LibMpvPlayer(AudioPlayer):
@@ -23,8 +31,12 @@ class LibMpvPlayer(AudioPlayer):
     - volume handling with ducking support
     """
 
-    def __init__(self, device: Optional[str] = None) -> None:
-        self._log = logging.getLogger(self.__class__.__name__)
+    def __init__(self, device: Optional[str] = None, name: str = "mpv") -> None:
+        """
+        :param device: mpv audio device name, None for the default.
+        :param name: Name of the player in the log, for example ``music`` or ``tts``.
+        """
+        self._log = logging.getLogger(f"{self.__class__.__name__}[{name}]")
         self._state: PlayerState = PlayerState.IDLE
         self._state_lock = threading.Lock()
         self._last_error: Optional[str] = None
@@ -34,8 +46,12 @@ class LibMpvPlayer(AudioPlayer):
         self._duck_factor: float = 1.0  # 0.0 – 1.0
 
         # mpv setup
+        # LVA only plays audio. Subtitle tracks are disabled as well as video, because selecting one
+        # starts libass and with it Fontconfig, even when no video is shown.
         self._mpv = mpv.MPV(
             audio_display=False,
+            video=False,
+            sub=False,
             log_handler=self._on_mpv_log,
             loglevel="error",
             cache="yes",
@@ -55,17 +71,25 @@ class LibMpvPlayer(AudioPlayer):
         # noticeable latency for a user-facing notification sound.
         self._mpv["audio-buffer"] = _AUDIO_BUFFER_SECS
 
-        # Feed silence instead of stopping the audio output on pause and seeks.
-        # mpv only does this while a file is loaded: once playback ends the
-        # audio device is closed, so this does NOT keep the PulseAudio/PipeWire
-        # stream open between files.
-        self._mpv["audio-stream-silence"] = True
+        # audio-stream-silence is deliberately not set. It does not keep the
+        # PulseAudio/PipeWire stream open between files (mpv closes the audio
+        # device when a file ends), but it plays about 100 ms of silence before
+        # every sound on PulseAudio, which delays each start, and the last
+        # ~100 ms of each sound were measured to be lost with it. mpv meant it for
+        # outputs that swallow the start of audio (A/V receivers over HDMI);
+        # enable it again only for such hardware.
+        # self._mpv["audio-stream-silence"] = True
 
         # Callback Handling
         self._done_callback: Optional[Callable[[], None]] = None
         self._eof_timer: Optional[threading.Timer] = None
+        self._duration: Optional[float] = None
+        self._position: Optional[float] = None
+        self._position_reported_at = 0.0
         self._mpv.event_callback("end-file")(self._on_end_file)
         self._mpv.event_callback("start-file")(self._on_start_file)
+        self._mpv.observe_property("duration", self._on_duration)
+        self._mpv.observe_property("playback-time", self._on_position)
 
     # -------- Playback control --------
 
@@ -77,11 +101,9 @@ class LibMpvPlayer(AudioPlayer):
     ) -> None:
         """
         Start playback of a media URL.
-
-        Args:
-            url: Media URL or local file path.
-            done_callback: Optional callback invoked when playback finishes.
-            stop_first: If True, start playback in paused state.
+        :param url: Media URL or local file path.
+        :param done_callback: Optional callback invoked when playback finishes.
+        :param stop_first: If True, start playback in paused state.
         """
         with self._state_lock:
             self._log.debug("play: current_state=%s", self._state)
@@ -133,41 +155,37 @@ class LibMpvPlayer(AudioPlayer):
     def set_volume(self, volume: float) -> None:
         """
         Set user volume.
-
-        Args:
-            volume: Volume level (0.0–100.0).
+        :param volume: Volume level (0.0–100.0).
         """
-        self._log.debug("set_volume() called")
         with self._state_lock:
             self._user_volume = max(0.0, min(100.0, float(volume)))
-            self._apply_volume()
+            self._apply_volume("set_volume")
 
     def duck(self, factor: float = 0.5) -> None:
         """
         Reduce volume temporarily by a ducking factor.
-
-        Args:
-            factor: Ducking factor (0.0–1.0).
+        :param factor: Ducking factor (0.0–1.0).
         """
-        self._log.debug("duck() called")
         with self._state_lock:
             self._duck_factor = max(0.0, min(1.0, float(factor)))
-            self._apply_volume()
+            self._apply_volume("duck")
 
     def unduck(self) -> None:
         """Restore volume to the user-defined level."""
-        self._log.debug("unduck() called")
         with self._state_lock:
             self._duck_factor = 1.0
-            self._apply_volume()
+            self._apply_volume("unduck")
 
     # -------- Internal helpers --------
 
-    def _apply_volume(self) -> None:
-        """Apply effective volume (user volume × duck factor) to mpv."""
-        self._log.debug("_apply_volume() called")
-        effective = self._user_volume * self._duck_factor
-        self._mpv.volume = max(0.0, min(100.0, effective))
+    def _apply_volume(self, reason: str) -> None:
+        """
+        Apply effective volume (user volume × duck factor) to mpv.
+        :param reason: What changed the volume, for the log.
+        """
+        effective = max(0.0, min(100.0, self._user_volume * self._duck_factor))
+        self._log.debug("Volume (%s): set %.0f x duck %.2f = %.0f", reason, self._user_volume, self._duck_factor, effective)
+        self._mpv.volume = effective
 
     def _cancel_eof_timer(self) -> None:
         """Cancel a pending end-of-playback timer. Must be called with the state lock held."""
@@ -208,7 +226,11 @@ class LibMpvPlayer(AudioPlayer):
                 self._log.warning("_on_end_file: playback ended with error; invoking done_callback")
 
             self._cancel_eof_timer()
-            timer = threading.Timer(0 if is_error else _EOF_DRAIN_DELAY_SECS, self._finish_playback)
+            delay = 0.0
+            if not is_error:
+                position_age = time.monotonic() - self._position_reported_at
+                delay = playout_delay_seconds(self._duration, self._position, position_age=position_age, fallback_seconds=_EOF_DRAIN_DELAY_SECS, max_seconds=_MAX_PLAYOUT_SECS)
+            timer = threading.Timer(delay, self._finish_playback)
             timer.daemon = True
             self._eof_timer = timer
             timer.start()
@@ -236,7 +258,22 @@ class LibMpvPlayer(AudioPlayer):
         self._log.debug("_on_start_file() called")
         with self._state_lock:
             self._log.debug("_on_start_file: state=%s", self._state)
+            self._duration = None
+            self._position = None
             self._set_state(PlayerState.PLAYING)
+
+    def _on_duration(self, _name: str, value: Optional[float]) -> None:
+        """Remember the duration of the current file. mpv reports None once the file is unloaded, which is ignored."""
+        if value is not None:
+            with self._state_lock:
+                self._duration = value
+
+    def _on_position(self, _name: str, value: Optional[float]) -> None:
+        """Remember the played position of the current file. mpv reports None once the file is unloaded, which is ignored."""
+        if value is not None:
+            with self._state_lock:
+                self._position = value
+                self._position_reported_at = time.monotonic()
 
     def _on_mpv_log(self, level: str, prefix: str, text: str) -> None:
         """

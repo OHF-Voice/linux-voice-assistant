@@ -22,11 +22,12 @@ classifiers = [
 ]
 requires-python = ">=3.11.0"
 dependencies = [
-    "aioesphomeapi==45.3.1",
+    "aioesphomeapi==46.31.0",
     "netifaces2==0.0.22",
+    "pulsectl-asyncio==1.3.2",
     "soundcard<1",
     "numpy>=2,<3",
-    "pymicro-wakeword>=2,<3",
+    "pymicro-wakeword==2.5.0",
     "pyopen-wakeword>=1,<2",
     "python-mpv>=1,<2",
     "zeroconf<1",
