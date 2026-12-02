@@ -194,27 +194,27 @@ class VoiceSatelliteProtocol(APIServer):
         thinking_sound_switch.update_set_thinking_sound_enabled(self._set_thinking_sound_enabled)
         thinking_sound_switch.sync_with_state()
 
-        # Add/update follow-up (continue conversation) sound entity
+        # Add/update continued conversation sound entity
         self.state.continue_conversation_sound_enabled = bool(self.state.preferences.continue_conversation_sound)
-        follow_up_sound_switch = self.state.continue_conversation_sound_entity
-        if follow_up_sound_switch is None:
-            follow_up_sound_switch = ContinueConversationSoundEntity(
+        continued_conversation_sound_switch = self.state.continue_conversation_sound_entity
+        if continued_conversation_sound_switch is None:
+            continued_conversation_sound_switch = ContinueConversationSoundEntity(
                 server=self,
                 key=len(state.entities),
-                name="Follow-up Sound",
+                name="Continued Conversation Sound",
                 object_id="continue_conversation_sound",
                 get_enabled=lambda: self.state.continue_conversation_sound_enabled,
                 set_enabled=self._set_continue_conversation_sound_enabled,
             )
-            self.state.entities.append(follow_up_sound_switch)
-            self.state.continue_conversation_sound_entity = follow_up_sound_switch
-        elif follow_up_sound_switch not in self.state.entities:
-            self.state.entities.append(follow_up_sound_switch)
+            self.state.entities.append(continued_conversation_sound_switch)
+            self.state.continue_conversation_sound_entity = continued_conversation_sound_switch
+        elif continued_conversation_sound_switch not in self.state.entities:
+            self.state.entities.append(continued_conversation_sound_switch)
 
-        follow_up_sound_switch.server = self
-        follow_up_sound_switch.update_get_enabled(lambda: self.state.continue_conversation_sound_enabled)
-        follow_up_sound_switch.update_set_enabled(self._set_continue_conversation_sound_enabled)
-        follow_up_sound_switch.sync_with_state()
+        continued_conversation_sound_switch.server = self
+        continued_conversation_sound_switch.update_get_enabled(lambda: self.state.continue_conversation_sound_enabled)
+        continued_conversation_sound_switch.update_set_enabled(self._set_continue_conversation_sound_enabled)
+        continued_conversation_sound_switch.sync_with_state()
 
         # Add/update Wake Word 1 sensitivity number entity
         sensitivity_1_entity = self.state.sensitivity_1_number_entity
@@ -548,13 +548,13 @@ class VoiceSatelliteProtocol(APIServer):
         self._emit(LVAEvent.BUTTON_LOCK_CHANGED, {"locked": is_locked})
 
     # ------------------------------------------------------------------
-    # Mute / thinking sound / follow-up sound
+    # Mute / thinking sound / continued conversation sound
     # ------------------------------------------------------------------
 
     def _set_continue_conversation_sound_enabled(self, new_state: bool) -> None:
         self.state.continue_conversation_sound_enabled = bool(new_state)
         self.state.preferences.continue_conversation_sound = 1 if new_state else 0
-        _LOGGER.debug("Follow-up sound %s", "enabled" if new_state else "disabled")
+        _LOGGER.debug("Continued conversation sound %s", "enabled" if new_state else "disabled")
         self.state.preferences.save(self.state.preferences_path)
 
     def _set_thinking_sound_enabled(self, new_state: bool) -> None:
@@ -1030,15 +1030,15 @@ class VoiceSatelliteProtocol(APIServer):
                     return
 
                 if not (self.state.continue_conversation_sound_enabled and self.state.continue_conversation_sound):
-                    self._send_follow_up_request()
+                    self._send_continued_conversation_request()
                 elif self.state.listen_during_wake_sound:
-                    _LOGGER.debug("Playing follow-up sound while listening (listen_during_wake_sound enabled)")
+                    _LOGGER.debug("Playing continued conversation sound while listening (listen_during_wake_sound enabled)")
                     self.state.tts_player.play(self.state.continue_conversation_sound)
-                    self._send_follow_up_request()
+                    self._send_continued_conversation_request()
                 else:
                     # The sound plays first, so the microphone does not stream it back to Home Assistant
-                    _LOGGER.debug("Playing follow-up sound before listening")
-                    self.state.tts_player.play(self.state.continue_conversation_sound, done_callback=self._on_follow_up_sound_finished)
+                    _LOGGER.debug("Playing continued conversation sound before listening")
+                    self.state.tts_player.play(self.state.continue_conversation_sound, done_callback=self._on_continued_conversation_sound_finished)
 
             threading.Timer(self.state.continue_conversation_delay, _start_continued_conversation).start()
         elif pipeline_ended and self.state.pipeline_ended_sound:
@@ -1053,18 +1053,18 @@ class VoiceSatelliteProtocol(APIServer):
 
         _LOGGER.debug("TTS response finished")
 
-    def _on_follow_up_sound_finished(self) -> None:
-        """Callback invoked when the follow-up sound finishes or is stopped; begin STT streaming unless the conversation was ended meanwhile."""
+    def _on_continued_conversation_sound_finished(self) -> None:
+        """Callback invoked when the continued conversation sound finishes or is stopped; begin STT streaming unless the conversation was ended meanwhile."""
         # tts_player.stop() also invokes this callback, after stop() or a disconnect has ended the conversation
         if not self._pipeline_active or self.state.muted:
-            _LOGGER.debug("Skipping continued conversation after the follow-up sound (pipeline active: %s, muted: %s)", self._pipeline_active, self.state.muted)
+            _LOGGER.debug("Skipping continued conversation after the continued conversation sound (pipeline active: %s, muted: %s)", self._pipeline_active, self.state.muted)
             self._pipeline_active = False
             self.unduck()
             self._emit(LVAEvent.IDLE)
             return
-        self._send_follow_up_request()
+        self._send_continued_conversation_request()
 
-    def _send_follow_up_request(self) -> None:
+    def _send_continued_conversation_request(self) -> None:
         """Ask Home Assistant to listen for the answer to a follow-up question."""
         _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
         self.send_messages([_pipeline_start_request(self._wake_word_phrase)])

@@ -66,7 +66,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--listen-during-wake-sound` | `LISTEN_DURING_WAKE_SOUND` | Start listening immediately after wake word detection, without waiting for the wake sound to finish | False |
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
-| `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` turns the sound for follow-up questions (the *Follow-up Sound* switch) on at startup, `0` off. Unset keeps the stored setting of the switch | unset (off at first) |
+| `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` turns the sound for continued conversations (the *Continued Conversation Sound* switch) on at startup, `0` off. Unset keeps the stored setting of the switch | unset (off at first) |
 | `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing | 900.0 |
 
 </details>
@@ -196,13 +196,13 @@ The **Thinking Sound** switch turns on a short chime that plays while the assist
 
 </details>
 
-<details id="follow-up-sound">
-<summary><b>Follow-up Sound</b> – Switch: play a sound when the assistant listens again</summary>
+<details id="continued-conversation-sound">
+<summary><b>Continued Conversation Sound</b> – Switch: play a sound when the assistant listens again</summary>
 
 Matching parameters: `--enable-continue-conversation-sound`, `--continue-conversation-sound`<br>
 Matching environment variables: `ENABLE_CONTINUE_CONVERSATION_SOUND`, `CONTINUE_CONVERSATION_SOUND`
 
-The **Follow-up Sound** switch plays a sound when the assistant asks a follow-up question and the microphone opens again for your answer. It is off by default. By default it is the same file as the default wake sound; `--continue-conversation-sound` names another one. `--wakeup-sound` does not change it. See [behavior.md](behavior.md#talking-to-the-assistant).
+The **Continued Conversation Sound** switch plays a sound when the assistant asks a follow-up question and the microphone opens again for your answer. It is off by default. By default it is the same file as the default wake sound; `--continue-conversation-sound` names another one. `--wakeup-sound` does not change it. See [behavior.md](behavior.md#talking-to-the-assistant).
 
 </details>
 

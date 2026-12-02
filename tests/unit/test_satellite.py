@@ -53,7 +53,7 @@ class TestInit:
         assert sat.state.thinking_sound_entity is not None
         assert isinstance(sat.state.thinking_sound_entity, ThinkingSoundEntity)
 
-    def test_follow_up_sound_switch_created_disabled(self, tmp_path):
+    def test_continued_conversation_sound_switch_created_disabled(self, tmp_path):
         from linux_voice_assistant.entity import ContinueConversationSoundEntity
 
         sat = make_satellite(tmp_path)
@@ -108,7 +108,7 @@ class TestInit:
 
         assert sat.state.thinking_sound_enabled is True
 
-    def test_follow_up_sound_loaded_from_preferences(self, tmp_path):
+    def test_continued_conversation_sound_loaded_from_preferences(self, tmp_path):
         state = make_state(tmp_path)
         state.preferences.continue_conversation_sound = 1
 

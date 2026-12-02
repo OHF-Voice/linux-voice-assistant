@@ -284,7 +284,7 @@ async def main() -> None:
         "--enable-continue-conversation-sound",
         type=int,
         choices=(0, 1),
-        help="Turn the sound for follow-up questions on (1) or off (0) at startup; without it the stored setting of the Follow-up Sound switch is kept (off at first)",
+        help="Turn the sound for continued conversations on (1) or off (0) at startup; without it the stored setting of the Continued Conversation Sound switch is kept (off at first)",
     )
     # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
