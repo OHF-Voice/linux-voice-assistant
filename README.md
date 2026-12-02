@@ -43,6 +43,9 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Docker images for linux/amd64, linux/aarch64 and linux/arm/v7 on the [GitHub Container Registry](https://github.com/OHF-Voice/linux-voice-assistant/pkgs/container/linux-voice-assistant), built automatically with artifact attestation
   - Tested with Python 3.11 and 3.13
 
+> [!NOTE]
+> Second wake word verification (Home Assistant checks the wake word again on the audio before it) is not supported yet. It is being worked on in [#549](https://github.com/OHF-Voice/linux-voice-assistant/pull/549).
+
 ## Requirements
 
 - **Microphone:** Device must support 16kHz mono audio
@@ -153,7 +156,9 @@ VS Code development uses a local Python virtual environment (`.venv/`):
 **Available VS Code Tasks:**
 - `Ctrl+Shift+B` - Run Setup or Linter
 - `Ctrl+Shift+T` - Run Tests
-- `Ctrl+Shift+P` → "Tasks: Run Task" - Show all tasks (Setup, Linter, Tests, Run App)
+- `Ctrl+Shift+P` → "Tasks: Run Task" - Show all tasks (Setup, Linter, Tests, Run App, Docker dev: up, Docker dev: down)
+  - "Docker dev: down (remove orphans and volumes)" runs `docker compose -f docker-compose.dev.yml down --remove-orphans -v` and deletes the volumes of the dev project
+  - "Docker dev: up" runs `docker compose -f docker-compose.dev.yml up`
 
 </details>
 

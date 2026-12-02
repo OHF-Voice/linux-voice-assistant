@@ -12,6 +12,8 @@ This project uses three separate Docker build workflows that automatically build
 
 The image workflows are joined by [e2e-tests.yml](.github/workflows/e2e-tests.yml) (E2E-Tests), which builds no image. It runs in the same cases as the image builds: on push to `main` (nightly), on pull requests (pr, on `pull_request`: read-only token and no secrets, so it needs no `pr-build` approval) and on version tags (release), and not for changes that only touch `**.md` or `docs/**`. It has two jobs, each with its own job summary (annotations for failed tests) and artifact with the LVA log and JUnit XML: **LVA** runs `tests/e2e` without `tests/e2e/peripheral_api` (artifact `e2e-results`), **LVA-Peripheral-API-V1** runs `tests/e2e/peripheral_api` only (artifact `e2e-peripheral-results`). See `tests/e2e/README.md`.
 
+[docker-compose-test.yml](.github/workflows/docker-compose-test.yml) (Docker-Compose-Test) runs on pull requests only (not on push to `main` or on version tags), and not for changes that only touch `**.md` or `docs/**`. It builds the image of the commit for amd64 only, without pushing it (so it also runs on `pull_request` without `pr-build` approval), and runs `.github/scripts/compose_smoke_test.sh` with it: the script validates `docker-compose.yml` and `docker-compose.dev.yml` with `docker compose config`, starts a private PulseAudio server with a virtual speaker and microphone, writes an env file from `.env.example` with the paths of that server and the runner's user, and starts `docker-compose.yml`. It passes when `fix-permissions` exited with 0 and LVA records from the sound server and answers an ESPHome Hello on its port within 120 s, without a restart. The Compose log is uploaded as the artifact `compose-results`. Locally it is only needed when a change touches `docker-compose.yml`, `docker-compose.dev.yml` or `docker-entrypoint.sh`, otherwise the pull request run is enough: `LVA_IMAGE=<image> LVA_IMAGE_TAG=<tag> .github/scripts/compose_smoke_test.sh` (set `COMPOSE_TEST_PORT`/`COMPOSE_TEST_PERIPHERAL_PORT` when an LVA already runs on the machine).
+
 The unit test workflow ([unit-tests.yml](.github/workflows/unit-tests.yml)) publishes its result the same way: `./script/tests --junitxml=<file>` writes a JUnit XML, `.github/scripts/junit_summary.py` turns it into the job summary and failure annotations (a long test list is collapsed), and the XML is uploaded as the artifact `unit-results`.
 
 ## Detailed Description
@@ -58,6 +60,10 @@ Builds images for pull requests using the PR number as tag.
 ghcr.io/ohf-voice/linux-voice-assistant:pr-<pr-number>
 ```
 
+## Issue labels
+
+[issue-labels.yaml](.github/workflows/issue-labels.yaml) runs when an issue is opened or edited. Both issue templates (`.github/ISSUE_TEMPLATE/`: "Report a bug" and "Submit a finished feature") start with a "Type of issue" list, with the box of the template already ticked. The workflow sets the label of the ticked box (`bug`, `new-feature` or `enhancement`) and removes the other two. With no box or several boxes ticked it leaves the labels alone. Feature ideas and questions go to the Discussions, see `config.yml`.
+
 ## Breaking change log
 
 Migration notes for breaking changes are collected in `breaking_change.md` (never edited by hand). The helper is `.github/scripts/breaking_change.py`.
@@ -66,7 +72,7 @@ Migration notes for breaking changes are collected in `breaking_change.md` (neve
 |----------|---------|--------------|
 | [pr-labels.yaml](.github/workflows/pr-labels.yaml) | PR opened/edited | When the PR gets the `breaking-change` label, fails the check unless the "Breaking change migration" section of the PR description has text. |
 | [breaking-change-log.yml](.github/workflows/breaking-change-log.yml) | PR merged with label `breaking-change` | Adds `#<number> <title>` and the migration text at the top of the `## Unreleased` section and pushes to `main`. A PR that is already listed is not added twice. |
-| [gen_changelog.yml](.github/workflows/gen_changelog.yml) | Release published (not prereleases) | Renames `## Unreleased` to `## <tag> (<date>)`, appends the entries as `## Breaking change migration` to the release notes (before `CHANGELOG.md` is generated from them) and pushes the file to `main`. |
+| [gen_changelog.yml](.github/workflows/gen_changelog.yml) | Release published as a full release, or a prerelease turned into a release (not while it is a prerelease); can also be started by hand with the tag of a published release | Renames `## Unreleased` to `## <tag> (<date>)`, appends the entries as `## Breaking change migration` to the release notes (before `CHANGELOG.md` is generated from them) and pushes the file to `main`. |
 
 ## Multi-Architecture Support
 

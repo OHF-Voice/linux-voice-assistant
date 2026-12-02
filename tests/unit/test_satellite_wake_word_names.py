@@ -87,6 +87,37 @@ class TestHandshake:
 
         assert state.wake_word_list_reload == WakeWordListReload.NAMES_CHANGED
 
+    def test_pending_default_wake_words_start_the_restore(self, tmp_path):
+        state = make_state(tmp_path, preferences=Preferences(default_wake_words_pending=True))
+
+        assert state.wake_word_list_reload == WakeWordListReload.NAMES_CHANGED
+
+    def test_restore_clears_pending_default_wake_words(self, tmp_path):
+        sat = _satellite(tmp_path, WakeWordListReload.RESTORE_SELECTION)
+        sat.state.preferences.default_wake_words_pending = True
+
+        _handshake(sat)
+
+        assert sat.state.preferences.default_wake_words_pending is False
+        assert Preferences.from_dict(json.loads(sat.state.preferences_path.read_text())).default_wake_words_pending is False
+
+    async def test_first_setup_shows_the_default_wake_word(self, tmp_path):
+        sat = make_satellite(tmp_path, {"preferences": Preferences(default_wake_words_pending=True)})
+        sat.state.available_wake_words = {FIRST.id: FIRST}
+        sat.state.wake_words = {FIRST.id: MagicMock()}
+        sat.state.active_wake_words = {FIRST.id}
+        sat.state.preferences.active_wake_words = [FIRST.selection]
+
+        with patch.object(asyncio.get_running_loop(), "call_later") as call_later:
+            first = _handshake(sat)
+            second = _handshake(sat)
+            third = _handshake(sat)
+
+        assert [list(response.active_wake_words) for response in (first, second, third)] == [[FIRST.id], [FIRST.id], [FIRST.id]]
+        call_later.assert_called_once_with(1.0, sat._close_connections_for_reload)
+        assert sat.state.wake_word_list_reload == WakeWordListReload.NONE
+        assert sat.state.preferences.default_wake_words_pending is False
+
 
 class TestReconnect:
     def test_closing_for_reload_keeps_the_music_playing(self, tmp_path, caplog):

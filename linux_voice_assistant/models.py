@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 from .home_assistant_timers import TimerSync
 from .timer_alarm import TimerAlarm
 from .timers import TimerList
-from .wake_word_reload import WakeWordListReload
+from .wake_word_reload import WakeWordListReload, initial_step
 
 if TYPE_CHECKING:
     from google.protobuf import message
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     )
     from .mpv_player import MpvMediaPlayer
     from .satellite import VoiceSatelliteProtocol
-    from .sendspin_player import SendspinPlayer
+    from .sendspin.player import SendspinPlayer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -129,6 +129,8 @@ class Preferences:
     applied_migrations: List[int] = field(default_factory=list)  # numbers of the one-time migrations that already ran
     # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word_reload.py.
     wake_word_names_changed: bool = False
+    # Set when LVA fell back to its default wake words and Home Assistant has not shown them in its wake word select yet, see wake_word_reload.py.
+    default_wake_words_pending: bool = False
     timers: List[Dict[str, Any]] = field(default_factory=list)  # the timer list, see timers.py
     # Group volume of a Sendspin player before and after ducking (``duck`` mode). Set only while ducked, so that a restart can restore it.
     sendspin_ducked_from: Optional[int] = None
@@ -281,8 +283,10 @@ class ServerState:
 
     def __post_init__(self) -> None:
         self.timer_alarm = TimerAlarm(self)
-        if self.preferences.wake_word_names_changed:
-            self.wake_word_list_reload = WakeWordListReload.NAMES_CHANGED
+        self.wake_word_list_reload = initial_step(
+            wake_word_names_changed=self.preferences.wake_word_names_changed,
+            default_wake_words_pending=self.preferences.default_wake_words_pending,
+        )
 
     def broadcast(self, msgs: "Iterable[message.Message]") -> None:
         """Send messages to every connected API client.
@@ -386,12 +390,14 @@ class ServerState:
         self.preferences.save(self.preferences_path)
 
 
-def initial_stop_word_threshold(saved_sensitivity: Optional[float]) -> float:
+def initial_stop_word_threshold(saved_sensitivity: Optional[float], model_cutoff: float) -> float:
     """
     Resolve the stop word probability cutoff to start from, clamped to 0.0-1.0.
     :param saved_sensitivity: Value persisted in preferences, or None if it has never been set.
+    :param model_cutoff: ``probability_cutoff`` of the stop word model, used when nothing is persisted.
     """
     if saved_sensitivity is None:
-        return ServerState.stop_word_threshold
+        _LOGGER.debug("No stop word sensitivity stored, using the cutoff %.3f of the stop word model", model_cutoff)
+        return max(0.0, min(1.0, float(model_cutoff)))
 
     return max(0.0, min(1.0, float(saved_sensitivity)))
