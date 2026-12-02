@@ -19,8 +19,7 @@ def timer_fixture(monkeypatch):
 
 def _continue_conversation(tmp_path, timer, enabled=True, **state_overrides):
     """Finish a reply that asked a follow-up question and let the settle delay pass."""
-    satellite = make_satellite(tmp_path, {"continue_conversation_sound": SOUND, **state_overrides})
-    satellite.state.continue_conversation_sound_enabled = enabled
+    satellite = make_satellite(tmp_path, {"continue_conversation_sound": SOUND, "continue_conversation_sound_enabled": enabled, **state_overrides})
     satellite.send_messages = MagicMock()
     satellite._continue_conversation = True
     satellite._tts_finished()
@@ -88,19 +87,3 @@ def test_disconnect_during_the_sound_does_not_listen(tmp_path, timer):
 
     satellite.send_messages.assert_not_called()
     assert not satellite._is_streaming_audio
-
-
-def test_switch_is_off_by_default(tmp_path):
-    satellite = make_satellite(tmp_path)
-
-    assert satellite.state.continue_conversation_sound_enabled is False
-
-
-def test_switch_stores_the_setting(tmp_path):
-    satellite = make_satellite(tmp_path)
-
-    satellite._set_continue_conversation_sound_enabled(True)
-
-    assert satellite.state.continue_conversation_sound_enabled
-    assert satellite.state.preferences.continue_conversation_sound == 1
-    assert satellite.state.preferences_path.exists()

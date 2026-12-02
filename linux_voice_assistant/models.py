@@ -22,7 +22,6 @@ if TYPE_CHECKING:
     from .entity import (
         ButtonEventSensorEntity,
         ButtonLockEntity,
-        ContinueConversationSoundEntity,
         ESPHomeEntity,
         LEDLightEntity,
         MediaPlayerEntity,
@@ -118,7 +117,6 @@ class Preferences:
     active_wake_words: List[Union[WakeWordSelection, str, None]] = field(default_factory=list)  # a plain string is a value of an older version, see migrations.py
     volume: Optional[float] = None
     thinking_sound: int = 0  # 0 = disabled, 1 = enabled
-    continue_conversation_sound: int = 0  # 0 = disabled, 1 = enabled
     button_controls_locked: int = 0  # 0 = buttons enabled (default), 1 = buttons locked
     muted: int = 0  # 0 = microphone active (default), 1 = muted
     wake_word_1_sensitivity: Optional[float] = None
@@ -215,7 +213,6 @@ class ServerState:
     hardware_muted: Optional[bool] = None
     hardware_mute_type: Optional[str] = None  # none, changeable or read_only
     thinking_sound_entity: "Optional[ThinkingSoundEntity]" = None
-    continue_conversation_sound_entity: "Optional[ContinueConversationSoundEntity]" = None
     button_event_sensor_entity: "Optional[ButtonEventSensorEntity]" = None
 
     # Lights declared by peripherals via register_light. Survives HA

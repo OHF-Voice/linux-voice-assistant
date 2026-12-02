@@ -14,7 +14,6 @@ EXPECTED_ENTITIES = [
     "Media Player",
     "Mute",
     "Thinking Sound",
-    "Continued Conversation Sound",
     "Wake Word 1 Sensitivity",
     "Wake Word 2 Sensitivity",
     "Stop Word Sensitivity",

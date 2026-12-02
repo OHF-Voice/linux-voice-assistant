@@ -53,7 +53,6 @@ from .entity import (
     SENDSPIN_URI_PREFIX,
     ButtonEventSensorEntity,
     ButtonLockEntity,
-    ContinueConversationSoundEntity,
     LEDLightEntity,
     MediaPlayerEntity,
     MicSettingEntity,
@@ -193,28 +192,6 @@ class VoiceSatelliteProtocol(APIServer):
         thinking_sound_switch.update_get_thinking_sound_enabled(lambda: self.state.thinking_sound_enabled)
         thinking_sound_switch.update_set_thinking_sound_enabled(self._set_thinking_sound_enabled)
         thinking_sound_switch.sync_with_state()
-
-        # Add/update continued conversation sound entity
-        self.state.continue_conversation_sound_enabled = bool(self.state.preferences.continue_conversation_sound)
-        continued_conversation_sound_switch = self.state.continue_conversation_sound_entity
-        if continued_conversation_sound_switch is None:
-            continued_conversation_sound_switch = ContinueConversationSoundEntity(
-                server=self,
-                key=len(state.entities),
-                name="Continued Conversation Sound",
-                object_id="continue_conversation_sound",
-                get_enabled=lambda: self.state.continue_conversation_sound_enabled,
-                set_enabled=self._set_continue_conversation_sound_enabled,
-            )
-            self.state.entities.append(continued_conversation_sound_switch)
-            self.state.continue_conversation_sound_entity = continued_conversation_sound_switch
-        elif continued_conversation_sound_switch not in self.state.entities:
-            self.state.entities.append(continued_conversation_sound_switch)
-
-        continued_conversation_sound_switch.server = self
-        continued_conversation_sound_switch.update_get_enabled(lambda: self.state.continue_conversation_sound_enabled)
-        continued_conversation_sound_switch.update_set_enabled(self._set_continue_conversation_sound_enabled)
-        continued_conversation_sound_switch.sync_with_state()
 
         # Add/update Wake Word 1 sensitivity number entity
         sensitivity_1_entity = self.state.sensitivity_1_number_entity
@@ -548,14 +525,8 @@ class VoiceSatelliteProtocol(APIServer):
         self._emit(LVAEvent.BUTTON_LOCK_CHANGED, {"locked": is_locked})
 
     # ------------------------------------------------------------------
-    # Mute / thinking sound / continued conversation sound
+    # Mute / thinking sound
     # ------------------------------------------------------------------
-
-    def _set_continue_conversation_sound_enabled(self, new_state: bool) -> None:
-        self.state.continue_conversation_sound_enabled = bool(new_state)
-        self.state.preferences.continue_conversation_sound = 1 if new_state else 0
-        _LOGGER.debug("Continued conversation sound %s", "enabled" if new_state else "disabled")
-        self.state.preferences.save(self.state.preferences_path)
 
     def _set_thinking_sound_enabled(self, new_state: bool) -> None:
         self.state.thinking_sound_enabled = bool(new_state)
