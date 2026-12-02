@@ -161,8 +161,8 @@ if [ "$ENABLE_THINKING_SOUND" = "1" ]; then
   EXTRA_ARGS+=( "--enable-thinking-sound" )
 fi
 
-if [ "$ENABLE_CONTINUE_CONVERSATION_SOUND" = "1" ]; then
-  EXTRA_ARGS+=( "--enable-continue-conversation-sound" )
+if [ -n "${ENABLE_CONTINUE_CONVERSATION_SOUND}" ]; then
+  EXTRA_ARGS+=( "--enable-continue-conversation-sound" "$ENABLE_CONTINUE_CONVERSATION_SOUND" )
 fi
 
 if [ "$LISTEN_DURING_WAKE_SOUND" = "1" ]; then

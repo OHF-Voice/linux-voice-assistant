@@ -222,7 +222,8 @@ async def main() -> None:
     )
     parser.add_argument(
         "--continue-conversation-sound",
-        help="Sound to play when the microphone re-opens for a follow-up question, if enabled with --enable-continue-conversation-sound or in Home Assistant (default: same as --wakeup-sound)",
+        default=str(_SOUNDS_DIR / "wake_word_triggered.flac"),
+        help="Sound to play when the microphone re-opens for a follow-up question, if enabled with --enable-continue-conversation-sound 1 or in Home Assistant",
     )
     parser.add_argument(
         "--button-double-press-sound",
@@ -281,8 +282,9 @@ async def main() -> None:
     )
     parser.add_argument(
         "--enable-continue-conversation-sound",
-        action="store_true",
-        help="Enable the sound for follow-up questions on startup",
+        type=int,
+        choices=(0, 1),
+        help="Turn the sound for follow-up questions on (1) or off (0) at startup; without it the stored setting of the Follow-up Sound switch is kept (off at first)",
     )
     # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
@@ -534,8 +536,8 @@ async def main() -> None:
     if args.enable_thinking_sound:
         preferences.thinking_sound = 1
 
-    if args.enable_continue_conversation_sound:
-        preferences.continue_conversation_sound = 1
+    if args.enable_continue_conversation_sound is not None:
+        preferences.continue_conversation_sound = args.enable_continue_conversation_sound
 
     if args.mic_auto_gain or args.mic_noise_suppression:
         try:
@@ -617,7 +619,7 @@ async def main() -> None:
         button_double_press_sound=args.button_double_press_sound,
         button_triple_press_sound=args.button_triple_press_sound,
         button_long_press_sound=args.button_long_press_sound,
-        continue_conversation_sound=(args.wakeup_sound if args.continue_conversation_sound is None else args.continue_conversation_sound),
+        continue_conversation_sound=args.continue_conversation_sound,
         preferences=preferences,
         preferences_path=preferences_path,
         timers=TimerList.from_dicts(preferences.timers),
@@ -647,7 +649,7 @@ async def main() -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.enable_continue_conversation_sound or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if args.enable_thinking_sound or args.enable_continue_conversation_sound is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
         state.preferences.save(state.preferences_path)
 
     initial_volume_percent = int(round(initial_volume * 100))
