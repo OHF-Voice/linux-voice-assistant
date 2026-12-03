@@ -1,10 +1,10 @@
-"""Tests for linux_voice_assistant/wake_word_names.py."""
+"""Tests for linux_voice_assistant/wake_word/wake_word_names.py."""
 
 import logging
 from pathlib import Path
 
 from linux_voice_assistant.models import AvailableWakeWord, WakeWordType
-from linux_voice_assistant.wake_word_names import OfferedWakeWord, name_for_wake_word_id, offered_wake_words, replace_hidden_wake_words, wake_word_name
+from linux_voice_assistant.wake_word.wake_word_names import OfferedWakeWord, name_for_wake_word_id, offered_wake_words, replace_hidden_wake_words, wake_word_name
 from tests.unit.test_wake_word_download import make_offer
 
 MWW = WakeWordType.MICRO_WAKE_WORD
@@ -47,7 +47,7 @@ class TestOfferedWakeWords:
         micro = _word("internal", MWW, "Hey Jarvis")
         open_ = _word("internal", OWW, "Hey Jarvis", "hey_jarvis_v0.1")
 
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_names"):
             offered = offered_wake_words(_available(micro, open_), {})
 
         assert _names(offered) == {micro.id: "Hey Jarvis", open_.id: "Hey Jarvis (OWW)"}
@@ -59,7 +59,7 @@ class TestOfferedWakeWords:
         custom = _word("custom", MWW, "Hey Jarvis")
         downloaded = _word("downloaded", MWW, "hey jarvis ")
 
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_names"):
             offered = offered_wake_words(_available(internal, custom, downloaded), {})
 
         assert _names(offered) == {custom.id: "Hey Jarvis"}
@@ -76,14 +76,14 @@ class TestOfferedWakeWords:
         open_ = _word("internal", OWW, "Hey Jarvis")
         micro = _word("custom", MWW, "Hey Jarvis (OWW)")
 
-        with caplog.at_level(logging.ERROR, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.ERROR, logger="linux_voice_assistant.wake_word.wake_word_names"):
             offered = offered_wake_words(_available(open_, micro), {})
 
         assert _names(offered) == {micro.id: "Hey Jarvis (OWW)"}
         assert f"Wake word '{open_.id}' is not offered: the microWakeWord '{micro.id}' has the phrase 'Hey Jarvis (OWW)'" in caplog.text
 
     def test_offer_from_home_assistant_is_available_until_downloaded(self, caplog):
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_names"):
             offered = offered_wake_words({}, {"Download - MWW - Custom": make_offer()})
 
         assert _names(offered) == {"Download - MWW - Custom": "Download from HA - Custom"}
@@ -92,7 +92,7 @@ class TestOfferedWakeWords:
     def test_offer_already_downloaded_is_left_out(self, caplog):
         downloaded = _word("downloaded", MWW, "Custom", "custom")
 
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_names"):
             offered = offered_wake_words(_available(downloaded), {"Download - MWW - Custom": make_offer()})
 
         assert _names(offered) == {downloaded.id: "Custom"}
@@ -106,7 +106,7 @@ class TestOfferedWakeWords:
         assert _names(offered) == {internal.id: "Custom", "Download - MWW - Custom": "Download from HA - Custom"}
 
     def test_two_offers_with_the_same_phrase_are_offered_once(self, caplog):
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_names"):
             offered = offered_wake_words({}, {"a": make_offer("first", "Custom"), "b": make_offer("second", "custom")})
 
         assert _names(offered) == {"a": "Download from HA - Custom"}
@@ -118,7 +118,7 @@ class TestReplaceHiddenWakeWords:
         internal = _word("internal", MWW, "Hey Jarvis")
         custom = _word("custom", MWW, "Hey Jarvis")
 
-        with caplog.at_level(logging.INFO, logger="linux_voice_assistant.wake_word_names"):
+        with caplog.at_level(logging.INFO, logger="linux_voice_assistant.wake_word.wake_word_names"):
             slots = replace_hidden_wake_words([internal.id, None], _available(internal, custom))
 
         assert slots == [custom.id, None]
