@@ -16,7 +16,11 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 # pylint: disable=no-name-in-module
-from aioesphomeapi.api_pb2 import VoiceAssistantAudio, VoiceAssistantRequest  # type: ignore[attr-defined]
+from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
+    VoiceAssistantAudio,
+    VoiceAssistantAudioSettings,
+    VoiceAssistantRequest,
+)
 from aioesphomeapi.model import VoiceAssistantSubscriptionFlag
 
 from .models import DetectionResult
@@ -119,6 +123,16 @@ def take_wake_word_audio(buffer: Tuple[AudioChunk, ...], wake_word_id: str) -> O
     return WakeWordAudio(data, data2)
 
 
+def pipeline_audio_settings() -> VoiceAssistantAudioSettings:
+    """
+    Audio settings of every pipeline start request, which leave the audio unchanged.
+
+    Home Assistant applies these settings to the microphone audio. Without them protobuf sends a volume multiplier
+    of 0.0 and Home Assistant mutes the audio. LVA processes the audio itself (Mic Volume, WebRTC), so it asks for no processing.
+    """
+    return VoiceAssistantAudioSettings(noise_suppression_level=0, auto_gain=0, volume_multiplier=1.0)
+
+
 def start_request(wake_word_phrase: str, detection: DetectionResult, audio: WakeWordAudio) -> VoiceAssistantRequest:
     """
     The start request of a run whose wake word Home Assistant verifies.
@@ -134,6 +148,7 @@ def start_request(wake_word_phrase: str, detection: DetectionResult, audio: Wake
         wake_word_audio_bytes2=len(audio.data2),
         wake_word_probability=detection.score or 0.0,
         wake_word_probability_cutoff=detection.threshold or 0.0,
+        audio_settings=pipeline_audio_settings(),
     )
 
 

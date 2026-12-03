@@ -185,3 +185,14 @@ class TestAudioLevel:
 
     def test_empty(self):
         assert audio_level(b"") == (-120.0, -120.0)
+
+
+def test_start_request_asks_home_assistant_to_leave_the_audio_unchanged():
+    detection = DetectionResult(wake_word_id="Internal - MWW - Okay Nabu", slot=0, score=0.9, threshold=0.8)
+
+    request = start_request("Okay Nabu", detection, WakeWordAudio(b"\x00\x00", b"\x00\x00"))
+
+    assert request.HasField("audio_settings")
+    assert request.audio_settings.volume_multiplier == 1.0
+    assert request.audio_settings.auto_gain == 0
+    assert request.audio_settings.noise_suppression_level == 0

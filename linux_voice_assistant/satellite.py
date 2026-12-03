@@ -29,7 +29,6 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     VoiceAssistantAnnounceFinished,
     VoiceAssistantAnnounceRequest,
     VoiceAssistantAudio,
-    VoiceAssistantAudioSettings,
     VoiceAssistantConfigurationRequest,
     VoiceAssistantConfigurationResponse,
     VoiceAssistantEventResponse,
@@ -78,6 +77,7 @@ from .wake_word_audio import (
     WakeWordAudio,
     audio_messages,
     is_wake_word_audio_requested,
+    pipeline_audio_settings,
     start_request,
     take_wake_word_audio,
 )
@@ -1523,9 +1523,5 @@ def _pipeline_start_request(wake_word_phrase: str) -> VoiceAssistantRequest:
     """
     Build the request that starts a voice pipeline, with audio settings that leave the audio unchanged.
     :param wake_word_phrase: Name of the wake word that started the pipeline, empty if none did (button, peripheral).
-
-    Home Assistant applies these settings to the microphone audio. Without them protobuf sends a volume multiplier
-    of 0.0 and Home Assistant mutes the audio. LVA processes the audio itself (Mic Volume, WebRTC), so it asks for no processing.
     """
-    audio_settings = VoiceAssistantAudioSettings(noise_suppression_level=0, auto_gain=0, volume_multiplier=1.0)
-    return VoiceAssistantRequest(start=True, wake_word_phrase=wake_word_phrase, audio_settings=audio_settings)
+    return VoiceAssistantRequest(start=True, wake_word_phrase=wake_word_phrase, audio_settings=pipeline_audio_settings())
