@@ -67,11 +67,11 @@ from .home_assistant_timers import GET_TIMERS_TIMEOUT_SECONDS, get_timers_reques
 from .models import DetectionResult, ServerState
 from .peripheral_api import LVAEvent
 from .timers import TimerEvent
-from .wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
-from .wake_word_detection import has_active_wake_word, stored_slot_sensitivities
-from .wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
-from .wake_word_names import name_for_wake_word_id, offered_wake_words
-from .wake_word_reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
+from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
+from .wake_word.wake_word_detection import has_active_wake_word, stored_slot_sensitivities
+from .wake_word.wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
+from .wake_word.wake_word_names import name_for_wake_word_id, offered_wake_words
+from .wake_word.wake_word_reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1321,7 +1321,7 @@ class VoiceSatelliteProtocol(APIServer):
     # ------------------------------------------------------------------
 
     def _apply_handshake_action(self, action: HandshakeAction) -> None:
-        """Moves on to the next step of reloading the wake word list after a configuration handshake, see wake_word_reload.py."""
+        """Moves on to the next step of reloading the wake word list after a configuration handshake, see wake_word/wake_word_reload.py."""
         if action.next_step != self.state.wake_word_list_reload:
             _LOGGER.debug("Wake word list reload: %s -> %s", self.state.wake_word_list_reload.value, action.next_step.value)
         self.state.wake_word_list_reload = action.next_step
