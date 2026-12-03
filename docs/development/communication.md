@@ -186,7 +186,7 @@ The full protocol, all event and command names and examples are in [peripheral_a
 1. Parse options, resolve network interface, name and MAC address, load the preferences file and the wake word models.
 2. Create the shared state, then the peripheral API server (when not disabled).
 3. Test-create the satellite protocol once, so initialization errors stop the start immediately, then bind the ESPHome server on `--port` (retrying up to 15 times if the address is in use).
-4. Start the audio thread.
+4. Start the audio thread and the microphone watchdog, which ends the process when the audio thread waits too long for the microphone.
 5. Register the mDNS service (skipped with `--enable-zeroconf 0`).
 6. Start the peripheral API, send the `zeroconf` event (`getting_started`) and wait `--peripheral-startup-wait` seconds.
 7. Start serving the ESPHome API. From now on every client disconnect and a 30 s timer check the interface address (see above).
@@ -195,7 +195,7 @@ The full protocol, all event and command names and examples are in [peripheral_a
 
 | Context | Runs |
 |---------|------|
-| asyncio event loop (main thread) | ESPHome server, peripheral WebSocket server, mDNS, handling of Home Assistant messages |
+| asyncio event loop (main thread) | ESPHome server, peripheral WebSocket server, mDNS, handling of Home Assistant messages, microphone watchdog |
 | audio thread | microphone capture, WebRTC processing, wake and stop word detection, sending audio chunks |
 | libmpv threads | playback end callbacks, which continue the flow after a sound, reply or timer ends |
 

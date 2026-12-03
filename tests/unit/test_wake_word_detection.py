@@ -1,5 +1,6 @@
 """Unit tests for the wake word selection, thresholds and scoring in wake_word_detection.py."""
 
+import logging
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -13,6 +14,7 @@ from linux_voice_assistant.wake_word_detection import (
     has_active_wake_word,
     process_wake_words,
     select_active_wake_words,
+    stored_slot_sensitivities,
     wake_words_need_refresh,
 )
 from tests.unit.conftest import make_state
@@ -167,6 +169,42 @@ class TestApplySensitivities:
         apply_sensitivities(state, [ActiveWakeWord("a", 0, make_micro())])
 
         assert state.wake_word_1_threshold == 0.7
+
+
+class TestStoredSlotSensitivities:
+    AVAILABLE = {"a": MagicMock(probability_cutoff=0.85), "b": MagicMock(probability_cutoff=0.97), "c": MagicMock(probability_cutoff=0.6)}
+
+    def test_slot_with_another_wake_word_gets_its_cutoff(self, caplog):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_detection"):
+            result = stored_slot_sensitivities(["a", "b"], ["c", "b"], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6)
+
+        assert result == (0.6, 0.6)
+        assert "Wake Word 1 sensitivity 0.500 replaced by 0.600, the cutoff of 'c' (slot changed from 'a')" in caplog.text
+
+    def test_unchanged_slots_keep_their_sensitivity(self):
+        assert stored_slot_sensitivities(["a", "b"], ["a", "b"], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6) == (0.5, 0.6)
+
+    def test_missing_sensitivity_is_filled_with_the_cutoff(self, caplog):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_detection"):
+            result = stored_slot_sensitivities(["a", "b"], ["a", "b"], self.AVAILABLE, first_sensitivity=None, second_sensitivity=0.6)
+
+        assert result == (0.85, 0.6)
+        assert "Wake Word 1 sensitivity set to 0.850, the cutoff of 'a' (none stored)" in caplog.text
+
+    def test_emptied_slot_keeps_its_sensitivity(self):
+        assert stored_slot_sensitivities(["a", "b"], ["a", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6) == (0.5, 0.6)
+
+    def test_empty_slot_without_sensitivity_stays_unset(self):
+        assert stored_slot_sensitivities(["a", None], ["a", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=None) == (0.5, None)
+
+    def test_wake_word_in_empty_slot_gets_its_cutoff(self):
+        assert stored_slot_sensitivities(["a", None], ["a", "b"], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6) == (0.5, 0.97)
+
+    def test_short_old_layout_counts_as_empty_slots(self):
+        assert stored_slot_sensitivities([], ["a", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=None) == (0.85, None)
+
+    def test_unknown_wake_word_gets_the_fallback_cutoff(self):
+        assert stored_slot_sensitivities(["a", None], ["x", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=None) == (0.7, None)
 
 
 class TestProcessWakeWords:

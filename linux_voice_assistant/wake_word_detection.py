@@ -11,7 +11,7 @@ assistant is active). They are reset when detection resumes, so no stale window 
 
 import logging
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 from pymicro_wakeword import MicroWakeWord
@@ -21,7 +21,7 @@ from .models import DetectionResult
 from .wake_word import wake_word_ids_for_selections
 
 if TYPE_CHECKING:
-    from .models import ServerState
+    from .models import AvailableWakeWord, ServerState
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,6 +104,44 @@ def apply_sensitivities(state: "ServerState", wake_words: List[ActiveWakeWord]) 
             stored = state.preferences.wake_word_2_sensitivity
             state.wake_word_2_threshold = stored if stored is not None else default_threshold
             _LOGGER.debug("Wake Word 2 threshold set to %.3f (was %.3f, preferences: %s)", state.wake_word_2_threshold, old_value, stored)
+
+
+def stored_slot_sensitivities(
+    old_slot_ids: List[Optional[str]],
+    new_slot_ids: List[Optional[str]],
+    available_wake_words: Dict[str, "AvailableWakeWord"],
+    first_sensitivity: Optional[float],
+    second_sensitivity: Optional[float],
+) -> Tuple[Optional[float], Optional[float]]:
+    """
+    Decide the sensitivities of Wake Word 1 and 2 to store for a slot layout.
+    :param old_slot_ids: Wake word ids of slot 0 and 1 before the change, None for an empty slot.
+    :param new_slot_ids: Wake word ids of slot 0 and 1 after the change, None for an empty slot.
+    :param available_wake_words: Available wake words, for the cutoff of each model.
+    :param first_sensitivity: Stored sensitivity of Wake Word 1, None if none is stored.
+    :param second_sensitivity: Stored sensitivity of Wake Word 2, None if none is stored.
+    :return: The sensitivities of Wake Word 1 and 2 to store.
+
+    A slot that keeps its wake word keeps its stored sensitivity. A slot that gets another wake word,
+    or has no stored sensitivity, gets the cutoff of its model. An empty slot keeps its stored sensitivity.
+    Pass the same layout twice to only fill in missing sensitivities.
+    """
+    result = [first_sensitivity, second_sensitivity]
+    for slot, stored in enumerate(result):
+        old_id = old_slot_ids[slot] if slot < len(old_slot_ids) else None
+        new_id = new_slot_ids[slot] if slot < len(new_slot_ids) else None
+        if new_id is None or (stored is not None and new_id == old_id):
+            continue
+
+        available_word = available_wake_words.get(new_id)
+        cutoff = available_word.probability_cutoff if available_word else FALLBACK_THRESHOLD
+        if stored is None:
+            _LOGGER.debug("Wake Word %d sensitivity set to %.3f, the cutoff of '%s' (none stored)", slot + 1, cutoff, new_id)
+        else:
+            _LOGGER.debug("Wake Word %d sensitivity %.3f replaced by %.3f, the cutoff of '%s' (slot changed from '%s')", slot + 1, stored, cutoff, new_id, old_id)
+        result[slot] = cutoff
+
+    return result[0], result[1]
 
 
 def gate_wake_words(

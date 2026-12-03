@@ -81,7 +81,7 @@ from .wake_word_audio import (
     start_request,
     take_wake_word_audio,
 )
-from .wake_word_detection import has_active_wake_word
+from .wake_word_detection import has_active_wake_word, stored_slot_sensitivities
 from .wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
 from .wake_word_names import name_for_wake_word_id, offered_wake_words
 from .wake_word_reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
@@ -1163,10 +1163,17 @@ class VoiceSatelliteProtocol(APIServer):
                     self._pipeline_active = False
                     self.unduck()
                     return
-                _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
-                self.send_messages([_pipeline_start_request(self._wake_word_phrase)])
-                self._is_streaming_audio = True
-                _LOGGER.debug("Continued conversation started")
+
+                if not (self.state.continue_conversation_sound_enabled and self.state.continue_conversation_sound):
+                    self._send_continued_conversation_request()
+                elif self.state.listen_during_wake_sound:
+                    _LOGGER.debug("Playing continued conversation sound while listening (listen_during_wake_sound enabled)")
+                    self.state.tts_player.play(self.state.continue_conversation_sound)
+                    self._send_continued_conversation_request()
+                else:
+                    # The sound plays first, so the microphone does not stream it back to Home Assistant
+                    _LOGGER.debug("Playing continued conversation sound before listening")
+                    self.state.tts_player.play(self.state.continue_conversation_sound, done_callback=self._on_continued_conversation_sound_finished)
 
             threading.Timer(self.state.continue_conversation_delay, _start_continued_conversation).start()
         elif pipeline_ended and self.state.pipeline_ended_sound:
@@ -1180,6 +1187,24 @@ class VoiceSatelliteProtocol(APIServer):
             self._emit(LVAEvent.IDLE)
 
         _LOGGER.debug("TTS response finished")
+
+    def _on_continued_conversation_sound_finished(self) -> None:
+        """Callback invoked when the continued conversation sound finishes or is stopped; begin STT streaming unless the conversation was ended meanwhile."""
+        # tts_player.stop() also invokes this callback, after stop() or a disconnect has ended the conversation
+        if not self._pipeline_active or self.state.muted:
+            _LOGGER.debug("Skipping continued conversation after the continued conversation sound (pipeline active: %s, muted: %s)", self._pipeline_active, self.state.muted)
+            self._pipeline_active = False
+            self.unduck()
+            self._emit(LVAEvent.IDLE)
+            return
+        self._send_continued_conversation_request()
+
+    def _send_continued_conversation_request(self) -> None:
+        """Ask Home Assistant to listen for the answer to a follow-up question."""
+        _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
+        self.send_messages([_pipeline_start_request(self._wake_word_phrase)])
+        self._is_streaming_audio = True
+        _LOGGER.debug("Continued conversation started")
 
     def _pipeline_ended_sound_finished(self) -> None:
         self._pipeline_active = False
@@ -1447,6 +1472,13 @@ class VoiceSatelliteProtocol(APIServer):
         _LOGGER.debug("Active wake words: %s", active_wake_words)
         _LOGGER.debug("Wake word positions: [0]=%s, [1]=%s", new_wake_words[0], new_wake_words[1])
 
+        self.state.preferences.wake_word_1_sensitivity, self.state.preferences.wake_word_2_sensitivity = stored_slot_sensitivities(
+            stored_wake_word_ids,
+            new_wake_words,
+            self.state.available_wake_words,
+            first_sensitivity=self.state.preferences.wake_word_1_sensitivity,
+            second_sensitivity=self.state.preferences.wake_word_2_sensitivity,
+        )
         self.state.preferences.active_wake_words = wake_word_selections_for_ids(new_wake_words, self.state.available_wake_words)
         self.state.preferences.save(self.state.preferences_path)
         self.state.wake_words_changed = True
@@ -1460,9 +1492,11 @@ class VoiceSatelliteProtocol(APIServer):
         if action.next_step != self.state.wake_word_list_reload:
             _LOGGER.debug("Wake word list reload: %s -> %s", self.state.wake_word_list_reload.value, action.next_step.value)
         self.state.wake_word_list_reload = action.next_step
-        if action.next_step == WakeWordListReload.NONE and self.state.preferences.wake_word_names_changed:
-            self.state.preferences.wake_word_names_changed = False
-            self.state.preferences.save(self.state.preferences_path)
+        preferences = self.state.preferences
+        if action.next_step == WakeWordListReload.NONE and (preferences.wake_word_names_changed or preferences.default_wake_words_pending):
+            preferences.wake_word_names_changed = False
+            preferences.default_wake_words_pending = False
+            preferences.save(self.state.preferences_path)
 
         if action.reconnect:
             self._reconnect_home_assistant()
