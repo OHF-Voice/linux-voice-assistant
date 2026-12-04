@@ -40,7 +40,7 @@ services:
       - audio
     volumes:
       # Identity, pairings and state
-      - data:/data
+      - local-audio-data:/data
       # Control socket of the player, as control.sock. The directory on the host is LOCAL_AUDIO_SOCKET_DIR, in the
       # container it is SENDSPIN_SOCKET_DIR, where the player creates the socket. Only this directory is shared, the
       # rendered configuration stays in the container. The directory is mounted, so that the socket is created again
@@ -77,4 +77,4 @@ services:
     # image (/init, s6-overlay) takes over. The $$ is Compose escaping, the shell sees a single $.
     entrypoint: ["/bin/sh", "-c", 'export SENDSPIN_NAME="$${SENDSPIN_NAME:-$$(hostname)}"; exec /init']
 volumes:
-  data:
+  local-audio-data:
