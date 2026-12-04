@@ -34,7 +34,7 @@ LVA has three independent audio players that share one volume setting:
 |--------|----------|
 | **Music player** | Media sent from Home Assistant (music, radio, `media_player.play_media` without `announce`) |
 | **Assistant player** | Wake / mute / unmute chimes, the thinking sound, the continued conversation sound, spoken replies (TTS), announcements, button sounds |
-| **Alarm player** | The timer sound of a ringing timer |
+| **Alarm player** | The sound of a ringing timer |
 
 The music player can be sent to a different sound card with `--music-output-device`. By default all of them use `--audio-output-device`; the alarm player has no device option of its own. `--audio-output-device` defaults to `pulse`, the default PulseAudio output (PulseAudio itself, or PipeWire through `pipewire-pulse`). With `pulse` alone LVA names no device, so the sound server decides where the sound goes and the output follows a change of the default output while LVA runs, for example when a USB sound card is unplugged (observed with PipeWire). A device name carries its mpv driver as a prefix (for example `pulse/...`) and that driver is used.
 
@@ -51,7 +51,7 @@ Two rules apply everywhere:
 - **Music is never ended by the assistant on its own.** During a conversation it is lowered (*ducked*). During a TTS / announcement sent to the media player (for example `tts.speak` with `announce: true`) it is **ducked** for the duration of the announcement and then restored, and the media player reports `announcing`. Only an explicit *stop* from Home Assistant or a peripheral, or losing the connection to Home Assistant (see below), stops it for good.
 - **Ducking** means the music volume is reduced to **50 %** of the volume you set. When the interaction is over it returns to 100 % of your set volume. The music stays ducked as long as something still wants it ducked: a conversation, a ringing timer, a voice announcement and a media player announcement ask for it separately, so the music returns to full volume only when all of them are over. For example, a timer that is stopped during a conversation does not end the ducking of the conversation. The **alarm** of a ringing timer is ducked in the same way while the assistant talks or an announcement plays: it is lowered to 50 % together with the music and returns to full volume when the conversation or announcement is over. A ringing timer ducks the music only, never its own alarm. When the last Home Assistant client disconnects, all of them are released, except the one of a ringing timer, which keeps ringing.
 - **When a sound counts as finished.** Whatever waits for a sound or reply (listening after the wake sound, restoring the music, the next sound of a playlist, the pause before the timer sound repeats) starts when the sound has been played out of the speaker, about 0.1 s after its last sample. The output keeps up to about a second of audio in a buffer, so LVA works out how much of the file is still in it from the file's length and the position played so far. A short chime therefore ends after its own length, not after a fixed second. If the length of the file is unknown (for example a stream), LVA waits a fixed 0.9 s. The wait is logged at debug level (`Playout delay`, with the length, the played position and the time left).
-- **Pause mode (`--mpv-player-duck-mode pause`, `MPV_PLAYER_DUCK_MODE=pause`).** The default is `duck`, which lowers the volume as described above. With `pause` the music of LVA is **paused** instead of lowered, and resumed when the last reason for ducking is over. Music that was already paused stays paused. A pause or stop from Home Assistant or a peripheral during that time takes over, so the music is not resumed against it. While it is paused for ducking, the media player keeps reporting `playing`. Music that is started while it is ducked plays at full volume, because nothing pauses it again. The option only applies to the music player, not to the assistant player (announcements, chimes, TTS) and not to the alarm player (timer sound): the alarm is always lowered to 50 %, never paused.
+- **Pause mode (`--mpv-player-duck-mode pause`, `MPV_PLAYER_DUCK_MODE=pause`).** The default is `duck`, which lowers the volume as described above. With `pause` the music of LVA is **paused** instead of lowered, and resumed when the last reason for ducking is over. Music that was already paused stays paused. A pause or stop from Home Assistant or a peripheral during that time takes over, so the music is not resumed against it. While it is paused for ducking, the media player keeps reporting `playing`. Music that is started while it is ducked plays at full volume, because nothing pauses it again. The option only applies to the music player, not to the assistant player (announcements, chimes, TTS) nor the alarm player (timer sound): the alarm is always lowered to 50 %, never paused.
 
 ---
 
@@ -167,16 +167,16 @@ There are two kinds of announcements, and they treat running music differently.
 
 Triggered by Home Assistant's Assist satellite, for example `assist_satellite.announce` or "start conversation" with a prompt.
 
-1. The music is **ducked to 50 %**, and so is the alarm of a ringing timer.
+1. The music is **ducked to 50 %**, and so is the sound of a ringing timer.
 2. An optional pre-announce sound plays, followed by the spoken announcement.
 3. The stop word is active while it plays, so you can say "stop" to cut it short.
-4. When the announcement ends the music and the alarm are restored to full volume.
+4. When the announcement ends the music and the alarm/timer are restored to full volume.
 
 If the announcement was started with `start_conversation`, the assistant listens for your answer afterwards, exactly like a continued conversation (the music stays ducked until that conversation ends).
 
 ### Media player announcements and TTS (`announce: true`)
 
-Triggered by a `media_player.play_media` call with `announce: true` on the LVA media player, which is also what `tts.speak` with `announce: true` does. The music is **ducked to 50 %** while the announcement is spoken, like on ESPHome devices, and the media player reports `announcing` until the announcement is over. The alarm of a ringing timer is ducked as well, and so is a Sendspin player, see [Sendspin player](#sendspin-player).
+Triggered by a `media_player.play_media` call with `announce: true` on the LVA media player, which is also what `tts.speak` with `announce: true` does. The music is **ducked to 50 %** while the announcement is spoken, like on ESPHome devices, and the media player reports `announcing` until the announcement is over. The sound of a ringing timer is ducked as well, and so is a Sendspin player, see [Sendspin player](#sendspin-player).
 
 | Music state when the announcement arrives | What happens |
 |-------------------------------------------|--------------|
@@ -209,7 +209,7 @@ Timers are created by voice ("set a timer for 5 minutes") and managed by Home As
 | A second timer finishes while one rings | Peripherals receive `timer_ringing` for it too. The sound keeps playing once, it does not play twice. |
 | Timer is ringing and you say the **stop word** | **All** ringing timers stop at once, together with a spoken reply or announcement that is playing. Music is restored, the assistant goes idle. |
 | Timer is ringing and you say the **wake word** or press the **start-listening button** | All ringing timers stop at once and a normal interaction begins. |
-| The assistant speaks while a timer rings (reply or announcement) | The timer keeps ringing on the alarm player. Its alarm is lowered to 50 % together with the music while the assistant speaks and returns to full volume afterwards. The stop word stays active for the timer when the reply or announcement ends. |
+| The assistant speaks while a timer rings (reply or announcement) | The timer keeps ringing on the alarm player. Its sound is lowered to 50 % together with the music while the assistant speaks and returns to full volume afterwards. The stop word stays active for the timer when the reply or announcement ends. |
 | Timer is ringing and a peripheral sends `stop_timer_ringing` or `stop_pipeline` | All ringing timers stop, music is restored, the assistant goes idle. |
 | Nobody reacts | Each timer **stops ringing automatically** `--timer-max-ring-seconds` (default 900 s = 15 minutes) after it started ringing. Peripherals receive `timer_auto_stopped` (with how long it rang) for it. When the last ringing timer has stopped, the music is restored and peripherals receive `idle`, so they can show that the timer was not dismissed. |
 
@@ -239,7 +239,7 @@ If the list changed and no timer rings, peripherals receive `timer_ticking` for 
 - A timer cancelled in Home Assistant and evicted from its archive before LVA reconnects looks like one that Home Assistant forgot in a restart. LVA keeps it and rings it.
 - After a restart of Home Assistant, the timers still in LVA cannot be cancelled by voice (Home Assistant has forgotten them). They end when they ring and are stopped, or after `--timer-max-ring-seconds` of ringing.
 - Stopping a ringing timer is not reported to Home Assistant.
-- Sounds of the assistant player (chimes, button sounds, the mute sound) play over a ringing alarm without silencing it. Only the stop word, the wake word, the buttons, the peripheral commands and `--timer-max-ring-seconds` end the ringing.
+- Sounds of the assistant player (chimes, button sounds, the mute sound) play over a ringing alarm/timer without silencing it. Only the stop word, the wake word, the buttons, the peripheral commands and `--timer-max-ring-seconds` end the ringing.
 
 Notes:
 
@@ -398,7 +398,7 @@ The peripheral API is versioned. Choosing a version and what LVA does in each ve
 | Media player announcement / `tts.speak` (`announce: true`), music playing | Ducked during the announcement, restored after |
 | Media player announcement, music paused | Stays paused |
 | Timer finishes | Ducked while ringing, restored when ringing stops |
-| The assistant speaks while a timer rings | Stays ducked, the alarm is lowered too, see [Timers](#timers) |
+| The assistant speaks while an alarm/timer rings | Stays ducked, the alarm is lowered too, see [Timers](#timers) |
 | Stop word said | Music is not stopped, only restored from ducking |
 | Same situations with a Sendspin player | While it plays: its stream lowered to 50 % (`pulse`, default), stopped (`stop`) or its group volume lowered to 50 % (`duck`), see [Sendspin player](#sendspin-player) |
 | Mute switch toggled | Unchanged |
