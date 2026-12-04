@@ -28,9 +28,9 @@ services:
     # Every other option of the player is set in the .env, see .env.example.
     environment:
       # Pulseaudio
-      - XDG_RUNTIME_DIR=${LOCAL_AUDIO_XDG_RUNTIME_DIR:-/run/user/1000}
-      - PULSE_SERVER=${LOCAL_AUDIO_PULSE_SERVER:-/run/user/1000/pulse/native}
-      - PULSE_COOKIE=${LOCAL_AUDIO_PULSE_COOKIE:-/run/user/1000/pulse/cookie}
+      - XDG_RUNTIME_DIR=${LOCAL_AUDIO_XDG_RUNTIME_DIR:-/run/user/${SENDSPIN_USER_ID}}
+      - PULSE_SERVER=${LOCAL_AUDIO_PULSE_SERVER:-/run/user/${SENDSPIN_USER_ID}/pulse/native}
+      - PULSE_COOKIE=${LOCAL_AUDIO_PULSE_COOKIE:-/run/user/${SENDSPIN_USER_ID}/pulse/cookie}
     # The SENDSPIN_* options of the player. An option that is not set keeps the default of the image.
     env_file: ${ENV_FILE:-.env}
     # ALSA devices, for SENDSPIN_OUTPUT=default or an ALSA device such as hw:1,0. The player gets the groups of the nodes.
@@ -58,8 +58,8 @@ services:
       # Fedora or RHEL, SELinux is: add `:z` to the mount there. The cookie
       # authenticates the client, and is unnecessary only where the socket is
       # configured `auth-anonymous=1`.
-      # - /run/user/${SENDSPIN_USER_ID:-1000}/pulse/native:/run/user/1000/pulse/native
-      # - ${HOME}/.config/pulse/cookie:/run/user/1000/pulse/cookie:ro
+      # - /run/user/${SENDSPIN_USER_ID:-1000}/pulse/native:/run/user/${SENDSPIN_USER_ID}/pulse/native
+      # - ${HOME}/.config/pulse/cookie:/run/user/${SENDSPIN_USER_ID}/pulse/cookie:ro
       # Native PipeWire output. The same shape, for a host running PipeWire; use
       # `pipewire` or `pipewire:<node>`. It reaches the same server `pulse` does
       # through pipewire-pulse; what it adds is that only a native client can
