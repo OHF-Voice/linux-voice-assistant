@@ -1,7 +1,7 @@
 """Ringing of the timers in the timer list.
 
-``timers.py`` decides which timers are due and how long they ring. This module carries it out: it plays the timer sound on repeat, ducks
-the music, makes the stop word active, sends the timer events of the peripheral API and stores the list. It lives in ``ServerState``, so
+``timers.py`` decides which timers are due and how long they ring. This module carries it out: it plays the timer sound on repeat on the
+alarm player, ducks the music, makes the stop word active, sends the timer events of the peripheral API and stores the list. It lives in ``ServerState``, so
 timers count down and ring whether Home Assistant is connected or not.
 """
 
@@ -191,7 +191,7 @@ class TimerAlarm:
         self._ringing = False
         self._round += 1
         self._state.active_wake_words.discard(self._state.stop_word.id)
-        self._state.tts_player.stop()
+        self._state.alarm_player.stop()
         self._state.unduck_music(owner="timer")
         if report_idle:
             self._emit(LVAEvent.IDLE)
@@ -200,7 +200,7 @@ class TimerAlarm:
         with self._lock:
             if not self._ringing or sound_round != self._round:
                 return
-            self._state.tts_player.play(self._state.timer_finished_sound, done_callback=lambda: self._repeat_sound(sound_round))
+            self._state.alarm_player.play(self._state.timer_finished_sound, done_callback=lambda: self._repeat_sound(sound_round))
 
     def _repeat_sound(self, sound_round: int) -> None:
         # Runs on a thread of the player or the caller of stop(), so the pause must not block it.

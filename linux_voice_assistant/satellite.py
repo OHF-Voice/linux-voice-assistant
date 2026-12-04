@@ -127,6 +127,7 @@ class VoiceSatelliteProtocol(APIServer):
                 object_id="linux_voice_assistant_media_player",
                 music_player=state.music_player,
                 announce_player=state.tts_player,
+                alarm_player=state.alarm_player,
                 initial_volume=state.volume,
                 sendspin_player=state.sendspin_player,
             )
@@ -944,13 +945,15 @@ class VoiceSatelliteProtocol(APIServer):
         self._emit(LVAEvent.LISTENING)
 
     def stop(self) -> None:
+        """Stop the ringing timer and the spoken response at once."""
         self.state.active_wake_words.discard(self.state.stop_word.id)
         self._pipeline_active = False
 
-        if not self.state.timer_alarm.stop_ringing():
-            # tts_player.stop() invokes the done_callback (_tts_finished),
-            # so we don't call _tts_finished() again explicitly.
-            self.state.tts_player.stop()
+        timer_stopped = self.state.timer_alarm.stop_ringing()
+        # tts_player.stop() invokes the done_callback (_tts_finished),
+        # so we don't call _tts_finished() again explicitly.
+        self.state.tts_player.stop()
+        if not timer_stopped:
             _LOGGER.debug("TTS response stopped manually")
 
     # ------------------------------------------------------------------
@@ -974,7 +977,9 @@ class VoiceSatelliteProtocol(APIServer):
         :param pipeline_ended: True if the pipeline ended without a spoken reply, which plays the pipeline ended sound.
         """
         self._pipeline_active = False
-        self.state.active_wake_words.discard(self.state.stop_word.id)
+        if not self.state.timer_alarm.ringing:
+            # A timer that still rings keeps the stop word active
+            self.state.active_wake_words.discard(self.state.stop_word.id)
         self.send_messages([VoiceAssistantAnnounceFinished()])
         self._emit(LVAEvent.TTS_FINISHED)
 
@@ -1053,11 +1058,13 @@ class VoiceSatelliteProtocol(APIServer):
 
     def duck(self, owner: str = "conversation") -> None:
         """
-        Duck the music. It stays ducked until every owner has called :meth:`unduck`.
-        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements).
+        Duck the music and the timer alarm. They stay ducked until every owner has called :meth:`unduck`.
+        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements). A ringing timer ducks only the music, never its own alarm.
         """
         _LOGGER.debug("Duck requested by %s", owner)
         self.state.duck_music(owner=owner)
+        if owner != "timer":
+            self.state.alarm_player.duck(owner=owner)
 
     def unduck(self, owner: str = "conversation") -> None:
         """
@@ -1066,6 +1073,8 @@ class VoiceSatelliteProtocol(APIServer):
         """
         _LOGGER.debug("Unduck requested by %s", owner)
         self.state.unduck_music(owner=owner)
+        if owner != "timer":
+            self.state.alarm_player.unduck(owner=owner)
 
     def connection_made(self, transport) -> None:
         super().connection_made(transport)
@@ -1116,11 +1125,10 @@ class VoiceSatelliteProtocol(APIServer):
             for owner in ("conversation", "announce") if timer_ringing else ("conversation", "timer", "announce"):
                 self.unduck(owner=owner)
 
-            if not timer_ringing:
-                try:
-                    self.state.tts_player.stop()
-                except Exception:  # pylint: disable=broad-except
-                    _LOGGER.exception("Failed to stop TTS player during disconnect")
+            try:
+                self.state.tts_player.stop()
+            except Exception:  # pylint: disable=broad-except
+                _LOGGER.exception("Failed to stop TTS player during disconnect")
 
             self.state.stop_word.is_active = False  # type: ignore[attr-defined]
             self.state.connected = False

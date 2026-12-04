@@ -275,6 +275,7 @@ class PeripheralApiV2:
         if entity is None:
             state.music_player.set_volume(int(round(volume * 100)))
             state.tts_player.set_volume(int(round(volume * 100)))
+            state.alarm_player.set_volume(int(round(volume * 100)))
             state.persist_volume(volume)
             return
         entity.set_volume(volume)
