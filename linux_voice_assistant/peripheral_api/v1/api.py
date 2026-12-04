@@ -678,6 +678,7 @@ class PeripheralApiV1:
             volume_percent = int(round(volume * 100))
             state.music_player.set_volume(volume_percent)
             state.tts_player.set_volume(volume_percent)
+            state.alarm_player.set_volume(volume_percent)
             # persist_volume also emits VOLUME_CHANGED via models.py
             state.persist_volume(volume)
             return

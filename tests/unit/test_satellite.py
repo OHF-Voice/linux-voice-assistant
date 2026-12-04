@@ -349,7 +349,8 @@ class TestTimerEventsGoToTheTimerList:
 
         assert sat.state.timer_alarm.ringing
         assert sat.state.stop_word.id in sat.state.active_wake_words
-        sat.state.tts_player.stop.assert_not_called()
+        sat.state.alarm_player.stop.assert_not_called()
+        sat.state.tts_player.stop.assert_called_once()
         assert call.unduck(owner="timer") not in sat.state.music_player.mock_calls
         assert call.unduck(owner="conversation") in sat.state.music_player.mock_calls
 

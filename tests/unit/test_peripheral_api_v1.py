@@ -385,7 +385,7 @@ class TestDispatchVolume:
         assert state.volume == pytest.approx(0.0)
 
     @pytest.mark.asyncio
-    async def test_volume_up_updates_music_and_tts_players(self, tmp_path):
+    async def test_volume_up_updates_music_tts_and_alarm_players(self, tmp_path):
         state = make_state(tmp_path, volume=0.5)
         server = make_server(state)
 
@@ -393,6 +393,7 @@ class TestDispatchVolume:
 
         state.music_player.set_volume.assert_called_once()
         state.tts_player.set_volume.assert_called_once()
+        state.alarm_player.set_volume.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_volume_up_pushes_media_player_state(self, tmp_path):
@@ -430,6 +431,7 @@ class TestDispatchVolume:
 
         state.music_player.set_volume.assert_called_once_with(60)
         state.tts_player.set_volume.assert_called_once_with(60)
+        state.alarm_player.set_volume.assert_called_once_with(60)
         assert state.volume == pytest.approx(0.6)
 
     @pytest.mark.asyncio
@@ -506,7 +508,8 @@ class TestDispatchStopTimerRinging:
 
         assert not state.timer_alarm.ringing
         assert state.stop_word.id not in state.active_wake_words
-        state.tts_player.stop.assert_called_once()
+        state.alarm_player.stop.assert_called_once()
+        state.tts_player.stop.assert_not_called()
         state.music_player.unduck.assert_called_once_with(owner="timer")
 
     @pytest.mark.asyncio
@@ -517,6 +520,7 @@ class TestDispatchStopTimerRinging:
 
         await dispatch(server, LVACommand.STOP_TIMER_RINGING.value)
 
+        state.alarm_player.stop.assert_not_called()
         state.tts_player.stop.assert_not_called()
 
     @pytest.mark.asyncio

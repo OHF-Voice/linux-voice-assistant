@@ -79,6 +79,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         object_id: str,
         music_player: MpvMediaPlayer,
         announce_player: MpvMediaPlayer,
+        alarm_player: MpvMediaPlayer,
         initial_volume: float = 1.0,
         on_volume_changed: Optional[Callable[[float], None]] = None,
         sendspin_player: Optional[SendspinPlayer] = None,
@@ -94,6 +95,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self.previous_volume = 1.0
         self.music_player = music_player
         self.announce_player = announce_player
+        self.alarm_player = alarm_player
         self.sendspin_player = sendspin_player
         self._sendspin_state = "idle"
         self._sendspin_volume_guard_until = 0.0
@@ -328,6 +330,7 @@ class MediaPlayerEntity(ESPHomeEntity):
 
         self.music_player.set_volume(volume_percent)
         self.announce_player.set_volume(volume_percent)
+        self.alarm_player.set_volume(volume_percent)
 
         self.volume = normalized
 
@@ -339,7 +342,7 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def _begin_announcement(self, done_callback: Optional[Callable[[], None]]) -> Callable[[], None]:
         """
-        Duck the music while an announcement plays and report ``announcing``.
+        Duck the music and the alarm while an announcement plays and report ``announcing``.
         :param done_callback: Callback of the announcement.
         :return: The callback, extended to restore the volume and the state when the announcement is over.
         """
@@ -348,6 +351,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self._log.debug("Announcement starts (music playing: %s, paused: %s, Sendspin: %s)", self.music_player.is_playing, self.music_player.is_paused, self._sendspin_state)
         if self._ducked_music:
             self.music_player.duck(owner="media_announcement")
+        self.alarm_player.duck(owner="media_announcement")
         if self.sendspin_player is not None:
             self.sendspin_player.duck(owner="media_announcement")
             self._ducked_sendspin = True
@@ -363,6 +367,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         if self._ducked_music:
             self._ducked_music = False
             self.music_player.unduck(owner="media_announcement")
+        self.alarm_player.unduck(owner="media_announcement")
         if self._ducked_sendspin and self.sendspin_player is not None:
             self._ducked_sendspin = False
             self.sendspin_player.unduck(owner="media_announcement")
@@ -393,10 +398,12 @@ class MediaPlayerEntity(ESPHomeEntity):
             self.volume = 0
             self.music_player.set_volume(0)
             self.announce_player.set_volume(0)
+            self.alarm_player.set_volume(0)
         else:
             self.volume = self.previous_volume
             self.music_player.set_volume(int(self.volume * 100))
             self.announce_player.set_volume(int(self.volume * 100))
+            self.alarm_player.set_volume(int(self.volume * 100))
         self.muted = muted
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
             self.server.state.persist_volume(self.volume)

@@ -72,8 +72,9 @@ def test_finished_rings_at_once(tmp_path):
     assert alarm.ringing
     assert state.stop_word.id in state.active_wake_words
     state.music_player.duck.assert_called_once_with(owner="timer")
-    state.tts_player.play.assert_called_once()
-    assert state.tts_player.play.call_args.args == (state.timer_finished_sound,)
+    state.alarm_player.play.assert_called_once()
+    assert state.alarm_player.play.call_args.args == (state.timer_finished_sound,)
+    state.tts_player.play.assert_not_called()
     assert _emitted(state) == [(LVAEvent.TIMER_RINGING, _data(seconds_left=0))]
 
 
@@ -138,7 +139,7 @@ def test_a_second_timer_rings_with_the_same_sound(tmp_path):
     alarm.handle_event(_event(FINISHED, timer_id="t1", seconds_left=0))
     alarm.handle_event(_event(FINISHED, timer_id="t2", seconds_left=0))
 
-    state.tts_player.play.assert_called_once()
+    state.alarm_player.play.assert_called_once()
     state.music_player.duck.assert_called_once_with(owner="timer")
     assert [event for event, _ in _emitted(state)] == [LVAEvent.TIMER_RINGING, LVAEvent.TIMER_RINGING]
 
@@ -199,7 +200,8 @@ def test_stop_ringing_restores_everything(tmp_path, caplog):
 
     assert not alarm.ringing
     assert state.stop_word.id not in state.active_wake_words
-    state.tts_player.stop.assert_called_once()
+    state.alarm_player.stop.assert_called_once()
+    state.tts_player.stop.assert_not_called()
     state.music_player.unduck.assert_called_once_with(owner="timer")
     assert _emitted(state)[-1] == (LVAEvent.IDLE, None)
     assert "Stopping timer finished sound" in caplog.text
@@ -217,7 +219,7 @@ def test_stop_ringing_without_idle(tmp_path):
 def test_stop_ringing_without_a_ringing_timer_does_nothing(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
     assert not alarm.stop_ringing()
-    state.tts_player.stop.assert_not_called()
+    state.alarm_player.stop.assert_not_called()
     state.music_player.unduck.assert_not_called()
 
 
@@ -228,26 +230,26 @@ def test_sound_repeats_after_a_pause(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
     alarm.handle_event(_event(FINISHED, seconds_left=0))
     with patch("linux_voice_assistant.timer_alarm.threading.Timer") as timer:
-        state.tts_player.play.call_args.kwargs["done_callback"]()
+        state.alarm_player.play.call_args.kwargs["done_callback"]()
     assert timer.call_args.args[0] == SOUND_PAUSE_SECONDS
 
     repeat, args = timer.call_args.args[1], timer.call_args.kwargs["args"]
     repeat(*args)
-    assert state.tts_player.play.call_count == 2
+    assert state.alarm_player.play.call_count == 2
 
 
 def test_pending_repeat_does_not_play_after_the_ringing_ended(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
     alarm.handle_event(_event(FINISHED, seconds_left=0))
     with patch("linux_voice_assistant.timer_alarm.threading.Timer") as timer:
-        state.tts_player.play.call_args.kwargs["done_callback"]()
+        state.alarm_player.play.call_args.kwargs["done_callback"]()
     alarm.stop_ringing()
     alarm.handle_event(_event(FINISHED, timer_id="t2", seconds_left=0))
-    assert state.tts_player.play.call_count == 2
+    assert state.alarm_player.play.call_count == 2
 
     repeat, args = timer.call_args.args[1], timer.call_args.kwargs["args"]
     repeat(*args)
-    assert state.tts_player.play.call_count == 2
+    assert state.alarm_player.play.call_count == 2
 
 
 # ---------------------------------------------------------------- restart
@@ -268,7 +270,7 @@ def test_restore_without_a_ringing_timer_does_nothing(tmp_path):
     alarm.restore()
 
     assert not alarm.ringing
-    state.tts_player.play.assert_not_called()
+    state.alarm_player.play.assert_not_called()
 
 
 async def test_countdown_restores_then_rings_overdue_timers(tmp_path):

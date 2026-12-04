@@ -615,6 +615,18 @@ class TestVolume:
         server._state.music_player.set_volume.assert_called_once_with(60)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
+    async def test_volume_change_without_entity_sets_every_player(self, tmp_path):
+        server = make_server(tmp_path)
+        state = server._state  # pylint: disable=protected-access
+        state.media_player_entity = None
+
+        await dispatch(server, "volume_up")
+
+        state.music_player.set_volume.assert_called_once_with(55)
+        state.tts_player.set_volume.assert_called_once_with(55)
+        state.alarm_player.set_volume.assert_called_once_with(55)
+
+    @pytest.mark.asyncio
     async def test_volume_up_at_the_limit_plays_the_feedback_sound_and_changes_nothing(self, tmp_path, caplog):
         server = make_server(tmp_path)
         server._state.volume = 1.0  # pylint: disable=protected-access
