@@ -197,7 +197,7 @@ Set the default of a CLI option as a literal in its `parser.add_argument(default
 | `tests/e2e/README.md` | End-to-end test setup: virtual mic/speaker, fake Home Assistant, marker tones, CI job |
 | `docs/development/audio_pipeline.md` | Mic input to HA streaming: capture, Mic Volume scalar, WebRTC, wake/stop word, `VoiceAssistantAudio` data/data2 |
 | `docs/features.md` | Echo cancellation via PulseAudio/PipeWire |
-| `docs/docker/README.md`, `docs/docker/local-audio/` | LVA together with the Music Assistant Local Audio (Sendspin) player: Compose project of the player (a copy of the add-on's, kept in step by hand), sound server, control socket, user |
+| `docs/docker/README.md`, `docs/docker/local-audio/` | LVA together with the Music Assistant Local Audio (Sendspin) player: Compose project of the player (a copy of the add-on's PulseAudio example, kept in step by hand), sound server, control socket, user |
 | `docs/debugging.md` | Audio stack / container socket troubleshooting |
 | `examples/*/` | Peripheral containers (Satellite1, ReSpeaker 2/4-mic, USB array, Jabra, web console) using the WebSocket API |
 | `.github/workflow.md` | Docker build workflows (release/nightly/PR) |
