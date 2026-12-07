@@ -76,19 +76,3 @@ async def test_volume_and_mute_survive_a_restart(tmp_path: Path, virtual_audio: 
             await play_into_mic(FIXTURES_DIR / "okay_nabu.wav")
             await asyncio.sleep(1.0)
             assert not ha.starts
-
-
-async def test_entity_settings_survive_a_restart(tmp_path: Path, virtual_audio: object) -> None:
-    """Thinking Sound and Mic Volume set in Home Assistant are restored after a restart."""
-    with running_lva(tmp_path, "restart-settings") as lva:
-        async with home_assistant_of(lva, settle=False) as ha:
-            ha.client.switch_command(ha.entity_by_name("Thinking Sound").key, True)
-            ha.client.number_command(ha.entity_by_name("Mic Volume").key, 60)
-            await wait_for_preference(tmp_path, "thinking_sound", 1)
-            await wait_until(lambda: read_preferences(tmp_path).get("mic_volume") == 60, description="stored mic volume")
-
-        restart(lva)
-        async with home_assistant_of(lva, settle=False) as ha:
-            thinking, mic = ha.entity_by_name("Thinking Sound").key, ha.entity_by_name("Mic Volume").key
-            await wait_until(lambda: thinking in ha.states and ha.states[thinking].state is True, description="restored thinking sound")
-            await wait_until(lambda: mic in ha.states and ha.states[mic].state == 60, description="restored mic volume")

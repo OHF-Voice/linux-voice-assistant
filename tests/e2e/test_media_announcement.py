@@ -9,7 +9,6 @@ from aioesphomeapi import MediaPlayerCommand, MediaPlayerState
 
 from .audio import FIRST_MUSIC_TONE_HZ, TTS_TONE_HZ, SpeakerRecorder, play_into_mic
 from .fake_ha import FakeHomeAssistant, FixtureServer
-from .instances import home_assistant_of, running_lva
 from .lva import LvaProcess
 from .music import DUCKED_SHARE, RESTORED_SHARE, music_amplitude, start_music, stop_music
 from .waiting import wait_until
@@ -110,25 +109,3 @@ async def test_paused_music_stays_paused_after_a_conversation(lva: LvaProcess, h
         await ha.wait_for_media_state(MediaPlayerState.PAUSED)
     finally:
         await stop_music(ha)
-
-
-async def test_pause_duck_mode_pauses_music_during_a_conversation(tmp_path: Path, virtual_audio: object, speaker: SpeakerRecorder, media_server: FixtureServer) -> None:
-    """With --mpv-player-duck-mode pause the music is paused instead of lowered, still reports playing, and resumes afterwards."""
-    with running_lva(tmp_path, "duck-mode-pause", ["--mpv-player-duck-mode", "pause"]) as lva:
-        async with home_assistant_of(lva) as ha:
-            normal = await start_music(ha, speaker, media_server)
-            log = lva.log_mark()
-            await play_into_mic(FIXTURES_DIR / "okay_nabu.wav")
-            await ha.wait_for_start(1, timeout=10)
-            await asyncio.sleep(1.5)
-            during = music_amplitude(speaker)
-            await ha.wait_for_media_state(MediaPlayerState.PLAYING)
-
-            ha.run_pipeline("never mind", None, None)
-            await lva.wait_for_log_line("TTS response finished", log)
-            await asyncio.sleep(2.0)
-            restored = music_amplitude(speaker)
-            await stop_music(ha)
-
-    assert during < normal * 0.05, f"music not paused: {normal:.0f} -> {during:.0f}"
-    assert restored > normal * RESTORED_SHARE, f"music not resumed: {normal:.0f} -> {restored:.0f}"

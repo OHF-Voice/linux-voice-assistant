@@ -3,7 +3,6 @@
 import asyncio
 import json
 import shutil
-import subprocess
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator, Dict, Iterator, List, Optional
@@ -38,13 +37,6 @@ def restart(process: LvaProcess) -> None:
     process.stop()
     process.start()
     assert process.wait_for_log("Server started", LVA_START_TIMEOUT, since=mark), process.log_since(mark)
-
-
-def run_until_exit(work_dir: Path, extra_args: List[str]) -> "subprocess.CompletedProcess[str]":
-    """Start an LVA that is expected to stop on its own and return its exit code and log."""
-    process = LvaProcess(_free_port(), _free_port(), work_dir, extra_args=extra_args)
-    command = process._command  # pylint: disable=protected-access
-    return subprocess.run(command, cwd=REPO_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=LVA_START_TIMEOUT, check=False)
 
 
 @asynccontextmanager
