@@ -247,10 +247,9 @@ The stop word (default model `stop`, configurable with `--stop-model`) is a safe
 
 - while a spoken reply (the TTS output of the assistant's answer) is playing,
 - while an announcement is playing,
-- while the thinking sound is playing,
 - while a timer is ringing.
 
-At all other times it is ignored, so saying "stop" in a normal conversation does nothing. This avoids accidental triggers.
+At all other times it is ignored, so saying "stop" in a normal conversation does nothing. This avoids accidental triggers. It is also ignored while the thinking sound plays and while the assistant listens or waits for Home Assistant.
 
 The stop model is reset each time it becomes active again, so a word said in the
 first fraction of a second (about 0.2 s) of a reply, announcement or ringing timer
