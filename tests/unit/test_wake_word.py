@@ -1,4 +1,4 @@
-"""Unit tests for wake_word.py — find_available_wake_words, load_wake_models, load_stop_model."""
+"""Unit tests for wake_word/wake_word.py — find_available_wake_words, load_wake_models, load_stop_model."""
 
 import json
 import logging
@@ -44,7 +44,7 @@ def write_json(path: Path, data: dict) -> None:
 class TestFindAvailableWakeWords:
     def test_finds_micro_wake_word(self, tmp_path):
         write_json(tmp_path / "okay_nabu.json", make_micro_json())
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert "MWW - okay nabu" in result
@@ -52,41 +52,41 @@ class TestFindAvailableWakeWords:
     def test_skips_stop_model(self, tmp_path):
         write_json(tmp_path / "stop.json", make_micro_json("stop"))
         write_json(tmp_path / "okay_nabu.json", make_micro_json())
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert "stop" not in result
         assert "MWW - okay nabu" in result
 
     def test_returns_empty_for_empty_directory(self, tmp_path):
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result == {}
 
     def test_returns_empty_for_nonexistent_directory(self, tmp_path):
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path / "does_not_exist"], stop_model_id="stop")
         assert result == {}
 
     def test_micro_wake_word_path_is_config_path(self, tmp_path):
         write_json(tmp_path / "okay_nabu.json", make_micro_json())
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["MWW - okay nabu"].wake_word_path == tmp_path / "okay_nabu.json"
 
     def test_oww_wake_word_path_is_model_file(self, tmp_path):
         write_json(tmp_path / "hey_jarvis.json", make_oww_json(model_file="hey_jarvis.tflite"))
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["OWW - hey jarvis"].wake_word_path == tmp_path / "hey_jarvis.tflite"
 
     def test_probability_cutoff_loaded_from_config(self, tmp_path):
         write_json(tmp_path / "okay_nabu.json", make_micro_json(probability_cutoff=0.85))
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["MWW - okay nabu"].probability_cutoff == pytest.approx(0.85)
@@ -94,7 +94,7 @@ class TestFindAvailableWakeWords:
     def test_default_probability_cutoff_when_missing(self, tmp_path):
         data = {"type": "micro", "wake_word": "okay nabu", "trained_languages": ["en"]}
         write_json(tmp_path / "okay_nabu.json", data)
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["MWW - okay nabu"].probability_cutoff == pytest.approx(0.7)
@@ -103,7 +103,7 @@ class TestFindAvailableWakeWords:
         data = make_micro_json()
         data["trained_languages"] = ["en", "de"]
         write_json(tmp_path / "okay_nabu.json", data)
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["MWW - okay nabu"].trained_languages == ["en", "de"]
@@ -115,7 +115,7 @@ class TestFindAvailableWakeWords:
         dir2.mkdir()
         write_json(dir1 / "okay_nabu.json", make_micro_json())
         write_json(dir2 / "hey_jarvis.json", make_oww_json())
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([dir1, dir2], stop_model_id="stop")
         assert "MWW - okay nabu" in result
@@ -123,7 +123,7 @@ class TestFindAvailableWakeWords:
 
     def test_wake_word_text_stored(self, tmp_path):
         write_json(tmp_path / "okay_nabu.json", make_micro_json(wake_word="okay nabu"))
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["MWW - okay nabu"].wake_word == "okay nabu"
@@ -132,13 +132,13 @@ class TestFindAvailableWakeWords:
         from linux_voice_assistant.models import WakeWordType
 
         write_json(tmp_path / "okay_nabu.json", make_micro_json())
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         result = find_available_wake_words([tmp_path], stop_model_id="stop")
         assert result["MWW - okay nabu"].type == WakeWordType.MICRO_WAKE_WORD
 
     def test_origin_is_name_of_parent_directory(self, tmp_path):
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         model_dir = tmp_path / "custom" / "openwakeword"
         model_dir.mkdir(parents=True)
@@ -150,7 +150,7 @@ class TestFindAvailableWakeWords:
         assert result["Custom - OWW - hey jarvis"].wake_word == "hey jarvis"
 
     def test_same_phrase_in_two_origins_is_listed_twice(self, tmp_path):
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         internal_dir = tmp_path / "internal" / "microwakeword"
         custom_dir = tmp_path / "custom" / "microwakeword"
@@ -163,7 +163,7 @@ class TestFindAvailableWakeWords:
         assert list(result) == ["Internal - MWW - okay nabu", "Custom - MWW - okay nabu"]
 
     def test_same_name_in_one_origin_keeps_the_last_with_a_warning(self, tmp_path, caplog):
-        from linux_voice_assistant.wake_word import find_available_wake_words
+        from linux_voice_assistant.wake_word.wake_word import find_available_wake_words
 
         custom_dir = tmp_path / "custom" / "microwakeword"
         custom_dir.mkdir(parents=True)
@@ -195,7 +195,7 @@ class TestWakeWordSelections:
         assert words["Custom - OWW - Hey Jarvis"].selection == WakeWordSelection("custom", "oww", "hey_jarvis_v0.1")
 
     def test_ids_are_turned_into_selections_and_back(self):
-        from linux_voice_assistant.wake_word import wake_word_ids_for_selections, wake_word_selections_for_ids
+        from linux_voice_assistant.wake_word.wake_word import wake_word_ids_for_selections, wake_word_selections_for_ids
 
         words = _make_selection_words()
         ids = ["Custom - OWW - Hey Jarvis", None]
@@ -204,14 +204,14 @@ class TestWakeWordSelections:
 
     def test_unavailable_wake_words_become_none(self):
         from linux_voice_assistant.models import WakeWordSelection
-        from linux_voice_assistant.wake_word import wake_word_ids_for_selections, wake_word_selections_for_ids
+        from linux_voice_assistant.wake_word.wake_word import wake_word_ids_for_selections, wake_word_selections_for_ids
 
         words = _make_selection_words()
         assert wake_word_selections_for_ids(["Gone"], words) == [None]
         assert wake_word_ids_for_selections([WakeWordSelection("custom", "mww", "gone")], words) == [None]
 
     def test_plain_strings_of_older_versions_are_kept(self):
-        from linux_voice_assistant.wake_word import wake_word_ids_for_selections
+        from linux_voice_assistant.wake_word.wake_word import wake_word_ids_for_selections
 
         assert wake_word_ids_for_selections(["hey_jarvis"], _make_selection_words()) == ["hey_jarvis"]
 
@@ -225,17 +225,17 @@ class TestFindMatchingWakeWordId:
         return words
 
     def test_exact_id_wins(self):
-        from linux_voice_assistant.wake_word import find_matching_wake_word_id
+        from linux_voice_assistant.wake_word.wake_word import find_matching_wake_word_id
 
         assert find_matching_wake_word_id(self._available(), "Internal - MWW - Hey Jarvis") == "Internal - MWW - Hey Jarvis"
 
     def test_file_name_resolves_to_last_origin(self):
-        from linux_voice_assistant.wake_word import find_matching_wake_word_id
+        from linux_voice_assistant.wake_word.wake_word import find_matching_wake_word_id
 
         assert find_matching_wake_word_id(self._available(), "hey_jarvis") == "Custom - MWW - Hey Jarvis"
 
     def test_base_name_resolves_versioned_open_wake_word(self):
-        from linux_voice_assistant.wake_word import find_matching_wake_word_id
+        from linux_voice_assistant.wake_word.wake_word import find_matching_wake_word_id
 
         available = self._available()
         del available["Internal - MWW - Hey Jarvis"]
@@ -243,7 +243,7 @@ class TestFindMatchingWakeWordId:
         assert find_matching_wake_word_id(available, "hey_jarvis") == "Custom - OWW - Hey Jarvis"
 
     def test_unknown_returns_none(self):
-        from linux_voice_assistant.wake_word import find_matching_wake_word_id
+        from linux_voice_assistant.wake_word.wake_word import find_matching_wake_word_id
 
         assert find_matching_wake_word_id(self._available(), "nope") is None
 
@@ -261,7 +261,7 @@ class TestWakeWordDisplayName:
     )
     def test_builds_origin_engine_and_phrase(self, origin, word_type, expected):
         from linux_voice_assistant.models import WakeWordType
-        from linux_voice_assistant.wake_word import wake_word_display_name
+        from linux_voice_assistant.wake_word.wake_word import wake_word_display_name
 
         assert wake_word_display_name(origin, WakeWordType(word_type), "Hey Jarvis") == expected
 
@@ -285,7 +285,7 @@ def _make_available_word(model_id: str, word_type=None):
 
 class TestLoadWakeModelsSecondDefault:
     def _load(self, available, second_id, first_id="okay_nabu", **kwargs):
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         return load_wake_models(available, [], first_id, second_default_wake_word_id=second_id, **kwargs)
 
@@ -339,7 +339,7 @@ class TestLoadWakeModelsSecondDefault:
         assert "Successfully loaded default wake model 2: hey_jarvis" in caplog.text
 
     def test_ignored_when_stored_wake_words_are_loaded(self):
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         available = {"okay_nabu": _make_available_word("okay_nabu"), "hey_jarvis": _make_available_word("hey_jarvis")}
         models, slots, fallback = load_wake_models(available, ["hey_jarvis"], "okay_nabu", second_default_wake_word_id="okay_nabu")
@@ -368,7 +368,7 @@ class TestLoadWakeModels:
 
     def test_loads_requested_wake_word(self, tmp_path):
         available, mock_model = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, fallback = load_wake_models({"okay_nabu": available}, ["okay_nabu"], "okay_nabu")
         assert "okay_nabu" in models
@@ -376,7 +376,7 @@ class TestLoadWakeModels:
 
     def test_falls_back_to_default_when_no_active(self, tmp_path):
         available, _ = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, fallback = load_wake_models({"okay_nabu": available}, [], "okay_nabu")
         assert "okay_nabu" in models
@@ -384,14 +384,14 @@ class TestLoadWakeModels:
 
     def test_default_wake_words_loaded_is_false_when_requested_loaded(self, tmp_path):
         available, _ = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         _, _, fallback = load_wake_models({"okay_nabu": available}, ["okay_nabu"], "okay_nabu")
         assert fallback is False
 
     def test_default_wake_words_loaded_when_stored_wake_word_is_unknown(self, tmp_path):
         available, _ = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, default_wake_words_loaded = load_wake_models({"okay_nabu": available}, ["unknown_word"], "okay_nabu")
         assert list(models) == ["okay_nabu"]
@@ -402,7 +402,7 @@ class TestLoadWakeModels:
         default, _ = self._make_available(tmp_path, "okay_nabu")
         broken, _ = self._make_available(tmp_path, "hey_jarvis")
         broken.load.side_effect = OSError("broken model")
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, default_wake_words_loaded = load_wake_models({"okay_nabu": default, "hey_jarvis": broken}, ["hey_jarvis"], "okay_nabu")
         assert list(models) == ["okay_nabu"]
@@ -411,20 +411,20 @@ class TestLoadWakeModels:
 
     def test_skips_unknown_wake_word_id(self, tmp_path):
         available, _ = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, _ = load_wake_models({"okay_nabu": available}, ["unknown_word"], "okay_nabu")
         assert "unknown_word" not in models
 
     def test_falls_back_to_okay_nabu_when_default_missing(self, tmp_path):
         available, _ = self._make_available(tmp_path, "okay_nabu")
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, _ = load_wake_models({"okay_nabu": available}, [], "nonexistent_default")
         assert "okay_nabu" in models
 
     def test_raises_when_no_wake_words_available(self):
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         with pytest.raises(RuntimeError, match="No wake word models available"):
             load_wake_models({}, [], "okay_nabu")
@@ -432,7 +432,7 @@ class TestLoadWakeModels:
     def test_loads_multiple_requested_models(self, tmp_path):
         available1, _ = self._make_available(tmp_path, "okay_nabu")
         available2, _ = self._make_available(tmp_path, "hey_jarvis")
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, _ = load_wake_models(
             {"okay_nabu": available1, "hey_jarvis": available2},
@@ -444,14 +444,14 @@ class TestLoadWakeModels:
 
     def test_active_ids_match_loaded_models(self, tmp_path):
         available, _ = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         models, active, _ = load_wake_models({"okay_nabu": available}, ["okay_nabu"], "okay_nabu")
         assert list(models.keys()) == active
 
     def test_load_called_once_per_model(self, tmp_path):
         available, _ = self._make_available(tmp_path)
-        from linux_voice_assistant.wake_word import load_wake_models
+        from linux_voice_assistant.wake_word.wake_word import load_wake_models
 
         load_wake_models({"okay_nabu": available}, ["okay_nabu"], "okay_nabu")
         available.load.assert_called_once()
@@ -466,14 +466,14 @@ class TestLoadStopModel:
     def test_returns_model_when_found(self, tmp_path):
         write_json(tmp_path / "stop.json", make_micro_json("stop"))
         mock_model = MagicMock()
-        with patch("linux_voice_assistant.wake_word.MicroWakeWord.from_config", return_value=mock_model):
-            from linux_voice_assistant.wake_word import load_stop_model
+        with patch("linux_voice_assistant.wake_word.wake_word.MicroWakeWord.from_config", return_value=mock_model):
+            from linux_voice_assistant.wake_word.wake_word import load_stop_model
 
             result = load_stop_model([tmp_path], "stop")
         assert result is mock_model
 
     def test_returns_none_when_not_found(self, tmp_path):
-        from linux_voice_assistant.wake_word import load_stop_model
+        from linux_voice_assistant.wake_word.wake_word import load_stop_model
 
         result = load_stop_model([tmp_path], "stop")
         assert result is None
@@ -485,16 +485,16 @@ class TestLoadStopModel:
         dir2.mkdir()
         write_json(dir2 / "stop.json", make_micro_json("stop"))
         mock_model = MagicMock()
-        with patch("linux_voice_assistant.wake_word.MicroWakeWord.from_config", return_value=mock_model):
-            from linux_voice_assistant.wake_word import load_stop_model
+        with patch("linux_voice_assistant.wake_word.wake_word.MicroWakeWord.from_config", return_value=mock_model):
+            from linux_voice_assistant.wake_word.wake_word import load_stop_model
 
             result = load_stop_model([dir1, dir2], "stop")
         assert result is mock_model
 
     def test_returns_none_when_load_fails(self, tmp_path):
         write_json(tmp_path / "stop.json", make_micro_json("stop"))
-        with patch("linux_voice_assistant.wake_word.MicroWakeWord.from_config", side_effect=Exception("load error")):
-            from linux_voice_assistant.wake_word import load_stop_model
+        with patch("linux_voice_assistant.wake_word.wake_word.MicroWakeWord.from_config", side_effect=Exception("load error")):
+            from linux_voice_assistant.wake_word.wake_word import load_stop_model
 
             result = load_stop_model([tmp_path], "stop")
         assert result is None
@@ -507,8 +507,8 @@ class TestLoadStopModel:
         write_json(dir1 / "stop.json", make_micro_json("stop"))
         write_json(dir2 / "stop.json", make_micro_json("stop"))
         mock_model = MagicMock()
-        with patch("linux_voice_assistant.wake_word.MicroWakeWord.from_config", return_value=mock_model) as mock_load:
-            from linux_voice_assistant.wake_word import load_stop_model
+        with patch("linux_voice_assistant.wake_word.wake_word.MicroWakeWord.from_config", return_value=mock_model) as mock_load:
+            from linux_voice_assistant.wake_word.wake_word import load_stop_model
 
             load_stop_model([dir1, dir2], "stop")
             mock_load.assert_called_once()
@@ -520,7 +520,7 @@ class TestLoadStopModel:
 
 
 def test_load_available_wake_words_creates_the_directories_lowest_priority_first(tmp_path):
-    from linux_voice_assistant.wake_word import load_available_wake_words
+    from linux_voice_assistant.wake_word.wake_word import load_available_wake_words
 
     root = tmp_path / "wakewords"
 
@@ -540,7 +540,7 @@ def test_load_available_wake_words_creates_the_directories_lowest_priority_first
 
 
 def test_load_available_wake_words_finds_the_wake_words(tmp_path):
-    from linux_voice_assistant.wake_word import load_available_wake_words
+    from linux_voice_assistant.wake_word.wake_word import load_available_wake_words
 
     root = tmp_path / "wakewords"
     custom = root / "custom" / "microwakeword"
@@ -555,7 +555,7 @@ def test_load_available_wake_words_finds_the_wake_words(tmp_path):
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write into a read-only directory")
 def test_load_available_wake_words_refuses_a_download_directory_without_write_access(tmp_path, caplog):
-    from linux_voice_assistant.wake_word import load_available_wake_words
+    from linux_voice_assistant.wake_word.wake_word import load_available_wake_words
 
     root = tmp_path / "wakewords"
     download_dir = root / "downloaded" / "microwakeword"
@@ -573,7 +573,7 @@ def test_load_available_wake_words_refuses_a_download_directory_without_write_ac
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read a directory without read permission")
 def test_load_available_wake_words_accepts_read_only_directories_except_the_download_one(tmp_path):
-    from linux_voice_assistant.wake_word import load_available_wake_words
+    from linux_voice_assistant.wake_word.wake_word import load_available_wake_words
 
     root = tmp_path / "wakewords"
     custom = root / "custom" / "openwakeword"

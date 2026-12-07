@@ -17,11 +17,11 @@ import numpy as np
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
-from .models import DetectionResult
+from ..models import DetectionResult
 from .wake_word import wake_word_ids_for_selections
 
 if TYPE_CHECKING:
-    from .models import AvailableWakeWord, ServerState
+    from ..models import AvailableWakeWord, ServerState
 
 _LOGGER = logging.getLogger(__name__)
 

@@ -38,7 +38,7 @@ LVA always means **Linux Voice Assistant**, this project.
 ### Key Components
 - `linux_voice_assistant/__main__.py` - Main entry point with CLI argument parsing
 - `linux_voice_assistant/satellite.py` - VoiceSatelliteProtocol implementation (ESPHome API)
-- `linux_voice_assistant/wake_word.py` - Wake word model loading and detection
+- `linux_voice_assistant/wake_word/wake_word.py` - Wake word model loading and detection
 - `linux_voice_assistant/webrtc.py` - WebRTC noise gain/NS processing
 - `linux_voice_assistant/mpv_player.py` - MediaPlayer facade used by LVA (playlists, done callbacks), delegates to `player/libmpv.py`
 - `linux_voice_assistant/player/libmpv.py` - libmpv wrapper: playback, thread-safe state, volume/ducking, end-of-file callbacks
@@ -144,7 +144,7 @@ Before claiming completion:
 
 ## Areas Requiring Extra Care
 
-- `linux_voice_assistant/wake_word.py` - Wake word model loading is hardware-dependent
+- `linux_voice_assistant/wake_word/wake_word.py` - Wake word model loading is hardware-dependent
 - `linux_voice_assistant/mpv_player.py` and `linux_voice_assistant/player/libmpv.py` - Audio output requires `libmpv-dev`
 - `linux_voice_assistant/webrtc.py` - Noise suppression/gain algorithms
 - `linux_voice_assistant/satellite.py` - ESPHome API protocol handling

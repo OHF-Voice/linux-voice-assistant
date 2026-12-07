@@ -1,4 +1,4 @@
-"""Tests for linux_voice_assistant/wake_word_download.py."""
+"""Tests for linux_voice_assistant/wake_word/wake_word_download.py."""
 
 import hashlib
 import io
@@ -9,7 +9,7 @@ from urllib.error import URLError
 from aioesphomeapi.api_pb2 import VoiceAssistantExternalWakeWord  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
 
 from linux_voice_assistant.models import AvailableWakeWord, WakeWordType
-from linux_voice_assistant.wake_word_download import (
+from linux_voice_assistant.wake_word.wake_word_download import (
     DOWNLOAD_TIMEOUT_SECONDS,
     describe_external_wake_word,
     download_external_wake_word,
@@ -107,7 +107,7 @@ class TestDownloadExternalWakeWord:
         directory = tmp_path / "downloaded" / "microwakeword"
         responses = [_response(b'{"type": "micro"}'), _response(MODEL_BYTES)]
 
-        with patch("linux_voice_assistant.wake_word_download.urlopen", side_effect=responses) as mock_urlopen:
+        with patch("linux_voice_assistant.wake_word.wake_word_download.urlopen", side_effect=responses) as mock_urlopen:
             result = download_external_wake_word(make_offer(), directory)
 
         assert [c.args[0] for c in mock_urlopen.call_args_list] == [
@@ -129,8 +129,8 @@ class TestDownloadExternalWakeWord:
         (directory / "custom.json").write_text("{}")
         (directory / "custom.tflite").write_bytes(MODEL_BYTES)
 
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_download"):
-            with patch("linux_voice_assistant.wake_word_download.urlopen") as mock_urlopen:
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_download"):
+            with patch("linux_voice_assistant.wake_word.wake_word_download.urlopen") as mock_urlopen:
                 result = download_external_wake_word(make_offer(), directory)
 
         mock_urlopen.assert_not_called()
@@ -146,8 +146,8 @@ class TestDownloadExternalWakeWord:
         (directory / "custom.tflite").write_bytes(b"old-model!!!")
         responses = [_response(b"{}"), _response(MODEL_BYTES)]
 
-        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word_download"):
-            with patch("linux_voice_assistant.wake_word_download.urlopen", side_effect=responses):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.wake_word_download"):
+            with patch("linux_voice_assistant.wake_word.wake_word_download.urlopen", side_effect=responses):
                 result = download_external_wake_word(make_offer(), directory)
 
         assert result is not None
@@ -157,8 +157,8 @@ class TestDownloadExternalWakeWord:
     def test_network_error_returns_none_and_logs_warning(self, tmp_path, caplog):
         directory = tmp_path / "downloaded" / "microwakeword"
 
-        with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.wake_word_download"):
-            with patch("linux_voice_assistant.wake_word_download.urlopen", side_effect=URLError("timed out")):
+        with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.wake_word.wake_word_download"):
+            with patch("linux_voice_assistant.wake_word.wake_word_download.urlopen", side_effect=URLError("timed out")):
                 result = download_external_wake_word(make_offer(), directory)
 
         assert result is None
@@ -168,8 +168,8 @@ class TestDownloadExternalWakeWord:
     def test_bad_status_returns_none_and_logs_warning(self, tmp_path, caplog):
         directory = tmp_path / "downloaded" / "microwakeword"
 
-        with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.wake_word_download"):
-            with patch("linux_voice_assistant.wake_word_download.urlopen", return_value=_response(b"", status=404)):
+        with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.wake_word.wake_word_download"):
+            with patch("linux_voice_assistant.wake_word.wake_word_download.urlopen", return_value=_response(b"", status=404)):
                 result = download_external_wake_word(make_offer(), directory)
 
         assert result is None
@@ -180,7 +180,7 @@ class TestDownloadExternalWakeWord:
         broken = _response(b"")
         broken.read = MagicMock(side_effect=OSError("connection reset"))
 
-        with patch("linux_voice_assistant.wake_word_download.urlopen", side_effect=[_response(b"{}"), broken]):
+        with patch("linux_voice_assistant.wake_word.wake_word_download.urlopen", side_effect=[_response(b"{}"), broken]):
             result = download_external_wake_word(make_offer(), directory)
 
         assert result is None
