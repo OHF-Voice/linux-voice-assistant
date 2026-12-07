@@ -114,7 +114,9 @@ Wake word slots: HA can activate up to 2 wake words. `preferences.active_wake_wo
 
 **HA quirk:** `ButtonEventSensorEntity` must not yield an `EventResponse` with an empty `event_type`. HA then fails the whole config entry.
 
-**Feature detection on aioesphomeapi:** `_HAS_AUDIO_DATA2` checks the protobuf descriptor. Do this for newer proto fields, because `aioesphomeapi` is pinned (`==46.30.1`).
+**Entity identity in HA:** since Home Assistant 2026.8 the ESPHome integration identifies an entity by MAC, sub-device, entity type and `name` (`build_device_unique_id()` version 3 in aioesphomeapi). On connect it migrates registry entries from the old id, which is built from `object_id`. So renaming an entity's `name` creates a new entity in HA (old one orphaned, automations break), and changing or emptying `object_id` breaks the migration for users who have not run a newer HA yet. Keep both as they are. `object_id` is deprecated in `api.proto` since aioesphomeapi 46.32.0. If a later version removes the field, drop the `object_id=` arguments then, without changing the names.
+
+**Feature detection on aioesphomeapi:** `_HAS_AUDIO_DATA2` checks the protobuf descriptor. Do this for newer proto fields, because `aioesphomeapi` is pinned to an exact version in `pyproject.toml`.
 
 ## Change checklists
 
