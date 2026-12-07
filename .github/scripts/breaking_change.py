@@ -36,6 +36,7 @@ DOCUMENT_HEADER = (
 )
 
 _TICKED_TYPE = re.compile(r"^\s*-\s*\[x\][^`\n]*`([^`]+)`", re.MULTILINE | re.IGNORECASE)
+_LIST_ITEM_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 _HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 _ENTRY_HEADING = re.compile(r"^### #(\d+) ", re.MULTILINE)
 _SECTION_HEADING = re.compile(r"^## ", re.MULTILINE)
@@ -64,7 +65,7 @@ def ticked_types(body: str) -> list[str]:
     :return: The ticked type names (see PR_TYPES) in the order of the description, without duplicates.
     """
     found: list[str] = []
-    for name in _TICKED_TYPE.findall(body):
+    for name in _TICKED_TYPE.findall(_join_list_item_lines(body)):
         if name in PR_TYPES and name not in found:
             found.append(name)
     return found
@@ -267,6 +268,23 @@ def _unreleased_span(document: str) -> Optional[tuple[int, int]]:
         return None
     next_heading = _SECTION_HEADING.search(document, start.end())
     return start.end(), next_heading.start() if next_heading else len(document)
+
+
+def _join_list_item_lines(body: str) -> str:
+    """
+    Join the indented continuation lines of Markdown list items onto the line where the item starts.
+    :param body: PR description (Markdown).
+    :return: The description with every list item on one line, as GitHub renders a wrapped item.
+    """
+    lines: list[str] = []
+    in_item = False
+    for line in body.replace("\r\n", "\n").split("\n"):
+        if in_item and line[:1] in (" ", "\t") and line.strip() and not _LIST_ITEM_START.match(line):
+            lines[-1] = f"{lines[-1].rstrip()} {line.strip()}"
+            continue
+        lines.append(line)
+        in_item = bool(_LIST_ITEM_START.match(line))
+    return "\n".join(lines)
 
 
 def _blank_line_before_rest(rest: str) -> str:
