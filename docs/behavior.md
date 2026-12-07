@@ -208,7 +208,17 @@ To get its timer list back from Home Assistant after a reconnect, the ESPHome op
 | Timer is ringing and a peripheral sends `stop_timer_ringing` (API v1) or `timer_stop` (API v2) | All ringing timers stop, music is restored, the assistant goes idle. A reply or announcement that is playing is not touched. |
 | Timer is ringing and a peripheral sends `stop_pipeline` (API v1) | Like the stop word: all ringing timers stop and a reply or announcement that is playing is cut off. |
 | Timer is ringing and a peripheral sends `listening_stop` (API v2) | Only a reply or announcement that is playing is cut off. The timers keep ringing. |
-| Nobody reacts | Each timer **stops ringing automatically** `--timer-max-ring-seconds` (default 900 s = 15 minutes) after it started ringing. Peripherals receive `timer_auto_stopped` (with how long it rang) for it. When the last ringing timer has stopped, the music is restored and peripherals receive `idle`, so they can show that the timer was not dismissed. |
+| **Timer ringing** switch turned on in Home Assistant | The alarm rings now, even if no timer has finished: music ducked, stop word active, timer sound on repeat, exactly like a finished timer, but no timer is involved and peripherals receive no `timer_ringing`. Does nothing if the alarm rings already. |
+| **Timer ringing** switch turned off in Home Assistant | Like the stop word for the alarm: all ringing timers and an alarm started by the switch stop, music is restored, the assistant goes idle. |
+| Nobody reacts | Each timer **stops ringing automatically** `--timer-max-ring-seconds` (default 900 s = 15 minutes) after it started ringing. An alarm started with the **Timer ringing** switch stops the same way, after `--timer-max-ring-seconds`, and without a `timer_auto_stopped` event. Peripherals receive `timer_auto_stopped` (with how long it rang) for it. When the last ringing timer has stopped, the music is restored and peripherals receive `idle`, so they can show that the timer was not dismissed. |
+
+**Timer ringing switch.** The **Timer ringing** switch on the Home Assistant device page (icon `mdi:timer-alert`) follows the alarm of the device, like the **Mute** switch follows the mute state, and every connected Home Assistant is told when it changes:
+
+- It is **on** while the alarm rings: a finished timer or an alarm started with the switch.
+- Turning it **off** in Home Assistant stops the ringing.
+- The stop word, the wake word, the start-listening button, `stop_timer_ringing` (API v1), `timer_stop` (API v2) and `--timer-max-ring-seconds` turn it off, because they stop the ringing.
+- Turning it **on** starts the ringing, also when no timer has finished. A ringing started this way is not stored: after a restart of LVA it does not ring again.
+- If a timer finishes while the alarm was started with the switch, the sound keeps playing once. When that timer is cancelled, the alarm started with the switch keeps ringing until it is stopped.
 
 A timer that stopped ringing stays `finished` and does not ring again. `finished` and `cancelled` timers are deleted from the list 7 days after they ended, a `paused` timer that Home Assistant did not report in its last list (or if there is no list) 7 days after its last change (info log).
 

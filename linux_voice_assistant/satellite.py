@@ -59,6 +59,7 @@ from .entity import (
     MuteSwitchEntity,
     StopWordSensitivityNumberEntity,
     ThinkingSoundEntity,
+    TimerRingingSwitchEntity,
     WakeWord1SensitivityNumberEntity,
     WakeWord2SensitivityNumberEntity,
 )
@@ -353,6 +354,33 @@ class VoiceSatelliteProtocol(APIServer):
         # the button-lock switch before this satellite was constructed.
         self.register_pending_button_lock()
 
+        # Add/update the Timer ringing switch (like ESPHome Voice PE). It comes after the entities of the peripherals so their keys stay as they were.
+        existing_timer_ringing_switches = [entity for entity in self.state.entities if isinstance(entity, TimerRingingSwitchEntity)]
+        if existing_timer_ringing_switches:
+            self.state.timer_ringing_entity = existing_timer_ringing_switches[0]
+            for extra_timer_ringing in existing_timer_ringing_switches[1:]:
+                self.state.entities.remove(extra_timer_ringing)
+
+        timer_ringing_switch = self.state.timer_ringing_entity
+        if timer_ringing_switch is None:
+            timer_ringing_switch = TimerRingingSwitchEntity(
+                server=self,
+                key=len(state.entities),
+                name="Timer ringing",
+                object_id="timer_ringing",
+                get_ringing=lambda: self.state.timer_alarm.ringing,
+                set_ringing=self._set_timer_ringing,
+            )
+            self.state.entities.append(timer_ringing_switch)
+            self.state.timer_ringing_entity = timer_ringing_switch
+        elif timer_ringing_switch not in self.state.entities:
+            self.state.entities.append(timer_ringing_switch)
+
+        timer_ringing_switch.server = self
+        timer_ringing_switch.update_get_ringing(lambda: self.state.timer_alarm.ringing)
+        timer_ringing_switch.update_set_ringing(self._set_timer_ringing)
+        timer_ringing_switch.sync_with_state()
+
         # ---- Instance variables ----
 
         self._is_streaming_audio = False
@@ -539,6 +567,14 @@ class VoiceSatelliteProtocol(APIServer):
             _LOGGER.debug("Thinking sound disabled")
             pass
         self.state.preferences.save(self.state.preferences_path)
+
+    def _set_timer_ringing(self, new_state: bool) -> None:
+        if new_state:
+            _LOGGER.debug("Timer ringing switch turned on, ringing the alarm")
+            self.state.timer_alarm.start_ringing_manually()
+        else:
+            _LOGGER.debug("Timer ringing switch turned off, stopping the alarm")
+            self.state.timer_alarm.stop_ringing()
 
     def _set_button_controls_locked(self, new_state: bool) -> None:
         self.state.button_controls_locked = bool(new_state)

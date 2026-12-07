@@ -196,6 +196,15 @@ The **Thinking Sound** switch turns on a short chime that plays while the assist
 
 </details>
 
+<details id="timer-ringing">
+<summary><b>Timer ringing</b> – Switch: ring or stop the timer alarm</summary>
+
+Matching parameters: `--timer-finished-sound`, `--timer-max-ring-seconds`
+
+The **Timer ringing** switch is on while the alarm rings on the device because a timer has finished. Turn it off in Home Assistant to stop the ringing; saying the stop word or pressing a button that stops the ringing turns it off as well. Turn it on to ring the alarm without a finished timer, for example to find the device or to test the sound. It stops like a ringing timer, at the latest after `--timer-max-ring-seconds`. See [behavior.md](behavior.md#timers).
+
+</details>
+
 <details id="media-player">
 <summary><b>Media Player</b> – Media player: play media, control the volume of music and voice</summary>
 

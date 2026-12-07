@@ -447,13 +447,28 @@ class TimerAlarm:
         self._clock = clock or (lambda: time.time() + state.home_assistant_time_offset)
         self._lock = threading.RLock()
         self._ringing = False
+        # Set while the ringing was started by hand (the "Timer ringing" switch in Home Assistant), without a finished timer.
+        self._manual_since: Optional[float] = None
         # Each ringing gets its own round, so a sound repeat that is still pending from an earlier ringing does not play.
         self._round = 0
 
     @property
     def ringing(self) -> bool:
-        """True while at least one timer rings."""
+        """True while the alarm rings: a timer is ringing or the ringing was started by hand."""
         return self._ringing
+
+    def start_ringing_manually(self) -> bool:
+        """
+        Start the alarm without a finished timer, like turning on the "Timer ringing" switch. It stops like a ringing timer: by the stop word,
+        a button, a command of a peripheral or after ``timer_max_ring_seconds``.
+        :return: True if the alarm started, False if it rang already.
+        """
+        with self._lock:
+            if self._ringing:
+                return False
+            self._manual_since = self.now()
+            self._start_ringing()
+            return True
 
     def now(self) -> float:
         """Current time on the clock of the timer list."""
@@ -498,13 +513,14 @@ class TimerAlarm:
 
     def stop_ringing(self, report_idle: bool = True) -> bool:
         """
-        Stop all ringing timers. A timer that finishes later rings again.
+        Stop all ringing timers and an alarm that was started by hand. A timer that finishes later rings again.
         :param report_idle: Send ``idle`` to the peripherals. False if the caller goes on with an interaction of its own.
-        :return: True if a timer rang.
+        :return: True if the alarm rang.
         """
         with self._lock:
             if not self._ringing:
                 return False
+            self._manual_since = None
             if self._state.timers.stop_ringing(self.now()):
                 self._state.persist_timers()
             self._end_ringing(report_idle)
@@ -549,15 +565,20 @@ class TimerAlarm:
                 _LOGGER.info("Timer auto-stopped after %.0f seconds (max=%.0f)", seconds, self._state.timer_max_ring_seconds)
                 self._emit(self._events.TIMER_AUTO_STOPPED, {"seconds": round(seconds)})
 
+        manual_auto_stopped = self._manual_since is not None and now - self._manual_since >= self._state.timer_max_ring_seconds
+        if manual_auto_stopped:
+            _LOGGER.info("Alarm started by hand auto-stopped after %.0f seconds (max=%.0f)", now - (self._manual_since or now), self._state.timer_max_ring_seconds)
+            self._manual_since = None
+
         changed |= timers.cleanup(now, self._state.timer_sync.known_timer_ids)
         if changed:
             self._state.persist_timers()
 
-        ringing = bool(timers.ringing_timers())
+        ringing = bool(timers.ringing_timers()) or self._manual_since is not None
         if ringing and not self._ringing:
             self._start_ringing()
         elif not ringing and self._ringing:
-            self._end_ringing(report_idle=report_idle or bool(auto_stopped))
+            self._end_ringing(report_idle=report_idle or bool(auto_stopped) or manual_auto_stopped)
 
     def _report_event(self, event: TimerEvent, now: float) -> None:
         data = {"id": event.timer_id, "name": event.name, "total_seconds": event.total_seconds, "seconds_left": event.seconds_left}
@@ -586,6 +607,7 @@ class TimerAlarm:
         self._state.stop_word_requests.request(_STOP_WORD_OWNER, self._stop_for_stop_word)
         self._state.duck_music(owner="timer")
         self._play_sound(self._round)
+        self._report_ringing_to_home_assistant()
 
     def _end_ringing(self, report_idle: bool) -> None:
         _LOGGER.debug("Stopping timer finished sound")
@@ -594,8 +616,17 @@ class TimerAlarm:
         self._state.stop_word_requests.release(_STOP_WORD_OWNER)
         self._state.alarm_player.stop()
         self._state.unduck_music(owner="timer")
+        self._report_ringing_to_home_assistant()
         if report_idle:
             self._emit(self._events.IDLE)
+
+    def _report_ringing_to_home_assistant(self) -> None:
+        """Send the state of the "Timer ringing" switch to every connected client."""
+        entity = self._state.timer_ringing_entity
+        if entity is None:
+            return
+        entity.sync_with_state()
+        self._state.broadcast([entity.state_message()])
 
     def _play_sound(self, sound_round: int) -> None:
         with self._lock:
