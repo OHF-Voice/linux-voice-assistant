@@ -6,6 +6,10 @@ it reads the status for the media player entity, sends play, pause, stop, volume
 assistant talks, an announcement plays or a timer rings. How it ducks depends on the duck mode: ``pulse`` lowers only
 the sound stream of the player in PulseAudio/PipeWire (see ``pulse_stream_ducker.py``), ``stop`` stops the player and starts it again afterwards, ``duck`` lowers the volume of the
 whole Sendspin group.
+
+A status loop in its own thread checks the socket and is the only place that decides whether it is connected. The
+commands look at that state first: while the socket is not connected they log an error and do not try it. What is still
+wanted when the loop sees the socket again (a requested ducking, the end of a ducking) is applied by the loop.
 """
 
 import logging
@@ -16,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Protocol, Set, Tuple, Union
 
+from .connection import ConnectionChange, SendspinConnection, poll_interval, update_connection
+
 CONTROL_SOCKET_NAME = "control.sock"
 DUCK_MODE_PULSE = "pulse"
 DUCK_MODE_STOP = "stop"
@@ -24,9 +30,6 @@ DUCK_MODE_DUCK = "duck"
 _LOGGER = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 1.0
-_POLL_INTERVAL_SECONDS = 1.0
-# (unreachable for at least this many seconds, poll interval in seconds), longest first
-_UNREACHABLE_POLL_STEPS = ((600.0, 60.0), (120.0, 30.0), (30.0, 5.0))
 
 
 @dataclass(frozen=True)
@@ -77,7 +80,8 @@ class SendspinPlayer:
 
     The protocol is one request line per connection. The first reply line is ``ok`` or ``error <kind>: <reason>``,
     ``status-kv`` continues with ``key=value`` lines. ``vol`` and ``mute`` address the whole Sendspin **group**.
-    All methods are thread-safe and never raise: an unreachable player only means that nothing happens.
+    All methods are thread-safe and never raise: an unreachable player only means that nothing happens. Whether the socket is
+    connected is decided by :meth:`status`, which the status loop of :meth:`start_polling` calls.
     """
 
     def __init__(self, socket_path: Union[str, Path], duck_mode: str = DUCK_MODE_PULSE, stream_ducker: Optional[StreamDucker] = None) -> None:
@@ -90,8 +94,7 @@ class SendspinPlayer:
         self._lock = threading.Lock()
         self._ducked_from: Optional[int] = None
         self._poll_thread: Optional[threading.Thread] = None
-        self._reachable: Optional[bool] = None
-        self._unreachable_since: Optional[float] = None
+        self._connection = SendspinConnection()
         self._on_duck_changed: Optional[Callable[[Optional[int], Optional[int]], None]] = None
         self._recover: Optional[Tuple[int, int]] = None
         self._duck_owners: Set[str] = set()
@@ -121,9 +124,17 @@ class SendspinPlayer:
         with self._lock:
             return bool(self._duck_owners) or self._ducked_from is not None or self._stopped_by_duck
 
+    @property
+    def is_connected(self) -> bool:
+        """Whether the last check of the status loop reached the control socket. False before the first check."""
+        return self._connection.connected is True
+
     def start_polling(self, callback: Callable[[Optional[SendspinStatus]], None]) -> None:
         """
-        Report the status of the player once a second from a daemon thread.
+        Check the control socket at once and then once a second (less often while it is unreachable) from a daemon thread,
+        and report the status of the player. While the socket is connected, the loop also applies what is still wanted:
+        a ducking left behind by an earlier run is ended, a ducking whose owners are gone is ended and a requested ducking
+        is applied when the player plays.
         :param callback: Called with the status, or None while the player is unreachable.
         """
         if self._poll_thread is not None:
@@ -132,10 +143,11 @@ class SendspinPlayer:
         def poll() -> None:
             last: Optional[SendspinStatus] = None
             while True:
-                time.sleep(self._poll_interval())
                 try:
-                    self._recover_duck()
-                    self._duck_if_requested()
+                    if self.is_connected:
+                        self._recover_duck()
+                        self._restore_if_released()
+                        self._duck_if_requested()
                     status = self.status()
                     if status != last:
                         _LOGGER.debug("Sendspin status: %s", status)
@@ -143,16 +155,28 @@ class SendspinPlayer:
                     callback(status)
                 except Exception:  # pylint: disable=broad-exception-caught
                     _LOGGER.exception("Error in Sendspin status callback")
+                time.sleep(self._poll_interval())
 
         self._poll_thread = threading.Thread(target=poll, daemon=True, name="sendspin-poll")
         self._poll_thread.start()
 
     def status(self) -> Optional[SendspinStatus]:
         """
-        :return: The status of the player, None if it is unreachable.
+        Check the control socket and read the status. This is the only call that changes whether the socket counts as connected.
+        :return: The status of the player, None if it is unreachable or refused the request.
         """
         with self._lock:
-            return self._status()
+            try:
+                lines = self._exchange("status-kv")
+            except OSError as err:
+                self._update_connection(reachable=False, error=err)
+                return None
+
+            self._update_connection(reachable=True, error=None)
+            if not lines or lines[0] != "ok":
+                _LOGGER.debug("Sendspin player refused 'status-kv': %s", lines[0] if lines else "no reply")
+                return None
+            return parse_status(lines[1:])
 
     def play(self) -> None:
         """Start or resume playback."""
@@ -201,6 +225,12 @@ class SendspinPlayer:
             self._duck_owners.add(owner)
             self._duck_factor = factor
             _LOGGER.debug("Sendspin duck requested by %s (mode %s, owners: %s)", owner, self._duck_mode, sorted(self._duck_owners))
+            if not self.is_connected:
+                _LOGGER.error(
+                    "Sendspin not ducked now: the control socket %s is not connected. It is ducked if it connects and plays while ducking is still requested",
+                    self._socket_path,
+                )
+                return
             skipped = self._apply_duck()
             if skipped is not None:
                 _LOGGER.debug("Sendspin not ducked now: %s", skipped)
@@ -218,38 +248,62 @@ class SendspinPlayer:
             if self._duck_owners:
                 return
 
-            if self._stream_ducked:
-                _LOGGER.debug("Asking the sound server to restore the stream of the Sendspin player")
-                self._stream_ducked = False
-                if self._stream_ducker is not None:
-                    self._stream_ducker.unduck()
-                return
-
-            if self._stopped_by_duck:
-                self._stopped_by_duck = False
-                _LOGGER.debug("Sendspin started again after ducking")
-                self._send("play")
-                return
-
-            if self._ducked_from is None:
-                return
-
-            volume, self._ducked_from = self._ducked_from, None
-            _LOGGER.debug("Sendspin group volume restored to %d", volume)
-            self._send(f"vol {volume}")
-            self._notify_duck(None, None)
+            self._restore()
 
     def _poll_interval(self) -> float:
-        """Seconds to wait before the next poll: the longer the socket is unreachable, the less often it is tried."""
-        if self._unreachable_since is None:
-            return _POLL_INTERVAL_SECONDS
+        """Seconds to wait before the next check: the longer the socket is unreachable, the less often it is tried."""
+        return poll_interval(self._connection, time.monotonic())
 
-        unreachable_for = time.monotonic() - self._unreachable_since
-        for threshold, interval in _UNREACHABLE_POLL_STEPS:
-            if unreachable_for >= threshold:
-                return interval
+    def _update_connection(self, reachable: bool, error: Optional[OSError]) -> None:
+        """Store the result of a check of the control socket and log when it changes. Expects the lock to be held."""
+        self._connection, change = update_connection(self._connection, reachable, time.monotonic())
+        if change == ConnectionChange.CONNECTED:
+            _LOGGER.info("Sendspin control socket %s is reachable", self._socket_path)
+        elif change == ConnectionChange.LOST:
+            _LOGGER.critical(
+                "Sendspin control socket %s is not reachable (%s). Check that the player runs, that the socket is mounted and that it belongs to the user of LVA",
+                self._socket_path,
+                error,
+            )
+        elif change == ConnectionChange.STILL_LOST:
+            _LOGGER.debug("Sendspin control socket %s is still not reachable (%s)", self._socket_path, error)
 
-        return _POLL_INTERVAL_SECONDS
+    def _restore(self) -> None:
+        """
+        End the ducking after its last owner: restore the stream, start the player again or restore the group volume. Expects the lock to be held.
+
+        Restoring the stream needs no control socket. The other two wait while the socket is not connected, the status loop ends them once it is.
+        """
+        if self._stream_ducked:
+            _LOGGER.debug("Asking the sound server to restore the stream of the Sendspin player")
+            self._stream_ducked = False
+            if self._stream_ducker is not None:
+                self._stream_ducker.unduck()
+            return
+
+        if not self._stopped_by_duck and self._ducked_from is None:
+            return
+
+        if not self.is_connected:
+            _LOGGER.error("Sendspin ducking not ended yet: the control socket %s is not connected. It is ended once it is connected again", self._socket_path)
+            return
+
+        if self._stopped_by_duck:
+            self._stopped_by_duck = False
+            _LOGGER.debug("Sendspin started again after ducking")
+            self._send("play")
+            return
+
+        volume, self._ducked_from = self._ducked_from, None
+        _LOGGER.debug("Sendspin group volume restored to %d", volume)
+        self._send(f"vol {volume}")
+        self._notify_duck(None, None)
+
+    def _restore_if_released(self) -> None:
+        """End a ducking whose last owner left while the control socket was not connected."""
+        with self._lock:
+            if not self._duck_owners:
+                self._restore()
 
     def _status(self) -> Optional[SendspinStatus]:
         """Read the status. Expects the lock to be held."""
@@ -268,7 +322,7 @@ class SendspinPlayer:
 
         status = self._status()
         if status is None:
-            return "the control socket is not reachable, so it is unknown whether the player plays"
+            return "the status could not be read, so it is unknown whether the player plays"
         if status.state != "playing":
             return "the player does not play"
 
@@ -326,44 +380,26 @@ class SendspinPlayer:
             self._notify_duck(None, None)
 
     def _send(self, command: str) -> bool:
+        """
+        Send a command if the control socket is connected, otherwise log an error and do not try it.
+        :return: True if the player accepted the command.
+        """
+        if not self.is_connected:
+            _LOGGER.error("Sendspin command '%s' not sent: the control socket %s is not connected", command, self._socket_path)
+            return False
         return self._request(command) is not None
 
     def _request(self, command: str) -> Optional[List[str]]:
         """
+        Send one request. A failure is logged but does not change whether the socket counts as connected, the status loop decides that.
         :return: The reply lines starting with ``ok``, or None if the player is unreachable or refused the command.
         """
         try:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-                sock.settimeout(_TIMEOUT_SECONDS)
-                sock.connect(self._socket_path)
-                sock.sendall(f"{command}\n".encode("utf-8"))
-
-                chunks = []
-                while True:
-                    chunk = sock.recv(4096)
-                    if not chunk:
-                        break
-                    chunks.append(chunk)
+            lines = self._exchange(command)
         except OSError as err:
-            if self._reachable is not False:
-                _LOGGER.critical(
-                    "Sendspin control socket %s is not reachable (%s). Check that the player runs, that the socket is mounted and that it belongs to the user of LVA",
-                    self._socket_path,
-                    err,
-                )
-            else:
-                _LOGGER.debug("Sendspin control socket %s is still not reachable (%s)", self._socket_path, err)
-            self._reachable = False
-            if self._unreachable_since is None:
-                self._unreachable_since = time.monotonic()
+            _LOGGER.warning("Sendspin request '%s' failed: the control socket %s is not reachable (%s)", command, self._socket_path, err)
             return None
 
-        if not self._reachable:
-            _LOGGER.info("Sendspin control socket %s is reachable", self._socket_path)
-        self._reachable = True
-        self._unreachable_since = None
-
-        lines = b"".join(chunks).decode("utf-8", errors="replace").splitlines()
         if command != "status-kv":
             _LOGGER.debug("Sendspin command '%s' -> %s", command, lines[0] if lines else "no reply")
         if not lines or lines[0] != "ok":
@@ -371,3 +407,23 @@ class SendspinPlayer:
             return None
 
         return lines
+
+    def _exchange(self, command: str) -> List[str]:
+        """
+        Send one request line and read the reply.
+        :return: The reply lines.
+        :raises OSError: If the socket cannot be opened or the player does not answer within the timeout.
+        """
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(_TIMEOUT_SECONDS)
+            sock.connect(self._socket_path)
+            sock.sendall(f"{command}\n".encode("utf-8"))
+
+            chunks = []
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+
+        return b"".join(chunks).decode("utf-8", errors="replace").splitlines()
