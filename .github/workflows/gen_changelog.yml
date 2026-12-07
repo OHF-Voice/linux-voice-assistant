@@ -52,6 +52,9 @@ jobs:
           file: CHANGELOG.md
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Take back ownership of the workspace
+        run: sudo chown -R "$(id -u):$(id -g)" .
+
       - name: Commit the closed breaking change section
         env:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
