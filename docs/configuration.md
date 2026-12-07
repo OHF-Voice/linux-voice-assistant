@@ -95,7 +95,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API | 0.0.0.0 |
+| `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API. The default accepts connections from this machine only; `0.0.0.0` accepts them from every device on the network (no authentication) | 127.0.0.1 |
 | `--peripheral-port` | `PERIPHERAL_PORT` | Port for the peripheral WebSocket API | 6055 |
 | `--peripheral-volume-step` | `PERIPHERAL_VOLUME_STEP` | Volume change per button press, 0.0–1.0 | 0.05 |
 | `--peripheral-startup-wait` | `PERIPHERAL_STARTUP_WAIT` | Seconds to wait for peripherals to register entities before Home Assistant enumerates them (0 to skip) | 2.0 |

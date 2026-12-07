@@ -380,7 +380,7 @@ Not detected: if the microphone disappears and the audio server moves the record
 
 The peripheral API is versioned. Choosing a version and what LVA does in each version is described in [peripheral_api/readme.md](peripheral_api/readme.md) and the specification of each version.
 
-The peripheral API has no authentication. When it is bound to an address other than `127.0.0.1`, `::1` or `localhost` (`--peripheral-host`, default `0.0.0.0`), LVA logs a warning at startup that every device on the network can reach it.
+The peripheral API has no authentication. By default it is bound to `127.0.0.1` (`--peripheral-host`), so only peripherals on the same machine can connect, including containers with `network_mode: host`. A peripheral on another device, or in a container with its own network, needs `--peripheral-host 0.0.0.0` (or another address). When the API is bound to an address other than `127.0.0.1`, `::1` or `localhost`, LVA logs a warning at startup that every device on the network can reach it.
 
 ---
 

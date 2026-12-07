@@ -15,7 +15,7 @@ from tests.unit.conftest import make_state
 class TestInit:
     def test_default_host_and_port(self):
         server = PeripheralAPIServer()
-        assert server._host == "0.0.0.0"
+        assert server._host == "127.0.0.1"
         assert server._port == 6055
 
     def test_custom_host_and_port(self):
