@@ -17,7 +17,7 @@ from urllib.request import urlopen
 
 from aioesphomeapi.api_pb2 import VoiceAssistantExternalWakeWord  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
 
-from .models import AvailableWakeWord, WakeWordType
+from ..models import AvailableWakeWord, WakeWordType
 from .wake_word import find_matching_wake_word_id, wake_word_display_name
 
 _LOGGER = logging.getLogger(__name__)

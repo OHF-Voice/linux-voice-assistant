@@ -11,7 +11,7 @@ from dataclasses import replace
 from typing import Dict, List, Sequence, Type, Union
 
 from .models import AvailableWakeWord, Preferences, WakeWordSelection, WakeWordType
-from .wake_word import find_matching_wake_word_id
+from .wake_word.wake_word import find_matching_wake_word_id
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ class Migration591:
 class Migration644:
     """
     Pull request 644 (plain wake word phrases) renames the wake words in Home Assistant, for example from "Internal - MWW - Hey Jarvis" to "Hey Jarvis".
-    The stored wake words do not change. Home Assistant has to be made to restore its wake word selection, see wake_word_reload.py.
+    The stored wake words do not change. Home Assistant has to be made to restore its wake word selection, see wake_word/wake_word_reload.py.
     """
 
     id = 644
