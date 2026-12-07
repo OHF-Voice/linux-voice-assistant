@@ -1,8 +1,10 @@
 ---
 name: Build PR
 
+# Only pull requests from this repository are built: `pull_request` gives a fork only a read-only token, and the build
+# needs to write packages. Code of a fork is never built with that right.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     paths-ignore:
       - "**.md"
@@ -17,6 +19,7 @@ env:
 
 jobs:
   build-and-push-64:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -34,7 +37,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
 
       - name: Set variables
         run: |
@@ -99,6 +101,7 @@ jobs:
           push-to-registry: true
 
   build-and-push-32:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -115,7 +118,6 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
 
       - name: Set variables
         run: |
