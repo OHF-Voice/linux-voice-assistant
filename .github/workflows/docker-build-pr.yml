@@ -1,22 +1,73 @@
 ---
 name: Build PR
 
+# Pull requests from this repository are built on `pull_request`. A pull request from a fork gets only a read-only
+# token there, so it is built when a maintainer starts the workflow by hand with its number (after looking at the
+# changes, the Dockerfile above all), because the build runs code of the pull request with the right to write packages.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     paths-ignore:
       - "**.md"
       - "docs/**"
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Number of the pull request to build (needed for pull requests from forks)
+        required: true
+        type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || inputs.pr_number }}
   cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.pull_request.outputs.build }}
+      number: ${{ steps.pull_request.outputs.number }}
+      head_sha: ${{ steps.pull_request.outputs.head_sha }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Find the pull request to build
+        id: pull_request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_NUMBER: ${{ github.event.pull_request.number }}
+          EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          INPUT_NUMBER: ${{ inputs.pr_number }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$EVENT_HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+              echo "::notice::Pull request #${EVENT_NUMBER} comes from a fork and is not built automatically. A maintainer starts this workflow by hand with its number."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            number="$EVENT_NUMBER"
+            head_sha="$EVENT_HEAD_SHA"
+          else
+            number="$INPUT_NUMBER"
+            if ! [[ "$number" =~ ^[0-9]+$ ]]; then
+              echo "::error::'${number}' is not a pull request number."
+              exit 1
+            fi
+            head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${number}" --jq .head.sha)"
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+          echo "number=${number}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${head_sha}" >> "$GITHUB_OUTPUT"
+
   build-and-push-64:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -33,12 +84,11 @@ jobs:
       - name: Checkout PR code
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
+          ref: ${{ needs.prepare.outputs.head_sha }}
 
       - name: Set variables
         run: |
-          echo "PR_NUMBER=${{ github.event.pull_request.number || github.run_number }}" >> $GITHUB_ENV
+          echo "PR_NUMBER=${{ needs.prepare.outputs.number }}" >> $GITHUB_ENV
           echo "REGISTRY_LOWER=$(echo '${{ env.REGISTRY }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "REPOSITORY_LOWER=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
@@ -73,7 +123,7 @@ jobs:
             org.opencontainers.image.title="Linux-Voice-Assistant"
             org.opencontainers.image.url="https://github.com/OHF-Voice/linux-voice-assistant"
             org.opencontainers.image.vendor="Open Home Foundation"
-            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.head_sha }}
 
       - name: Create version files
         run: |
@@ -99,6 +149,8 @@ jobs:
           push-to-registry: true
 
   build-and-push-32:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -114,12 +166,11 @@ jobs:
       - name: Checkout PR code
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
+          ref: ${{ needs.prepare.outputs.head_sha }}
 
       - name: Set variables
         run: |
-          echo "PR_NUMBER=${{ github.event.pull_request.number || github.run_number }}" >> $GITHUB_ENV
+          echo "PR_NUMBER=${{ needs.prepare.outputs.number }}" >> $GITHUB_ENV
           echo "REGISTRY_LOWER=$(echo '${{ env.REGISTRY }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
           echo "REPOSITORY_LOWER=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
@@ -154,7 +205,7 @@ jobs:
             org.opencontainers.image.title="Linux-Voice-Assistant"
             org.opencontainers.image.url="https://github.com/OHF-Voice/linux-voice-assistant"
             org.opencontainers.image.vendor="Open Home Foundation"
-            org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
+            org.opencontainers.image.revision=${{ needs.prepare.outputs.head_sha }}
 
       - name: Create version files
         run: |
@@ -172,7 +223,7 @@ jobs:
           outputs: type=image,name=${{ env.REGISTRY_LOWER }}/${{ env.REPOSITORY_LOWER }}-pr,push-by-digest=true,name-canonical=true,push=true
 
   merge-32:
-    needs: [build-and-push-64, build-and-push-32]
+    needs: [prepare, build-and-push-64, build-and-push-32]
     runs-on: ubuntu-latest
     permissions:
       contents: read

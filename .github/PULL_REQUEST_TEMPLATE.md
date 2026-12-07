@@ -9,7 +9,7 @@
 ## Types of changes
 
 <!--
-Tick exactly one box. CI derives the label from the ticked box.
+Tick exactly one box. CI checks that exactly one box is ticked. The label is set by the maintainers.
 -->
 
 - [ ] Bugfix (non-breaking change which fixes an issue) — `bugfix`
@@ -27,7 +27,7 @@ Tick exactly one box. CI derives the label from the ticked box.
 <!--
 Only for the "Breaking change" type. Write a few plain sentences: what do users have to change
 when they update (options, env vars, files, setup)? Leave the section empty for every other type.
-This text is copied to `breaking_change.md` when the PR is merged and into the release notes.
+This text is copied to `breaking_change.md` after the PR is merged and into the release notes.
 Not the same as "Behavior changes" below.
 -->
 
