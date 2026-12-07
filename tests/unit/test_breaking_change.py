@@ -234,3 +234,26 @@ def test_main_add_merged_without_breaking_changes_writes_nothing(tmp_path):
     prs.write_text("[]", encoding="utf-8")
     assert breaking_change.main(["add-merged", "--file", str(target), "--prs", str(prs)]) == 0
     assert not target.exists()
+
+
+def test_main_check_pr_writes_the_ticked_type(monkeypatch, tmp_path):
+    target = tmp_path / "type"
+    monkeypatch.setenv("PR_BODY", "- [x] Bugfix — `bugfix`\n")
+    assert breaking_change.main(["check-pr", "--type-out", str(target)]) == 0
+    assert target.read_text(encoding="utf-8") == "bugfix"
+
+
+def test_main_check_pr_writes_no_type_when_the_description_is_wrong(monkeypatch, tmp_path):
+    target = tmp_path / "type"
+    monkeypatch.setenv("PR_BODY", "nothing ticked")
+    assert breaking_change.main(["check-pr", "--type-out", str(target)]) == 1
+    assert not target.exists()
+
+
+def test_main_read_type_accepts_known_types_only(tmp_path, capsys):
+    target = tmp_path / "type"
+    target.write_text("ci\n", encoding="utf-8")
+    assert breaking_change.main(["read-type", str(target)]) == 0
+    assert capsys.readouterr().out.strip() == "ci"
+    target.write_text("evil-label", encoding="utf-8")
+    assert breaking_change.main(["read-type", str(target)]) == 1

@@ -11,6 +11,7 @@ on:
     branches:
       - main
 
+# Only checks the description, with the read-only token of `pull_request`. The label is set by pr-label-apply.yml.
 permissions:
   contents: read
 
@@ -25,4 +26,16 @@ jobs:
       - name: 🏷 Check the type and the migration text in the PR description
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
-        run: python3 .github/scripts/breaking_change.py check-pr
+        run: python3 .github/scripts/breaking_change.py check-pr --type-out "$RUNNER_TEMP/type"
+
+      - name: Add the pull request number
+        run: echo "${{ github.event.pull_request.number }}" > "$RUNNER_TEMP/pr-number"
+
+      - name: Upload the checked type for pr-label-apply.yml
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-type
+          path: |
+            ${{ runner.temp }}/type
+            ${{ runner.temp }}/pr-number
+          retention-days: 1

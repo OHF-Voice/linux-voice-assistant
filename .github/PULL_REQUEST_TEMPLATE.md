@@ -9,7 +9,7 @@
 ## Types of changes
 
 <!--
-Tick exactly one box. CI checks that exactly one box is ticked. The label is set by the maintainers.
+Tick exactly one box. CI checks that exactly one box is ticked and sets the label from it.
 -->
 
 - [ ] Bugfix (non-breaking change which fixes an issue) — `bugfix`

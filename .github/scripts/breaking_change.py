@@ -4,7 +4,7 @@ Maintains breaking_change.md from the "Breaking change migration" section of pul
 
 The functions are pure (text in, text out) so they can be unit tested. Only `main()` reads
 the environment and touches files. Used by the GitHub workflows `breaking-change-log.yml`
-(after a merge to main), `gen_changelog.yml` (on release) and `pr-labels.yaml` (validation).
+(after a merge to main), `gen_changelog.yml` (on release) `pr-labels.yaml` (validation) and `pr-label-apply.yml` (label from the checked type).
 """
 
 import argparse
@@ -195,7 +195,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("check", help="Fail when PR_BODY has no migration text.")
-    sub.add_parser("check-pr", help="Fail when PR_BODY does not tick exactly one type, or ticks the breaking change type without migration text.")
+    check_pr = sub.add_parser("check-pr", help="Fail when PR_BODY does not tick exactly one type, or ticks the breaking change type without migration text.")
+    check_pr.add_argument("--type-out", type=Path, help="Write the ticked type to this file when the description is fine.")
+    read_type = sub.add_parser("read-type", help="Print the type in a file written by check-pr, fail when it is not a known type.")
+    read_type.add_argument("file", type=Path)
     merged = sub.add_parser("add-merged", help="Add the breaking changes of merged PRs (JSON list in --prs) to the Unreleased section.")
     merged.add_argument("--file", type=Path, default=Path("breaking_change.md"))
     merged.add_argument("--prs", type=Path, required=True)
@@ -218,7 +221,17 @@ def main(argv: Optional[list[str]] = None) -> int:
         problems = check_pull_request(os.environ.get("PR_BODY", ""))
         for problem in problems:
             print(problem, file=sys.stderr)
+        if not problems and args.type_out is not None:
+            args.type_out.write_text(ticked_types(os.environ.get("PR_BODY", ""))[0], encoding="utf-8")
         return 1 if problems else 0
+
+    if args.command == "read-type":
+        name = args.file.read_text(encoding="utf-8").strip()
+        if name not in PR_TYPES:
+            print(f"'{name}' is not a known type.", file=sys.stderr)
+            return 1
+        print(name)
+        return 0
 
     document = args.file.read_text(encoding="utf-8") if args.file.exists() else ""
 
