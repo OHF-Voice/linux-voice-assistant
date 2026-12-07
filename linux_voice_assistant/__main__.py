@@ -605,6 +605,7 @@ async def main() -> None:
         stop_word=stop_model,
         music_player=MpvMediaPlayer(device=args.music_output_device or args.audio_output_device, name="music", duck_mode=args.mpv_player_duck_mode),
         tts_player=MpvMediaPlayer(device=args.audio_output_device, name="tts"),
+        alarm_player=MpvMediaPlayer(device=args.audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
         wakeup_sound=args.wakeup_sound,
         start_listening_sound=args.start_listening_sound,
@@ -654,6 +655,7 @@ async def main() -> None:
     initial_volume_percent = int(round(initial_volume * 100))
     state.music_player.set_volume(initial_volume_percent)
     state.tts_player.set_volume(initial_volume_percent)
+    state.alarm_player.set_volume(initial_volume_percent)
 
     # ------------------------------------------------------------------
     # Peripheral API (optional – LEDs, buttons, HAT boards)
@@ -1003,12 +1005,9 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
 
                     stopped, stop_word_running = process_stop_word(state, micro_inputs, stop_word_running)
 
-                    if stopped and (state.stop_word.id in state.active_wake_words) and not state.muted:
+                    if stopped and state.stop_word_requests.active and not state.muted:
                         _LOGGER.debug("Stop word detected")
-                        if satellite is not None:
-                            satellite.stop()
-                        else:
-                            state.timer_alarm.stop_ringing()
+                        state.stop_word_requests.handle_detection()
                 except Exception:  # pylint: disable=broad-except
                     _LOGGER.exception("Unexpected error handling audio")
     except Exception:  # pylint: disable=broad-except

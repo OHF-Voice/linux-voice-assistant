@@ -11,8 +11,7 @@ from aioesphomeapi.model import VoiceAssistantTimerEventType
 
 from linux_voice_assistant.peripheral_api.v1 import LVAEvent
 from linux_voice_assistant.peripheral_api.v2.api import _VOLUME_LIMIT_SOUND, _VOLUME_STEP_SOUND, PeripheralApiV2
-from linux_voice_assistant.timer_alarm import TimerAlarm
-from linux_voice_assistant.timers import TimerEvent
+from linux_voice_assistant.timers import TimerAlarm, TimerEvent
 from tests.unit.conftest import make_state
 
 
@@ -468,14 +467,15 @@ class TestStartListeningAndStop:
     async def test_listening_stop_stops_the_pipeline(self, tmp_path):
         server = make_server(tmp_path)
         await dispatch(server, "listening_stop")
-        server._state.satellite.stop.assert_called_once()  # pylint: disable=protected-access
+        server._state.satellite.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
-    async def test_listening_stop_leaves_a_ringing_timer_alone(self, tmp_path):
+    async def test_listening_stop_stops_the_reply_and_leaves_a_ringing_timer_alone(self, tmp_path):
         server = make_server(tmp_path)
         _ring(server)
         await dispatch(server, "listening_stop")
-        server._state.satellite.stop.assert_not_called()  # pylint: disable=protected-access
+        server._state.satellite.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
+        assert server._state.timer_alarm.ringing  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_the_old_names_stop_and_start_listening_are_unknown(self, tmp_path, caplog):
@@ -613,6 +613,18 @@ class TestVolume:
         server._volume_step = 0.1  # pylint: disable=protected-access
         await dispatch(server, "volume_up")
         server._state.music_player.set_volume.assert_called_once_with(60)  # pylint: disable=protected-access
+
+    @pytest.mark.asyncio
+    async def test_volume_change_without_entity_sets_every_player(self, tmp_path):
+        server = make_server(tmp_path)
+        state = server._state  # pylint: disable=protected-access
+        state.media_player_entity = None
+
+        await dispatch(server, "volume_up")
+
+        state.music_player.set_volume.assert_called_once_with(55)
+        state.tts_player.set_volume.assert_called_once_with(55)
+        state.alarm_player.set_volume.assert_called_once_with(55)
 
     @pytest.mark.asyncio
     async def test_volume_up_at_the_limit_plays_the_feedback_sound_and_changes_nothing(self, tmp_path, caplog):

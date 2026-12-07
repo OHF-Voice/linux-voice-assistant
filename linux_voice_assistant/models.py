@@ -9,9 +9,8 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
-from .home_assistant_timers import TimerSync
-from .timer_alarm import TimerAlarm
-from .timers import TimerList
+from .stop_word import StopWordRequests
+from .timers import TimerAlarm, TimerList, TimerSync
 from .wake_word_reload import WakeWordListReload, initial_step
 
 if TYPE_CHECKING:
@@ -183,6 +182,7 @@ class ServerState:
     stop_word: "MicroWakeWord"
     music_player: "MpvMediaPlayer"
     tts_player: "MpvMediaPlayer"
+    alarm_player: "MpvMediaPlayer"
     wakeup_sound: str
     start_listening_sound: str
     processing_sound: str
@@ -270,11 +270,14 @@ class ServerState:
     timer_max_ring_seconds: float = 900.0
     # The timer list. It outlives the connection to Home Assistant and is stored in the preferences.
     timers: TimerList = field(default_factory=TimerList)
+    # Who wants the stop word right now (reply, announcement, ringing timer)
+    stop_word_requests: StopWordRequests = field(default_factory=StopWordRequests, repr=False)
+
     # Rings the timers of the list. Created with the state, see __post_init__.
     timer_alarm: TimerAlarm = field(init=False, repr=False)
     # Seconds the clock of Home Assistant is ahead of the own clock, see home_assistant_time.py. Not stored.
     home_assistant_time_offset: float = 0.0
-    # Requests for the timer list of Home Assistant, see home_assistant_timers.py.
+    # Requests for the timer list of Home Assistant, see TimerSync in timers.py.
     timer_sync: TimerSync = field(default_factory=TimerSync)
     listen_during_wake_sound: bool = False
     # Download of wake words chosen in Home Assistant, see wake_word_download.py. A newer selection cancels it, also from a new connection.

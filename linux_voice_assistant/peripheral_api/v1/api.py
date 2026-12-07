@@ -79,11 +79,12 @@ Feedback events emitted by LVA
 Commands accepted from the peripheral container
 ------------------------------------------------
   start_listening
-  stop_pipeline     Abort the active voice pipeline at any phase — listening,
-                    thinking, speaking or wake word active. Calls satellite.stop() which
-                    cleans up STT streaming, sends VoiceAssistantAnnounceFinished
-                    to HA, unducking music, and emits idle to peripherals.
-                    Without Home Assistant it only stops the ringing timers.
+  stop_pipeline     Same as the stop word: stops all ringing timers and ends the
+                    active voice pipeline (cuts off a spoken reply or announcement).
+                    Calls satellite.stop_listening(), which sends
+                    VoiceAssistantAnnounceFinished to HA, unducks the music and
+                    emits idle to peripherals. Without Home Assistant it only
+                    stops the ringing timers.
   mute_mic
   unmute_mic
   volume_up
@@ -355,12 +356,10 @@ class PeripheralApiV1:
             satellite.start_listening()  # plays sound, then starts pipeline
 
         elif command == LVACommand.STOP_PIPELINE:
-            # Stops the voice pipeline at any active phase:
-            # listening, thinking, speaking or wake word active.
+            # Same as the stop word: stops all ringing timers and ends the active pipeline
+            state.timer_alarm.stop_ringing()
             if satellite is not None:
-                satellite.stop()
-            else:
-                state.timer_alarm.stop_ringing()
+                satellite.stop_listening()
 
         elif command == LVACommand.MUTE_MIC:
             if satellite is not None and not state.muted:
@@ -678,6 +677,7 @@ class PeripheralApiV1:
             volume_percent = int(round(volume * 100))
             state.music_player.set_volume(volume_percent)
             state.tts_player.set_volume(volume_percent)
+            state.alarm_player.set_volume(volume_percent)
             # persist_volume also emits VOLUME_CHANGED via models.py
             state.persist_volume(volume)
             return

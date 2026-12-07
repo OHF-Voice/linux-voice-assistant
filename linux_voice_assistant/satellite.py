@@ -63,10 +63,9 @@ from .entity import (
     WakeWord2SensitivityNumberEntity,
 )
 from .home_assistant_time import check_clock_offset, clock_offset, request_time_periodically
-from .home_assistant_timers import GET_TIMERS_TIMEOUT_SECONDS, get_timers_request
 from .models import DetectionResult, ServerState
 from .peripheral_api import LVAEvent
-from .timers import TimerEvent
+from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word_detection import has_active_wake_word, stored_slot_sensitivities
 from .wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
@@ -77,6 +76,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # Error code Home Assistant sends to the satellites that lost a wake word to another one
 # (homeassistant/components/assist_pipeline, DuplicateWakeUpDetectedError).
+_STOP_WORD_OWNER = "speech"
 _DUPLICATE_WAKE_UP_CODE = "duplicate_wake_up_detected"
 
 PROTO_TO_MESSAGE_TYPE = {v: k for k, v in MESSAGE_TYPE_TO_PROTO.items()}
@@ -127,6 +127,7 @@ class VoiceSatelliteProtocol(APIServer):
                 object_id="linux_voice_assistant_media_player",
                 music_player=state.music_player,
                 announce_player=state.tts_player,
+                alarm_player=state.alarm_player,
                 initial_volume=state.volume,
                 sendspin_player=state.sendspin_player,
             )
@@ -721,7 +722,7 @@ class VoiceSatelliteProtocol(APIServer):
                 urls.append(msg.preannounce_media_id)
             urls.append(msg.media_id)
 
-            self.state.active_wake_words.add(self.state.stop_word.id)
+            self.state.stop_word_requests.request(_STOP_WORD_OWNER, self.stop_listening)
             self._continue_conversation = msg.start_conversation
             self._wake_word_phrase = ""
 
@@ -943,15 +944,14 @@ class VoiceSatelliteProtocol(APIServer):
         self._is_streaming_audio = True
         self._emit(LVAEvent.LISTENING)
 
-    def stop(self) -> None:
-        self.state.active_wake_words.discard(self.state.stop_word.id)
+    def stop_listening(self) -> None:
+        """End the active pipeline: cut off a spoken reply or announcement and finish as if it had ended. Ringing timers are not touched."""
         self._pipeline_active = False
-
-        if not self.state.timer_alarm.stop_ringing():
-            # tts_player.stop() invokes the done_callback (_tts_finished),
-            # so we don't call _tts_finished() again explicitly.
-            self.state.tts_player.stop()
-            _LOGGER.debug("TTS response stopped manually")
+        self.state.stop_word_requests.release(_STOP_WORD_OWNER)
+        # tts_player.stop() invokes the done_callback (_tts_finished),
+        # so we don't call _tts_finished() again explicitly.
+        self.state.tts_player.stop()
+        _LOGGER.debug("TTS response stopped manually")
 
     # ------------------------------------------------------------------
     # TTS
@@ -964,7 +964,7 @@ class VoiceSatelliteProtocol(APIServer):
         self._tts_played = True
         _LOGGER.debug("Playing TTS response: %s", self._tts_url)
 
-        self.state.active_wake_words.add(self.state.stop_word.id)
+        self.state.stop_word_requests.request(_STOP_WORD_OWNER, self.stop_listening)
         self._emit(LVAEvent.TTS_SPEAKING)
         self.state.tts_player.play(self._tts_url, done_callback=self._tts_finished)
 
@@ -974,7 +974,7 @@ class VoiceSatelliteProtocol(APIServer):
         :param pipeline_ended: True if the pipeline ended without a spoken reply, which plays the pipeline ended sound.
         """
         self._pipeline_active = False
-        self.state.active_wake_words.discard(self.state.stop_word.id)
+        self.state.stop_word_requests.release(_STOP_WORD_OWNER)
         self.send_messages([VoiceAssistantAnnounceFinished()])
         self._emit(LVAEvent.TTS_FINISHED)
 
@@ -1053,11 +1053,13 @@ class VoiceSatelliteProtocol(APIServer):
 
     def duck(self, owner: str = "conversation") -> None:
         """
-        Duck the music. It stays ducked until every owner has called :meth:`unduck`.
-        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements).
+        Duck the music and the timer alarm. They stay ducked until every owner has called :meth:`unduck`.
+        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements). A ringing timer ducks only the music, never its own alarm.
         """
         _LOGGER.debug("Duck requested by %s", owner)
         self.state.duck_music(owner=owner)
+        if owner != "timer":
+            self.state.alarm_player.duck(owner=owner)
 
     def unduck(self, owner: str = "conversation") -> None:
         """
@@ -1066,6 +1068,8 @@ class VoiceSatelliteProtocol(APIServer):
         """
         _LOGGER.debug("Unduck requested by %s", owner)
         self.state.unduck_music(owner=owner)
+        if owner != "timer":
+            self.state.alarm_player.unduck(owner=owner)
 
     def connection_made(self, transport) -> None:
         super().connection_made(transport)
@@ -1116,11 +1120,10 @@ class VoiceSatelliteProtocol(APIServer):
             for owner in ("conversation", "announce") if timer_ringing else ("conversation", "timer", "announce"):
                 self.unduck(owner=owner)
 
-            if not timer_ringing:
-                try:
-                    self.state.tts_player.stop()
-                except Exception:  # pylint: disable=broad-except
-                    _LOGGER.exception("Failed to stop TTS player during disconnect")
+            try:
+                self.state.tts_player.stop()
+            except Exception:  # pylint: disable=broad-except
+                _LOGGER.exception("Failed to stop TTS player during disconnect")
 
             self.state.stop_word.is_active = False  # type: ignore[attr-defined]
             self.state.connected = False
@@ -1174,7 +1177,7 @@ class VoiceSatelliteProtocol(APIServer):
 
     def _request_timer_list(self) -> None:
         call_id = self.state.timer_sync.start_request()
-        self.send_messages([get_timers_request(call_id)])
+        self.send_messages([TimerSync.get_timers_request(call_id)])
         if self._loop is not None:
             self._loop.call_later(GET_TIMERS_TIMEOUT_SECONDS, self.state.timer_sync.give_up, call_id)
 

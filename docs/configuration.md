@@ -37,19 +37,19 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-two-audio-channels) | Default input at startup |
+| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-three-audio-channels) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
-| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`) | `pulse` |
+| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm | `pulse` |
 | `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device) | `--audio-output-device` |
-| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the voice player | `duck` |
+| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
 | `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
 | `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire to 50 % (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group to 50 % | `pulse` |
 | `--mic-volume` | `MIC_VOLUME` | Microphone volume 0 to 100, overrides the stored Mic Volume on every start. Leave it unset or empty to keep the stored value | stored value, else 100 |
 | `--mic-auto-gain` | `MIC_AUTO_GAIN` | Add WebRTC Gain to Mic | 0 |
 | `--mic-noise-suppression` | `MIC_NOISE_SUPPRESSION` | Add WebRTC Noise Suppression to Mic | 0 |
-| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode. The microphone is optional: without one, LVA logs a warning and runs without recording (no wake word, no stop word), see [behavior.md](behavior.md#basics-two-audio-channels) | False |
+| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode. The microphone is optional: without one, LVA logs a warning and runs without recording (no wake word, no stop word), see [behavior.md](behavior.md#basics-three-audio-channels) | False |
 
 </details>
 
@@ -201,10 +201,11 @@ The **Thinking Sound** switch turns on a short chime that plays while the assist
 
 The **Media Player** entity controls playback (play, pause, stop) and volume of:
 
-- music and media played through the satellite, and
-- the assist pipeline itself (wake word chime, TTS responses, thinking and processing sound).
+- music and media played through the satellite,
+- the assist pipeline itself (wake word chime, TTS responses, thinking and processing sound), and
+- the sound of a ringing timer.
 
-Both share one volume. The slider changes both at once, and the value is restored on the next startup.
+All of them share one volume. The slider changes all of them at once, and the value is restored on the next startup.
 
 ![Media player entity](images/media_player.png)
 
