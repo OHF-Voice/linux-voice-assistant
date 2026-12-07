@@ -63,10 +63,9 @@ from .entity import (
     WakeWord2SensitivityNumberEntity,
 )
 from .home_assistant_time import check_clock_offset, clock_offset, request_time_periodically
-from .home_assistant_timers import GET_TIMERS_TIMEOUT_SECONDS, get_timers_request
 from .models import DetectionResult, ServerState
 from .peripheral_api import LVAEvent
-from .timers import TimerEvent
+from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word_detection import has_active_wake_word, stored_slot_sensitivities
 from .wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
@@ -1178,7 +1177,7 @@ class VoiceSatelliteProtocol(APIServer):
 
     def _request_timer_list(self) -> None:
         call_id = self.state.timer_sync.start_request()
-        self.send_messages([get_timers_request(call_id)])
+        self.send_messages([TimerSync.get_timers_request(call_id)])
         if self._loop is not None:
             self._loop.call_later(GET_TIMERS_TIMEOUT_SECONDS, self.state.timer_sync.give_up, call_id)
 

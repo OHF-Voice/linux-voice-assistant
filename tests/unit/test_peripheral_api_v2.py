@@ -11,8 +11,7 @@ from aioesphomeapi.model import VoiceAssistantTimerEventType
 
 from linux_voice_assistant.peripheral_api.v1 import LVAEvent
 from linux_voice_assistant.peripheral_api.v2.api import _VOLUME_LIMIT_SOUND, _VOLUME_STEP_SOUND, PeripheralApiV2
-from linux_voice_assistant.timer_alarm import TimerAlarm
-from linux_voice_assistant.timers import TimerEvent
+from linux_voice_assistant.timers import TimerAlarm, TimerEvent
 from tests.unit.conftest import make_state
 
 
