@@ -9,10 +9,9 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
-from .home_assistant_timers import TimerSync
-from .timer_alarm import TimerAlarm
-from .timers import TimerList
-from .wake_word_reload import WakeWordListReload, initial_step
+from .stop_word import StopWordRequests
+from .timers import TimerAlarm, TimerList, TimerSync
+from .wake_word.wake_word_reload import WakeWordListReload, initial_step
 
 if TYPE_CHECKING:
     from google.protobuf import message
@@ -127,9 +126,9 @@ class Preferences:
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
     applied_migrations: List[int] = field(default_factory=list)  # numbers of the one-time migrations that already ran
-    # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word_reload.py.
+    # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word/wake_word_reload.py.
     wake_word_names_changed: bool = False
-    # Set when LVA fell back to its default wake words and Home Assistant has not shown them in its wake word select yet, see wake_word_reload.py.
+    # Set when LVA fell back to its default wake words and Home Assistant has not shown them in its wake word select yet, see wake_word/wake_word_reload.py.
     default_wake_words_pending: bool = False
     timers: List[Dict[str, Any]] = field(default_factory=list)  # the timer list, see timers.py
     # Group volume of a Sendspin player before and after ducking (``duck`` mode). Set only while ducked, so that a restart can restore it.
@@ -183,6 +182,7 @@ class ServerState:
     stop_word: "MicroWakeWord"
     music_player: "MpvMediaPlayer"
     tts_player: "MpvMediaPlayer"
+    alarm_player: "MpvMediaPlayer"
     wakeup_sound: str
     start_listening_sound: str
     processing_sound: str
@@ -270,17 +270,20 @@ class ServerState:
     timer_max_ring_seconds: float = 900.0
     # The timer list. It outlives the connection to Home Assistant and is stored in the preferences.
     timers: TimerList = field(default_factory=TimerList)
+    # Who wants the stop word right now (reply, announcement, ringing timer)
+    stop_word_requests: StopWordRequests = field(default_factory=StopWordRequests, repr=False)
+
     # Rings the timers of the list. Created with the state, see __post_init__.
     timer_alarm: TimerAlarm = field(init=False, repr=False)
     # Seconds the clock of Home Assistant is ahead of the own clock, see home_assistant_time.py. Not stored.
     home_assistant_time_offset: float = 0.0
-    # Requests for the timer list of Home Assistant, see home_assistant_timers.py.
+    # Requests for the timer list of Home Assistant, see TimerSync in timers.py.
     timer_sync: TimerSync = field(default_factory=TimerSync)
     listen_during_wake_sound: bool = False
-    # Download of wake words chosen in Home Assistant, see wake_word_download.py. A newer selection cancels it, also from a new connection.
+    # Download of wake words chosen in Home Assistant, see wake_word/wake_word_download.py. A newer selection cancels it, also from a new connection.
     wake_word_download: "Optional[asyncio.Task]" = None
 
-    # Step of making Home Assistant read the wake word list again, see wake_word_reload.py. Not stored; starts from the preferences.
+    # Step of making Home Assistant read the wake word list again, see wake_word/wake_word_reload.py. Not stored; starts from the preferences.
     wake_word_list_reload: WakeWordListReload = WakeWordListReload.NONE
 
     def __post_init__(self) -> None:

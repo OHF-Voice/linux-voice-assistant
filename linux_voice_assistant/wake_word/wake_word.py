@@ -8,8 +8,8 @@ from typing import Dict, List, Optional, Tuple, Union
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
-from .models import AvailableWakeWord, WakeWordSelection, WakeWordType
-from .startup_paths import RequiredPath, check_paths, log_path_errors
+from ..models import AvailableWakeWord, WakeWordSelection, WakeWordType
+from ..startup_paths import RequiredPath, check_paths, log_path_errors
 
 _LOGGER = logging.getLogger(__name__)
 

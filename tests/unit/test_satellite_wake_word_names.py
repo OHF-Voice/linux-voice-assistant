@@ -13,7 +13,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: dis
 )
 
 from linux_voice_assistant.models import AvailableWakeWord, DetectionResult, Preferences, WakeWordType
-from linux_voice_assistant.wake_word_reload import WakeWordListReload
+from linux_voice_assistant.wake_word.wake_word_reload import WakeWordListReload
 from tests.unit.conftest import make_satellite, make_state
 from tests.unit.test_wake_word_download import make_offer
 

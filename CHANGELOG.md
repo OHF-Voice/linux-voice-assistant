@@ -1,3 +1,24 @@
+<a id="v2.1.0"></a>
+# [v2.1.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.0) - 2026-12-05
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Breaking Changes 🛠
+* Look for the Sendspin control socket in /run/sendspin-cli/socket by [@omaramin-2000](https://github.com/omaramin-2000) in [#690](https://github.com/OHF-Voice/linux-voice-assistant/pull/690)
+### Exciting New Features 🎉
+* Play a sound when the mic re-opens for a follow-up question by [@ChrisB85](https://github.com/ChrisB85) in [#429](https://github.com/OHF-Voice/linux-voice-assistant/pull/429)
+### Other Changes
+* Generate the changelog when a prerelease becomes a release and allow manual runs by [@florian-asche](https://github.com/florian-asche) in [#686](https://github.com/OHF-Voice/linux-voice-assistant/pull/686)
+* Close the unreleased breaking changes as v2.0.0 by [@florian-asche](https://github.com/florian-asche) in [#685](https://github.com/OHF-Voice/linux-voice-assistant/pull/685)
+* Bump aioesphomeapi from 46.30.1 to 46.31.0 by [@dependabot](https://github.com/dependabot)[bot] in [#682](https://github.com/OHF-Voice/linux-voice-assistant/pull/682)
+
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
+
+[Changes][v2.1.0]
+
+
 <a id="v2.0.0"></a>
 # [v2.0.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.0.0) - 2026-12-01
 
@@ -96,6 +117,16 @@ More info for breaking changes here: https://github.com/OHF-Voice/linux-voice-as
 * [@Joldiges](https://github.com/Joldiges) made their first contribution in [#526](https://github.com/OHF-Voice/linux-voice-assistant/pull/526)
 
 **Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.18...v2.0.0
+
+
+## Breaking change migration
+
+#### [#591](https://github.com/OHF-Voice/linux-voice-assistant/issues/591) Wake word directory layout with internal, downloaded and custom
+
+Wake words are now read from `wakewords/internal`, `wakewords/downloaded` and `wakewords/custom`, each with a `microwakeword` and an `openwakeword` folder. `WAKE_WORD_DIR` (`--wake-word-dir`) and `DOWNLOAD_DIR` (`--download-dir`) are replaced by `WAKE_WORD_ROOT_DIR` (`--wake-word-root-dir`). `WAKE_WORD_DIR` and the command line options are ignored with a warning in the log, `DOWNLOAD_DIR` is ignored without one, and LVA starts with the bundled wake words. Move your own wake words to `custom/microwakeword` or `custom/openwakeword` (in Docker the volume `wakeword_custom`). In your own compose file, replace the volume `wakeword_data` (`/app/local`) with `wakeword_downloaded:/app/wakewords/downloaded`. Wake words that Home Assistant sent before are downloaded again. In Home Assistant the wake words have new names such as `Internal - MWW - Hey Jarvis`. Home Assistant remembers the text of its wake word selects itself, so a select may show "No wake word" or an old name although LVA has the wake word active. Choose the wake word again in each select. If a select keeps showing the old name, set it to "No wake word" once and then choose the wake word.
+
+All migration notes: [breaking_change.md](https://github.com/OHF-Voice/linux-voice-assistant/blob/v2.0.0/breaking_change.md)
+
 
 [Changes][v2.0.0]
 
@@ -596,6 +627,7 @@ Initial release
 [Changes][v1.0.0]
 
 
+[v2.1.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
 [v2.0.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.18...v2.0.0
 [v1.1.18]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.17...v1.1.18
 [v1.1.17]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.16...v1.1.17

@@ -47,6 +47,7 @@ def make_media_player(server=None, key=1, initial_volume=1.0):
         object_id="test_media_player",
         music_player=MagicMock(),
         announce_player=MagicMock(),
+        alarm_player=MagicMock(),
         initial_volume=initial_volume,
     )
 
@@ -156,11 +157,16 @@ class TestMediaPlayerEntitySubscribeStates:
 
 
 class TestMediaPlayerEntityVolume:
-    def test_apply_volume_sets_both_players(self):
+    def test_apply_volume_sets_all_players(self):
         entity = make_media_player(initial_volume=1.0)
         entity._apply_volume(0.5, persist=False)
         entity.music_player.set_volume.assert_called_with(50)
         entity.announce_player.set_volume.assert_called_with(50)
+        entity.alarm_player.set_volume.assert_called_with(50)
+
+    def test_initial_volume_is_applied_to_the_alarm_player(self):
+        entity = make_media_player(initial_volume=0.3)
+        entity.alarm_player.set_volume.assert_called_with(30)
 
     def test_apply_volume_clamps_above_one(self):
         entity = make_media_player()
@@ -306,6 +312,7 @@ class TestMediaPlayerEntityDirectControl:
         entity.set_volume(0.4)
         entity.music_player.set_volume.assert_called_with(40)
         entity.announce_player.set_volume.assert_called_with(40)
+        entity.alarm_player.set_volume.assert_called_with(40)
         entity.server.state.persist_volume.assert_called_once_with(0.4)
         assert entity.volume == 0.4
         assert entity.previous_volume == 0.4
@@ -330,6 +337,12 @@ class TestMediaPlayerEntityDirectControl:
         entity._set_muted(False)
         entity.server.state.persist_volume.assert_called_once_with(0.8)
         entity.music_player.set_volume.assert_called_with(80)
+        entity.alarm_player.set_volume.assert_called_with(80)
+
+    def test_mute_silences_the_alarm_player(self):
+        entity = make_media_player(initial_volume=0.8)
+        entity._set_muted(True)
+        entity.alarm_player.set_volume.assert_called_with(0)
 
     def test_setting_the_current_mute_state_changes_nothing(self):
         entity = make_media_player(initial_volume=0.8)
@@ -421,6 +434,41 @@ class TestMediaPlayerEntityAnnouncement:
         done_callback()
 
         entity.music_player.unduck.assert_called_once_with(owner="media_announcement")
+
+    def test_alarm_is_ducked_and_restored_around_an_announcement(self):
+        entity = make_media_player()
+        entity.music_player.is_paused = False
+        entity.music_player.is_playing = False
+
+        _, done_callback = self._announce(entity)
+        entity.alarm_player.duck.assert_called_once_with(owner="media_announcement")
+        entity.alarm_player.unduck.assert_not_called()
+
+        done_callback()
+        entity.alarm_player.unduck.assert_called_once_with(owner="media_announcement")
+
+    def test_alarm_is_ducked_even_when_the_music_is_paused(self):
+        entity = make_media_player()
+        entity.music_player.is_paused = True
+        entity.music_player.is_playing = True
+
+        _, done_callback = self._announce(entity)
+        done_callback()
+
+        entity.alarm_player.duck.assert_called_once_with(owner="media_announcement")
+        entity.alarm_player.unduck.assert_called_once_with(owner="media_announcement")
+
+    def test_second_announcement_unducks_the_alarm_once(self):
+        entity = make_media_player()
+        entity.music_player.is_paused = False
+        entity.music_player.is_playing = True
+
+        self._announce(entity)
+        _, done_callback = self._announce(entity)
+        done_callback()
+        done_callback()
+
+        entity.alarm_player.unduck.assert_called_once_with(owner="media_announcement")
 
     def test_announcement_does_not_change_music_state_message_of_music_playback(self):
         entity = make_media_player()

@@ -187,8 +187,8 @@ class PeripheralApiV2:
                 # It ends a ringing timer without an event, so the status is worked out again right away
                 await self.refresh_status()
         elif command == "listening_stop":
-            if satellite is not None and not state.timer_alarm.ringing:
-                satellite.stop()
+            if satellite is not None:
+                satellite.stop_listening()
         elif command == "timer_stop":
             state.timer_alarm.stop_ringing()
         elif command in ("muted_on", "muted_off"):
@@ -275,6 +275,7 @@ class PeripheralApiV2:
         if entity is None:
             state.music_player.set_volume(int(round(volume * 100)))
             state.tts_player.set_volume(int(round(volume * 100)))
+            state.alarm_player.set_volume(int(round(volume * 100)))
             state.persist_volume(volume)
             return
         entity.set_volume(volume)

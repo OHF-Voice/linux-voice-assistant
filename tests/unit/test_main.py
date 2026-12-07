@@ -143,31 +143,30 @@ class TestWakeWordRefractory:
 
 
 class TestStopWordLogic:
-    def test_stop_word_only_triggers_when_in_active_set(self, tmp_path):
+    def test_stop_word_only_triggers_when_requested(self, tmp_path):
         state = make_state(tmp_path)
-        # Stop word not in active set → should not trigger stop
-        state.active_wake_words = set()
+        # Nobody requested the stop word → should not trigger stop
         stopped = True  # simulating detection
 
-        should_stop = stopped and (state.stop_word.id in state.active_wake_words) and not state.muted
+        should_stop = stopped and state.stop_word_requests.active and not state.muted
         assert should_stop is False
 
-    def test_stop_word_triggers_when_in_active_set_and_not_muted(self, tmp_path):
+    def test_stop_word_triggers_when_requested_and_not_muted(self, tmp_path):
         state = make_state(tmp_path)
-        state.active_wake_words = {state.stop_word.id}
+        state.stop_word_requests.request("timer", lambda: None)
         state.muted = False
         stopped = True
 
-        should_stop = stopped and (state.stop_word.id in state.active_wake_words) and not state.muted
+        should_stop = stopped and state.stop_word_requests.active and not state.muted
         assert should_stop is True
 
     def test_stop_word_does_not_trigger_when_muted(self, tmp_path):
         state = make_state(tmp_path)
-        state.active_wake_words = {state.stop_word.id}
+        state.stop_word_requests.request("timer", lambda: None)
         state.muted = True
         stopped = True
 
-        should_stop = stopped and (state.stop_word.id in state.active_wake_words) and not state.muted
+        should_stop = stopped and state.stop_word_requests.active and not state.muted
         assert should_stop is False
 
 

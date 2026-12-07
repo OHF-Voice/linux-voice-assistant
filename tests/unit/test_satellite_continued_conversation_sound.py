@@ -71,7 +71,7 @@ def test_stop_during_the_sound_ends_the_conversation(tmp_path, timer, caplog):
     satellite.state.tts_player.stop.side_effect = lambda: _finish_sound(satellite)
 
     with caplog.at_level(logging.DEBUG):
-        satellite.stop()
+        satellite.stop_listening()
 
     satellite.send_messages.assert_not_called()
     assert not satellite._is_streaming_audio
