@@ -32,7 +32,7 @@ Key standards for LVA:
 
 ## Architecture-Specific Checks
 
-- `linux_voice_assistant/wake_word.py` - Wake word model loading is hardware-dependent, verify no assumptions about specific hardware
+- `linux_voice_assistant/wake_word/wake_word.py` - Wake word model loading is hardware-dependent, verify no assumptions about specific hardware
 - `linux_voice_assistant/mpv_player.py` - Audio output requires `libmpv-dev`, check for proper error handling
 - `linux_voice_assistant/webrtc.py` - Noise suppression/gain algorithms need careful review for audio quality
 - `linux_voice_assistant/satellite.py` - ESPHome API protocol handling must be robust
@@ -44,7 +44,7 @@ Lint runs on Python 3.13, tests run on Python 3.12 with libmpv-dev.
 ### What CI Checks
 
 - **Lint**: `.github/workflows/lint.yml` runs all linting checks
-- **Tests**: `.github/workflows/tests.yml` runs pytest unit tests
+- **Tests**: `.github/workflows/unit-tests.yml` runs pytest unit tests
 
 ## Skip These (Low Value)
 

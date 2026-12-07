@@ -1,0 +1,52 @@
+name: Breaking change log
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: breaking-change-log
+
+jobs:
+  append:
+    name: Add to breaking_change.md
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Collect the merged pull requests of the latest commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The latest commits, not only the pushed one: a run that was replaced while it waited in the
+          # concurrency group does not lose its pull request. A PR that is listed already is not added twice.
+          : > "$RUNNER_TEMP/prs.ndjson"
+          for sha in $(gh api "repos/${GITHUB_REPOSITORY}/commits?sha=main&per_page=30" --jq '.[].sha'); do
+            gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}/pulls" \
+              --jq '.[] | select(.merged_at != null and .base.ref == "main") | {number, title, body, labels: [.labels[].name]}' \
+              >> "$RUNNER_TEMP/prs.ndjson"
+          done
+          jq -s 'unique_by(.number)' "$RUNNER_TEMP/prs.ndjson" > "$RUNNER_TEMP/prs.json"
+
+      - name: Add the migration text of the breaking changes
+        run: python3 .github/scripts/breaking_change.py add-merged --prs "$RUNNER_TEMP/prs.json"
+
+      - name: Commit and push
+        run: |
+          if git diff --quiet -- breaking_change.md; then
+            echo "breaking_change.md unchanged."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add breaking_change.md
+          git commit -m "Add breaking change migration of merged pull requests"
+          git pull --rebase origin main
+          git push origin HEAD:main
