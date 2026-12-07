@@ -1005,12 +1005,9 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
 
                     stopped, stop_word_running = process_stop_word(state, micro_inputs, stop_word_running)
 
-                    if stopped and (state.stop_word.id in state.active_wake_words) and not state.muted:
+                    if stopped and state.stop_word_requests.active and not state.muted:
                         _LOGGER.debug("Stop word detected")
-                        if satellite is not None:
-                            satellite.stop()
-                        else:
-                            state.timer_alarm.stop_ringing()
+                        state.stop_word_requests.handle_detection()
                 except Exception:  # pylint: disable=broad-except
                     _LOGGER.exception("Unexpected error handling audio")
     except Exception:  # pylint: disable=broad-except

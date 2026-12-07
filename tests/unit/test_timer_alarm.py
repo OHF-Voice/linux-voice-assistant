@@ -70,7 +70,7 @@ def test_finished_rings_at_once(tmp_path):
     alarm.handle_event(_event(FINISHED, seconds_left=0))
 
     assert alarm.ringing
-    assert state.stop_word.id in state.active_wake_words
+    assert state.stop_word_requests.active
     state.music_player.duck.assert_called_once_with(owner="timer")
     state.alarm_player.play.assert_called_once()
     assert state.alarm_player.play.call_args.args == (state.timer_finished_sound,)
@@ -154,7 +154,7 @@ def test_auto_stop_reports_how_long_it_rang_then_idle(tmp_path, caplog):
     assert not alarm.ringing
     assert _emitted(state)[1:] == [(LVAEvent.TIMER_AUTO_STOPPED, {"seconds": 10}), (LVAEvent.IDLE, None)]
     assert "Timer auto-stopped after 10 seconds (max=10)" in caplog.text
-    assert state.stop_word.id not in state.active_wake_words
+    assert not state.stop_word_requests.active
     state.music_player.unduck.assert_called_once_with(owner="timer")
 
 
@@ -199,7 +199,7 @@ def test_stop_ringing_restores_everything(tmp_path, caplog):
         assert alarm.stop_ringing()
 
     assert not alarm.ringing
-    assert state.stop_word.id not in state.active_wake_words
+    assert not state.stop_word_requests.active
     state.alarm_player.stop.assert_called_once()
     state.tts_player.stop.assert_not_called()
     state.music_player.unduck.assert_called_once_with(owner="timer")

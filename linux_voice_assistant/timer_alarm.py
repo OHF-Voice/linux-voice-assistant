@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+_STOP_WORD_OWNER = "timer"
+
 COUNTDOWN_INTERVAL_SECONDS = 1.0
 SOUND_PAUSE_SECONDS = 1.0
 
@@ -182,7 +184,7 @@ class TimerAlarm:
         _LOGGER.debug("Starting timer finished sound")
         self._ringing = True
         self._round += 1
-        self._state.active_wake_words.add(self._state.stop_word.id)
+        self._state.stop_word_requests.request(_STOP_WORD_OWNER, self._stop_for_stop_word)
         self._state.duck_music(owner="timer")
         self._play_sound(self._round)
 
@@ -190,7 +192,7 @@ class TimerAlarm:
         _LOGGER.debug("Stopping timer finished sound")
         self._ringing = False
         self._round += 1
-        self._state.active_wake_words.discard(self._state.stop_word.id)
+        self._state.stop_word_requests.release(_STOP_WORD_OWNER)
         self._state.alarm_player.stop()
         self._state.unduck_music(owner="timer")
         if report_idle:
@@ -207,6 +209,9 @@ class TimerAlarm:
         repeat = threading.Timer(SOUND_PAUSE_SECONDS, self._play_sound, args=(sound_round,))
         repeat.daemon = True
         repeat.start()
+
+    def _stop_for_stop_word(self) -> None:
+        self.stop_ringing()
 
     def _emit(self, event: LVAEvent, data: Optional[Dict[str, Any]] = None) -> None:
         api = self._state.peripheral_api

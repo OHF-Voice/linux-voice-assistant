@@ -77,6 +77,7 @@ _LOGGER = logging.getLogger(__name__)
 
 # Error code Home Assistant sends to the satellites that lost a wake word to another one
 # (homeassistant/components/assist_pipeline, DuplicateWakeUpDetectedError).
+_STOP_WORD_OWNER = "speech"
 _DUPLICATE_WAKE_UP_CODE = "duplicate_wake_up_detected"
 
 PROTO_TO_MESSAGE_TYPE = {v: k for k, v in MESSAGE_TYPE_TO_PROTO.items()}
@@ -722,7 +723,7 @@ class VoiceSatelliteProtocol(APIServer):
                 urls.append(msg.preannounce_media_id)
             urls.append(msg.media_id)
 
-            self.state.active_wake_words.add(self.state.stop_word.id)
+            self.state.stop_word_requests.request(_STOP_WORD_OWNER, self.stop_listening)
             self._continue_conversation = msg.start_conversation
             self._wake_word_phrase = ""
 
@@ -944,17 +945,14 @@ class VoiceSatelliteProtocol(APIServer):
         self._is_streaming_audio = True
         self._emit(LVAEvent.LISTENING)
 
-    def stop(self) -> None:
-        """Stop the ringing timer and the spoken response at once."""
-        self.state.active_wake_words.discard(self.state.stop_word.id)
+    def stop_listening(self) -> None:
+        """End the active pipeline: cut off a spoken reply or announcement and finish as if it had ended. Ringing timers are not touched."""
         self._pipeline_active = False
-
-        timer_stopped = self.state.timer_alarm.stop_ringing()
+        self.state.stop_word_requests.release(_STOP_WORD_OWNER)
         # tts_player.stop() invokes the done_callback (_tts_finished),
         # so we don't call _tts_finished() again explicitly.
         self.state.tts_player.stop()
-        if not timer_stopped:
-            _LOGGER.debug("TTS response stopped manually")
+        _LOGGER.debug("TTS response stopped manually")
 
     # ------------------------------------------------------------------
     # TTS
@@ -967,7 +965,7 @@ class VoiceSatelliteProtocol(APIServer):
         self._tts_played = True
         _LOGGER.debug("Playing TTS response: %s", self._tts_url)
 
-        self.state.active_wake_words.add(self.state.stop_word.id)
+        self.state.stop_word_requests.request(_STOP_WORD_OWNER, self.stop_listening)
         self._emit(LVAEvent.TTS_SPEAKING)
         self.state.tts_player.play(self._tts_url, done_callback=self._tts_finished)
 
@@ -977,9 +975,7 @@ class VoiceSatelliteProtocol(APIServer):
         :param pipeline_ended: True if the pipeline ended without a spoken reply, which plays the pipeline ended sound.
         """
         self._pipeline_active = False
-        if not self.state.timer_alarm.ringing:
-            # A timer that still rings keeps the stop word active
-            self.state.active_wake_words.discard(self.state.stop_word.id)
+        self.state.stop_word_requests.release(_STOP_WORD_OWNER)
         self.send_messages([VoiceAssistantAnnounceFinished()])
         self._emit(LVAEvent.TTS_FINISHED)
 

@@ -111,41 +111,52 @@ class TestStopWordWhileTimerRings:
 
         _start_tts(sat)()
 
-        assert sat.state.stop_word.id in sat.state.active_wake_words
+        assert sat.state.stop_word_requests.active
 
     def test_stop_word_is_removed_when_a_reply_ends_without_a_ringing_timer(self, tmp_path):
         sat = make_satellite(tmp_path)
 
         _start_tts(sat)()
 
-        assert sat.state.stop_word.id not in sat.state.active_wake_words
+        assert not sat.state.stop_word_requests.active
 
 
-class TestStopStopsTheAlarm:
-    def test_stop_silences_the_alarm_and_the_reply_at_once(self, tmp_path):
+class TestStopWordStopsTheAlarmAndTheReply:
+    def test_stop_word_silences_the_alarm_and_the_reply_at_once(self, tmp_path):
         sat = _ringing_satellite(tmp_path)
         _start_tts(sat)
 
-        sat.stop()
+        sat.state.stop_word_requests.handle_detection()
 
         sat.state.alarm_player.stop.assert_called_once_with()
         sat.state.tts_player.stop.assert_called_once_with()
         assert not sat.state.timer_alarm.ringing
-        assert sat.state.stop_word.id not in sat.state.active_wake_words
+        assert not sat.state.stop_word_requests.active
 
-    def test_stop_while_only_a_timer_rings_leaves_the_voice_player_alone_but_stops_it_safely(self, tmp_path):
+    def test_stop_listening_silences_the_reply_and_leaves_the_alarm_ringing(self, tmp_path):
+        sat = _ringing_satellite(tmp_path)
+        _start_tts(sat)
+
+        sat.stop_listening()
+
+        sat.state.tts_player.stop.assert_called_once_with()
+        sat.state.alarm_player.stop.assert_not_called()
+        assert sat.state.timer_alarm.ringing
+        assert sat.state.stop_word_requests.active
+
+    def test_stop_word_while_only_a_timer_rings_stops_the_alarm_and_leaves_the_voice_player_alone(self, tmp_path):
         sat = _ringing_satellite(tmp_path)
 
-        sat.stop()
+        sat.state.stop_word_requests.handle_detection()
 
         sat.state.alarm_player.stop.assert_called_once_with()
         assert not sat.state.timer_alarm.ringing
         sat.state.music_player.unduck.assert_called_once_with(owner="timer")
 
-    def test_stop_without_a_timer_does_not_touch_the_alarm_player(self, tmp_path):
+    def test_stop_listening_without_a_timer_does_not_touch_the_alarm_player(self, tmp_path):
         sat = make_satellite(tmp_path)
 
-        sat.stop()
+        sat.stop_listening()
 
         sat.state.alarm_player.stop.assert_not_called()
         sat.state.tts_player.stop.assert_called_once_with()
@@ -187,7 +198,7 @@ class TestConnectionLostKeepsTheAlarm:
         sat.state.alarm_player.stop.assert_not_called()
         sat.state.tts_player.stop.assert_called_once_with()
         assert sat.state.timer_alarm.ringing
-        assert sat.state.stop_word.id in sat.state.active_wake_words
+        assert sat.state.stop_word_requests.active
 
     def test_ringing_timer_keeps_its_music_ducking(self, tmp_path):
         sat = _ringing_satellite(tmp_path)

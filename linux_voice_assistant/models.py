@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
 from .home_assistant_timers import TimerSync
+from .stop_word import StopWordRequests
 from .timer_alarm import TimerAlarm
 from .timers import TimerList
 from .wake_word_reload import WakeWordListReload, initial_step
@@ -271,6 +272,9 @@ class ServerState:
     timer_max_ring_seconds: float = 900.0
     # The timer list. It outlives the connection to Home Assistant and is stored in the preferences.
     timers: TimerList = field(default_factory=TimerList)
+    # Who wants the stop word right now (reply, announcement, ringing timer)
+    stop_word_requests: StopWordRequests = field(default_factory=StopWordRequests, repr=False)
+
     # Rings the timers of the list. Created with the state, see __post_init__.
     timer_alarm: TimerAlarm = field(init=False, repr=False)
     # Seconds the clock of Home Assistant is ahead of the own clock, see home_assistant_time.py. Not stored.
