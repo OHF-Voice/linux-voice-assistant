@@ -8,7 +8,7 @@ This project uses three separate Docker build workflows that automatically build
 |----------|---------|--------------|
 | [docker-build-release.yml](.github/workflows/docker-build-release.yml) | Tags: `v1.2.0`, `v1.2.0-alpha1` | `1.2.0`, `1.2`, `latest` |
 | [docker-build-nightly.yml](.github/workflows/docker-build-nightly.yml) | Push to `main` | `nightly` |
-| [docker-build-pr.yml](.github/workflows/docker-build-pr.yml) | Pull requests from this repository, or started by hand for a fork | `<pr-number>` in the `-pr` image |
+| [docker-build-pr.yml](.github/workflows/docker-build-pr.yml) | Pull requests from this repository | `<pr-number>` in the `-pr` image |
 
 The image workflows are joined by [e2e-tests.yml](.github/workflows/e2e-tests.yml) (E2E-Tests), which builds no image. It runs in the same cases as the image builds: on push to `main` (nightly), on pull requests (pr, on `pull_request`: read-only token and no secrets, so it needs no approval beyond the one GitHub asks for first-time contributors) and on version tags (release), and not for changes that only touch `**.md` or `docs/**`. It has two jobs, each with its own job summary (annotations for failed tests) and artifact with the LVA log and JUnit XML: **LVA** runs `tests/e2e` without `tests/e2e/peripheral_api` (artifact `e2e-results`), **LVA-Peripheral-API-V1** runs `tests/e2e/peripheral_api` only (artifact `e2e-peripheral-results`). See `tests/e2e/README.md`.
 
@@ -50,21 +50,19 @@ ghcr.io/ohf-voice/linux-voice-assistant:nightly
 
 ### PR Workflow (`docker-build-pr.yml`)
 
-Builds images for pull requests using the PR number as tag. It does not use `pull_request_target`, which GitHub blocks by default in public repositories. The job `prepare` decides what is built:
+Builds images for pull requests from this repository using the PR number as tag. It runs on `pull_request`, not on `pull_request_target`, which GitHub blocks by default in public repositories.
 
-- **Pull request from this repository** (`pull_request`: opened, synchronized, or reopened): built automatically. The token may write packages, and the code is from this repository.
-- **Pull request from a fork**: `pull_request` gives it only a read-only token, so the run is skipped with a notice. A maintainer starts the workflow by hand (Actions → Build PR → Run workflow, or `gh workflow run docker-build-pr.yml -f pr_number=<number>`) with the number of the pull request, after looking at the changes, the `Dockerfile` above all: the build runs code of the pull request with the right to write packages. `prepare` takes the head commit of the pull request from the API.
+**Pull requests from a fork are not built.** `pull_request` gives them only a read-only token, and the build needs the right to write packages, which code of a fork never gets. To test a fork's change on a device, push its branch to this repository (a pull request from that branch is then built) or build it locally. The jobs are skipped for a fork.
 
-Both ways use the environment `pr-build`, so a run waits for its approval.
+**Triggers:**
+- Pull request from this repository opened, synchronized, or reopened
 
-**Concurrency:** A new run for the same pull request cancels the one that is still running.
+**Concurrency:** A new commit on a pull request cancels the image build of the previous commit that is still running.
 
 **Image Tag:**
 ```
 ghcr.io/ohf-voice/linux-voice-assistant-pr:<pr-number>
 ```
-
-A tag built by hand has the same name as an automatic one and replaces it. A build by hand does not follow later pushes to the pull request: start it again after a push.
 
 ## Issue labels
 
