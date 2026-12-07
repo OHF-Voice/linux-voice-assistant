@@ -163,6 +163,32 @@ def test_ticked_types_returns_only_ticked_known_types():
     assert breaking_change.ticked_types(body) == ["bugfix", "documentation"]
 
 
+def test_ticked_types_reads_wrapped_checkbox_lines():
+    body = (
+        "- [ ] Bugfix (non-breaking change which fixes an issue) — `bugfix`\n"
+        "- [x] New feature (non-breaking change which adds functionality) —\n"
+        "      `new-feature`\n"
+        "- [ ] Breaking change (fix or feature that would cause existing\n"
+        "      functionality to not work as expected) — `breaking-change`\n"
+    )
+    assert breaking_change.ticked_types(body) == ["new-feature"]
+    assert breaking_change.check_pull_request(body) == []
+
+
+def test_ticked_types_reads_checkbox_wrapped_over_several_lines_with_crlf():
+    body = "- [x] Breaking change (fix or feature that would cause\r\n  existing functionality to not work\r\n  as expected) — `breaking-change`\r\n"
+    assert breaking_change.ticked_types(body) == ["breaking-change"]
+
+
+def test_ticked_types_keeps_following_items_separate():
+    body = "- [x] Bugfix —\n  `bugfix`\n- [x] Docs — `documentation`\n"
+    assert breaking_change.ticked_types(body) == ["bugfix", "documentation"]
+
+
+def test_ticked_types_does_not_join_across_blank_line():
+    assert not breaking_change.ticked_types("- [x] New feature —\n\n  `new-feature`\n")
+
+
 def test_check_pull_request_fails_without_ticked_type():
     problems = breaking_change.check_pull_request("- [ ] Bugfix — `bugfix`\n")
     assert len(problems) == 1 and "No 'Types of changes'" in problems[0]
