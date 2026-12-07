@@ -89,6 +89,27 @@ class TestStartStop:
         assert server._versions["v1"]._loop is asyncio.get_running_loop()
 
     @pytest.mark.asyncio
+    async def test_start_warns_on_non_loopback_host(self, caplog):
+        server = PeripheralAPIServer(host="0.0.0.0")
+
+        with patch("websockets.server.serve", AsyncMock(return_value=MagicMock())):
+            with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.peripheral_api.server"):
+                await server.start()
+
+        assert any("no authentication" in record.message for record in caplog.records)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+    async def test_start_does_not_warn_on_loopback_host(self, caplog, host):
+        server = PeripheralAPIServer(host=host)
+
+        with patch("websockets.server.serve", AsyncMock(return_value=MagicMock())):
+            with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.peripheral_api.server"):
+                await server.start()
+
+        assert not any("no authentication" in record.message for record in caplog.records)
+
+    @pytest.mark.asyncio
     async def test_stop_closes_server(self):
         server = PeripheralAPIServer()
         fake_server = MagicMock()
