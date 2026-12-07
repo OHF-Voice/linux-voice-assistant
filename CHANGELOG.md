@@ -1,3 +1,168 @@
+<a id="v2.1.1"></a>
+# [v2.1.1](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.1) - 2026-12-07
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Other Changes
+* Move the note about the ESPHome actions option to the feature docs by [@florian-asche](https://github.com/florian-asche) in [#703](https://github.com/OHF-Voice/linux-voice-assistant/pull/703)
+* Ring timers on their own alarm player by [@omaramin-2000](https://github.com/omaramin-2000) in [#693](https://github.com/OHF-Voice/linux-voice-assistant/pull/693)
+* Remove the thinking sound from the stop word cases in behavior.md by [@florian-asche](https://github.com/florian-asche) in [#704](https://github.com/OHF-Voice/linux-voice-assistant/pull/704)
+* Move wake word modules into a wake_word folder by [@omaramin-2000](https://github.com/omaramin-2000) in [#689](https://github.com/OHF-Voice/linux-voice-assistant/pull/689)
+* Run the PR workflows without pull_request_target by [@florian-asche](https://github.com/florian-asche) in [#705](https://github.com/OHF-Voice/linux-voice-assistant/pull/705)
+* Add end-to-end tests for untested behavior and peripheral API v2 by [@florian-asche](https://github.com/florian-asche) in [#688](https://github.com/OHF-Voice/linux-voice-assistant/pull/688)
+
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.0...v2.1.1
+
+
+## Breaking change migration
+
+#### [#690](https://github.com/OHF-Voice/linux-voice-assistant/issues/690) Look for the Sendspin control socket in /run/sendspin-cli/socket
+
+LVA now looks for the control socket of a Sendspin player in `/run/sendspin-cli/socket`. A player that creates its socket in `/run/sendspin-cli` is not found any more: update the player, or set `SENDSPIN_CONTROL_DIR="/run/sendspin-cli"`. If you use the Local Audio Compose project from `docs/docker/local-audio/`, start again from its new `.env.example`: `LOCAL_AUDIO_CONTROL_DIR` is now `LOCAL_AUDIO_SOCKET_DIR`, and `LOCAL_AUDIO_USER_ID`/`LOCAL_AUDIO_USER_GROUP` are now `SENDSPIN_USER_ID`/`SENDSPIN_USER_GROUP`.
+
+The same project: the data volume of the player is renamed from `data` to `local-audio-data`. The player starts with an empty volume, so it gets a new identity and shows up in Music Assistant as a new player: set up its settings and groups again. The old volume stays on the disk and is not used any more.
+
+All migration notes: [breaking_change.md](https://github.com/OHF-Voice/linux-voice-assistant/blob/v2.1.1/breaking_change.md)
+
+
+[Changes][v2.1.1]
+
+
+<a id="v2.1.0"></a>
+# [v2.1.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.0) - 2026-12-05
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Breaking Changes 🛠
+* Look for the Sendspin control socket in /run/sendspin-cli/socket by [@omaramin-2000](https://github.com/omaramin-2000) in [#690](https://github.com/OHF-Voice/linux-voice-assistant/pull/690)
+### Exciting New Features 🎉
+* Play a sound when the mic re-opens for a follow-up question by [@ChrisB85](https://github.com/ChrisB85) in [#429](https://github.com/OHF-Voice/linux-voice-assistant/pull/429)
+### Other Changes
+* Generate the changelog when a prerelease becomes a release and allow manual runs by [@florian-asche](https://github.com/florian-asche) in [#686](https://github.com/OHF-Voice/linux-voice-assistant/pull/686)
+* Close the unreleased breaking changes as v2.0.0 by [@florian-asche](https://github.com/florian-asche) in [#685](https://github.com/OHF-Voice/linux-voice-assistant/pull/685)
+* Bump aioesphomeapi from 46.30.1 to 46.31.0 by [@dependabot](https://github.com/dependabot)[bot] in [#682](https://github.com/OHF-Voice/linux-voice-assistant/pull/682)
+
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
+
+[Changes][v2.1.0]
+
+
+<a id="v2.0.0"></a>
+# [v2.0.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.0.0) - 2026-12-01
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Breaking Changes 🛠
+* Wake word directory layout with internal, downloaded and custom by [@florian-asche](https://github.com/florian-asche) in [#591](https://github.com/OHF-Voice/linux-voice-assistant/pull/591)
+More info for breaking changes here: https://github.com/OHF-Voice/linux-voice-assistant/blob/main/breaking_change.md
+
+### Exciting New Features 🎉
+* [3/8] Control a Sendspin player through its control socket and duck its PulseAudio stream by [@florian-asche](https://github.com/florian-asche) in [#638](https://github.com/OHF-Voice/linux-voice-assistant/pull/638)
+* Expose the detection score and slot in the wake_word_detected event by [@florian-asche](https://github.com/florian-asche) in [#504](https://github.com/OHF-Voice/linux-voice-assistant/pull/504)
+* Add 32-bit ARM (armv7) support by [@mzramna](https://github.com/mzramna) in [#344](https://github.com/OHF-Voice/linux-voice-assistant/pull/344)
+* Dual audio channel enhancement (sent to HA) by [@omaramin-2000](https://github.com/omaramin-2000) in [#515](https://github.com/OHF-Voice/linux-voice-assistant/pull/515)
+* Add ESPHome API encryption by [@miguelangel-nubla](https://github.com/miguelangel-nubla) in [#488](https://github.com/OHF-Voice/linux-voice-assistant/pull/488)
+* Gate idle stop-word inference behind active_wake_words by [@Joldiges](https://github.com/Joldiges) in [#526](https://github.com/OHF-Voice/linux-voice-assistant/pull/526)
+* Pause wake word detection during a pipeline and extract it into its own module by [@florian-asche](https://github.com/florian-asche) in [#573](https://github.com/OHF-Voice/linux-voice-assistant/pull/573)
+* Save the preferences file on the first start by [@florian-asche](https://github.com/florian-asche) in [#577](https://github.com/OHF-Voice/linux-voice-assistant/pull/577)
+* Add a hint to the incorrect preamble log on the ESPHome API port by [@florian-asche](https://github.com/florian-asche) in [#581](https://github.com/OHF-Voice/linux-voice-assistant/pull/581)
+* Duck the music for media player announcements instead of pausing it by [@florian-asche](https://github.com/florian-asche) in [#602](https://github.com/OHF-Voice/linux-voice-assistant/pull/602)
+* Offer wake words to Home Assistant by their plain phrase by [@florian-asche](https://github.com/florian-asche) in [#644](https://github.com/OHF-Voice/linux-voice-assistant/pull/644)
+* Add --wake-model-2 to select the second default wake word by [@florian-asche](https://github.com/florian-asche) in [#575](https://github.com/OHF-Voice/linux-voice-assistant/pull/575)
+* Add option to disable mDNS discovery by [@florian-asche](https://github.com/florian-asche) in [#585](https://github.com/OHF-Voice/linux-voice-assistant/pull/585)
+* Version the peripheral API and add version 2 by [@florian-asche](https://github.com/florian-asche) in [#614](https://github.com/OHF-Voice/linux-voice-assistant/pull/614)
+* Add option to pause the music instead of lowering it while ducking by [@florian-asche](https://github.com/florian-asche) in [#603](https://github.com/OHF-Voice/linux-voice-assistant/pull/603)
+
+### Other Changes
+* Change the default Sendspin control directory to /run/sendspin-cli by [@florian-asche](https://github.com/florian-asche) in [#653](https://github.com/OHF-Voice/linux-voice-assistant/pull/653)
+* Bump docker/login-action from 4.7.0 to 4.8.0 by [@dependabot](https://github.com/dependabot)[bot] in [#507](https://github.com/OHF-Voice/linux-voice-assistant/pull/507)
+* Fix the default image of fix-permissions in docker-compose.dev.yml by [@florian-asche](https://github.com/florian-asche) in [#517](https://github.com/OHF-Voice/linux-voice-assistant/pull/517)
+* Document who ends audio streaming to Home Assistant by [@florian-asche](https://github.com/florian-asche) in [#520](https://github.com/OHF-Voice/linux-voice-assistant/pull/520)
+* Do not log the API encryption key when its file is created by [@miguelangel-nubla](https://github.com/miguelangel-nubla) in [#518](https://github.com/OHF-Voice/linux-voice-assistant/pull/518)
+* Remove the build cache from the image build workflows by [@florian-asche](https://github.com/florian-asche) in [#524](https://github.com/OHF-Voice/linux-voice-assistant/pull/524)
+* Extend Dependabot to Docker, Compose and example peripherals by [@florian-asche](https://github.com/florian-asche) in [#529](https://github.com/OHF-Voice/linux-voice-assistant/pull/529)
+* Limit Dependabot to the repository root by [@florian-asche](https://github.com/florian-asche) in [#547](https://github.com/OHF-Voice/linux-voice-assistant/pull/547)
+* Bump pymicro-wakeword from 2.4.1 to 2.5.0 by [@dependabot](https://github.com/dependabot)[bot] in [#536](https://github.com/OHF-Voice/linux-voice-assistant/pull/536)
+* Bump docker/login-action from 4.7.0 to 4.8.0 by [@dependabot](https://github.com/dependabot)[bot] in [#525](https://github.com/OHF-Voice/linux-voice-assistant/pull/525)
+* Build the armv7 Docker image in a separate job by [@florian-asche](https://github.com/florian-asche) in [#555](https://github.com/OHF-Voice/linux-voice-assistant/pull/555)
+* Document MUSIC_OUTPUT_DEVICE in .env.example and debugging guide by [@florian-asche](https://github.com/florian-asche) in [#571](https://github.com/OHF-Voice/linux-voice-assistant/pull/571)
+* Add code structure guidance for new logic to CLAUDE.md by [@florian-asche](https://github.com/florian-asche) in [#572](https://github.com/OHF-Voice/linux-voice-assistant/pull/572)
+* Ignore the local .claude folder by [@florian-asche](https://github.com/florian-asche) in [#574](https://github.com/OHF-Voice/linux-voice-assistant/pull/574)
+* Keep the stored Mic Volume unless --mic-volume is given by [@florian-asche](https://github.com/florian-asche) in [#579](https://github.com/OHF-Voice/linux-voice-assistant/pull/579)
+* Add a communication and process overview document by [@florian-asche](https://github.com/florian-asche) in [#580](https://github.com/OHF-Voice/linux-voice-assistant/pull/580)
+* Document PipeWire clock rate, pipewire group and WirePlumber setup by [@florian-asche](https://github.com/florian-asche) in [#582](https://github.com/OHF-Voice/linux-voice-assistant/pull/582)
+* Convert bundled FLAC sounds to 44.1 kHz by [@florian-asche](https://github.com/florian-asche) in [#583](https://github.com/OHF-Voice/linux-voice-assistant/pull/583)
+* Revert "Show the Mute switch under Controls in Home Assistant ([#587](https://github.com/OHF-Voice/linux-voice-assistant/issues/587))" by [@florian-asche](https://github.com/florian-asche) in [#588](https://github.com/OHF-Voice/linux-voice-assistant/pull/588)
+* Document how the wake word is named towards Home Assistant by [@florian-asche](https://github.com/florian-asche) in [#593](https://github.com/OHF-Voice/linux-voice-assistant/pull/593)
+* Collect breaking change migration notes in breaking_change.md by [@florian-asche](https://github.com/florian-asche) in [#594](https://github.com/OHF-Voice/linux-voice-assistant/pull/594)
+* Document where the default of a CLI option belongs by [@florian-asche](https://github.com/florian-asche) in [#596](https://github.com/OHF-Voice/linux-voice-assistant/pull/596)
+* Keep the music ducked until every reason for ducking is over by [@florian-asche](https://github.com/florian-asche) in [#598](https://github.com/OHF-Voice/linux-voice-assistant/pull/598)
+* Name the mpv players in the log and log the effective volume by [@florian-asche](https://github.com/florian-asche) in [#597](https://github.com/OHF-Voice/linux-voice-assistant/pull/597)
+* Route peripheral volume and media commands through the media player entity by [@florian-asche](https://github.com/florian-asche) in [#599](https://github.com/OHF-Voice/linux-voice-assistant/pull/599)
+* Add a bug report issue template by [@florian-asche](https://github.com/florian-asche) in [#610](https://github.com/OHF-Voice/linux-voice-assistant/pull/610)
+* Ignore commands for other entities silently in the media player entity by [@florian-asche](https://github.com/florian-asche) in [#609](https://github.com/OHF-Voice/linux-voice-assistant/pull/609)
+* Forbid AI agents from ticking the tested-locally checkbox by [@florian-asche](https://github.com/florian-asche) in [#605](https://github.com/OHF-Voice/linux-voice-assistant/pull/605)
+* Forbid AI agents from committing or pushing directly to main by [@florian-asche](https://github.com/florian-asche) in [#612](https://github.com/OHF-Voice/linux-voice-assistant/pull/612)
+* Fix the link to the license file in the README by [@florian-asche](https://github.com/florian-asche) in [#613](https://github.com/OHF-Voice/linux-voice-assistant/pull/613)
+* Add end-to-end tests with virtual audio and a fake Home Assistant by [@florian-asche](https://github.com/florian-asche) in [#607](https://github.com/OHF-Voice/linux-voice-assistant/pull/607)
+* Rename the Unit Tests workflow to Unit-Tests by [@florian-asche](https://github.com/florian-asche) in [#615](https://github.com/OHF-Voice/linux-voice-assistant/pull/615)
+* Wait 30 s for LVA in the end-to-end tests and show failures readably in the summary by [@florian-asche](https://github.com/florian-asche) in [#616](https://github.com/OHF-Voice/linux-voice-assistant/pull/616)
+* Cancel a running nightly build when a newer push to main arrives by [@florian-asche](https://github.com/florian-asche) in [#617](https://github.com/OHF-Voice/linux-voice-assistant/pull/617)
+* Raise the LVA start timeout in the end-to-end tests to 3 minutes by [@florian-asche](https://github.com/florian-asche) in [#618](https://github.com/OHF-Voice/linux-voice-assistant/pull/618)
+* Recover the Home Assistant connection after a Wi-Fi drop or an address change by [@florian-asche](https://github.com/florian-asche) in [#604](https://github.com/OHF-Voice/linux-voice-assistant/pull/604)
+* Add a remote mute for peripherals by [@miguelangel-nubla](https://github.com/miguelangel-nubla) in [#489](https://github.com/OHF-Voice/linux-voice-assistant/pull/489)
+* Save the mute state in the preferences and restore it at startup by [@florian-asche](https://github.com/florian-asche) in [#622](https://github.com/OHF-Voice/linux-voice-assistant/pull/622)
+* Call the remote unmute feature in the README a software mute by [@florian-asche](https://github.com/florian-asche) in [#623](https://github.com/OHF-Voice/linux-voice-assistant/pull/623)
+* List more existing features in the README feature list by [@florian-asche](https://github.com/florian-asche) in [#627](https://github.com/OHF-Voice/linux-voice-assistant/pull/627)
+* Cancel the running PR image build when a new commit arrives by [@florian-asche](https://github.com/florian-asche) in [#629](https://github.com/OHF-Voice/linux-voice-assistant/pull/629)
+* Rework the README installation section and restructure the documentation by [@florian-asche](https://github.com/florian-asche) in [#628](https://github.com/OHF-Voice/linux-voice-assistant/pull/628)
+* Bump aioesphomeapi from 45.3.1 to 46.30.1 by [@dependabot](https://github.com/dependabot)[bot] in [#570](https://github.com/OHF-Voice/linux-voice-assistant/pull/570)
+* Update actions/upload-artifact to v7 to run on Node.js 24 by [@florian-asche](https://github.com/florian-asche) in [#634](https://github.com/OHF-Voice/linux-voice-assistant/pull/634)
+* Run the end-to-end tests on pull_request instead of pull_request_target by [@florian-asche](https://github.com/florian-asche) in [#633](https://github.com/OHF-Voice/linux-voice-assistant/pull/633)
+* Update documentation for aioesphomeapi 46.30.1 by [@florian-asche](https://github.com/florian-asche) in [#635](https://github.com/OHF-Voice/linux-voice-assistant/pull/635)
+* Keep an own timer list that follows the Home Assistant timer_list by [@omaramin-2000](https://github.com/omaramin-2000) in [#417](https://github.com/OHF-Voice/linux-voice-assistant/pull/417)
+* Download wake words from Home Assistant without blocking LVA by [@florian-asche](https://github.com/florian-asche) in [#643](https://github.com/OHF-Voice/linux-voice-assistant/pull/643)
+* Remove container_name from the Compose files by [@florian-asche](https://github.com/florian-asche) in [#647](https://github.com/OHF-Voice/linux-voice-assistant/pull/647)
+* Stop the Fontconfig cache errors in the Docker log by [@florian-asche](https://github.com/florian-asche) in [#648](https://github.com/OHF-Voice/linux-voice-assistant/pull/648)
+* Log end-to-end test changes in the PR template by [@florian-asche](https://github.com/florian-asche) in [#645](https://github.com/OHF-Voice/linux-voice-assistant/pull/645)
+* Stop loading .env into the VS Code terminal and document the Compose files by [@florian-asche](https://github.com/florian-asche) in [#658](https://github.com/OHF-Voice/linux-voice-assistant/pull/658)
+* Send audio settings when starting a voice pipeline so Home Assistant does not mute the audio by [@florian-asche](https://github.com/florian-asche) in [#656](https://github.com/OHF-Voice/linux-voice-assistant/pull/656)
+* Add a Docker Compose smoke test to the pull request pipeline by [@florian-asche](https://github.com/florian-asche) in [#663](https://github.com/OHF-Voice/linux-voice-assistant/pull/663)
+* Add VS Code tasks to stop and start the Docker dev setup by [@florian-asche](https://github.com/florian-asche) in [#661](https://github.com/OHF-Voice/linux-voice-assistant/pull/661)
+* Merge the duplicate bug entry and add an issue template for finished features by [@florian-asche](https://github.com/florian-asche) in [#668](https://github.com/OHF-Voice/linux-voice-assistant/pull/668)
+* Explain the ESPHome option needed for the timer list request by [@florian-asche](https://github.com/florian-asche) in [#659](https://github.com/OHF-Voice/linux-voice-assistant/pull/659)
+* Finish short sounds when their audio has been played out by [@florian-asche](https://github.com/florian-asche) in [#654](https://github.com/OHF-Voice/linux-voice-assistant/pull/654)
+* Say what a spoken reply is in the stop word section by [@florian-asche](https://github.com/florian-asche) in [#673](https://github.com/OHF-Voice/linux-voice-assistant/pull/673)
+* Stop playing silence around every sound in the mpv players by [@florian-asche](https://github.com/florian-asche) in [#660](https://github.com/OHF-Voice/linux-voice-assistant/pull/660)
+* Test ducking a Sendspin player in pulse mode end to end by [@florian-asche](https://github.com/florian-asche) in [#678](https://github.com/OHF-Voice/linux-voice-assistant/pull/678)
+* Add end-to-end scenarios for spoken replies, announcements and continued conversation by [@florian-asche](https://github.com/florian-asche) in [#679](https://github.com/OHF-Voice/linux-voice-assistant/pull/679)
+* Take missing wake word sensitivities from the model files and replace them when the wake word changes by [@florian-asche](https://github.com/florian-asche) in [#683](https://github.com/OHF-Voice/linux-voice-assistant/pull/683)
+* Keep the docker-compose.yml of 1.1.18 working and check the Compose version at start by [@florian-asche](https://github.com/florian-asche) in [#684](https://github.com/OHF-Voice/linux-voice-assistant/pull/684)
+
+## New Contributors
+* [@mzramna](https://github.com/mzramna) made their first contribution in [#344](https://github.com/OHF-Voice/linux-voice-assistant/pull/344)
+* [@Joldiges](https://github.com/Joldiges) made their first contribution in [#526](https://github.com/OHF-Voice/linux-voice-assistant/pull/526)
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.18...v2.0.0
+
+
+## Breaking change migration
+
+#### [#591](https://github.com/OHF-Voice/linux-voice-assistant/issues/591) Wake word directory layout with internal, downloaded and custom
+
+Wake words are now read from `wakewords/internal`, `wakewords/downloaded` and `wakewords/custom`, each with a `microwakeword` and an `openwakeword` folder. `WAKE_WORD_DIR` (`--wake-word-dir`) and `DOWNLOAD_DIR` (`--download-dir`) are replaced by `WAKE_WORD_ROOT_DIR` (`--wake-word-root-dir`). `WAKE_WORD_DIR` and the command line options are ignored with a warning in the log, `DOWNLOAD_DIR` is ignored without one, and LVA starts with the bundled wake words. Move your own wake words to `custom/microwakeword` or `custom/openwakeword` (in Docker the volume `wakeword_custom`). In your own compose file, replace the volume `wakeword_data` (`/app/local`) with `wakeword_downloaded:/app/wakewords/downloaded`. Wake words that Home Assistant sent before are downloaded again. In Home Assistant the wake words have new names such as `Internal - MWW - Hey Jarvis`. Home Assistant remembers the text of its wake word selects itself, so a select may show "No wake word" or an old name although LVA has the wake word active. Choose the wake word again in each select. If a select keeps showing the old name, set it to "No wake word" once and then choose the wake word.
+
+All migration notes: [breaking_change.md](https://github.com/OHF-Voice/linux-voice-assistant/blob/v2.0.0/breaking_change.md)
+
+
+[Changes][v2.0.0]
+
+
 <a id="v1.1.18"></a>
 # [v1.1.18](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v1.1.18) - 2026-10-29
 
@@ -494,6 +659,9 @@ Initial release
 [Changes][v1.0.0]
 
 
+[v2.1.1]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.0...v2.1.1
+[v2.1.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
+[v2.0.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.18...v2.0.0
 [v1.1.18]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.17...v1.1.18
 [v1.1.17]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.16...v1.1.17
 [v1.1.16]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.15...v1.1.16
