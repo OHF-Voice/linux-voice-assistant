@@ -64,6 +64,7 @@ from .entity import (
 )
 from .home_assistant_time import check_clock_offset, clock_offset, request_time_periodically
 from .models import DetectionResult, ServerState
+from .network import describe_peer
 from .peripheral_api import LVAEvent
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
@@ -91,7 +92,7 @@ class VoiceSatelliteProtocol(APIServer):
 
         self.state = state
         self.state.satellite = self
-        self.state.connected = False
+        self._peer = "unknown"
 
         # Report capabilities appropriately
         if state.output_only:
@@ -1073,10 +1074,12 @@ class VoiceSatelliteProtocol(APIServer):
 
     def connection_made(self, transport) -> None:
         super().connection_made(transport)
+        self._peer = describe_peer(transport.get_extra_info("peername"))
         # Track every live connection so asynchronous entity-state changes can be
         # broadcast to all of them (see ServerState.broadcast).
         if self not in self.state.connections:
             self.state.connections.append(self)
+        _LOGGER.debug("Client %s connected, it now starts the voice pipelines (%d connection(s) open)", self._peer, len(self.state.connections))
 
     # ------------------------------------------------------------------
     # Connection lifecycle
@@ -1100,6 +1103,7 @@ class VoiceSatelliteProtocol(APIServer):
         if self in self.state.connections:
             self.state.connections.remove(self)
         self.state.client_disconnected.set()
+        _LOGGER.debug("Client %s disconnected (%s), %d connection(s) left", self._peer, exc if exc is not None else "closed", len(self.state.connections))
 
         # Only tear down shared playback/state when the LAST client disconnects.
         # Otherwise a secondary client (a diagnostic tool, a second dashboard, or
@@ -1129,7 +1133,17 @@ class VoiceSatelliteProtocol(APIServer):
             self.state.connected = False
 
         if self.state.satellite is self:
-            self.state.satellite = None
+            # Hand the satellite slot to another live connection instead of
+            # clearing it. The audio thread only listens for the wake word
+            # while state.satellite is set, so clearing it while another
+            # client is still connected would stop the wake word until a new
+            # connection arrives.
+            successor = self.state.connections[-1] if self.state.connections else None
+            self.state.satellite = successor
+            if successor is None:
+                _LOGGER.debug("No client left to start a voice pipeline, the wake word is not listened for")
+            else:
+                _LOGGER.debug("Client %s took over the voice pipelines from %s", successor._peer, self._peer)  # pylint: disable=protected-access
 
         if self.state.mute_switch_entity is not None:
             self.state.mute_switch_entity.sync_with_state()
@@ -1143,6 +1157,10 @@ class VoiceSatelliteProtocol(APIServer):
         if self.state.mic_volume_entity is not None:
             self.state.mic_volume_entity.sync_with_state()
 
+        if self.state.connections:
+            _LOGGER.debug("%d other connection(s) still open, peripherals are not told about a disconnect", len(self.state.connections))
+            return
+
         # Notify peripheral container that HA is no longer reachable
         self._emit(LVAEvent.DISCONNECTED)
 
@@ -1153,7 +1171,7 @@ class VoiceSatelliteProtocol(APIServer):
 
         if msg_type == PROTO_TO_MESSAGE_TYPE[AuthenticationRequest]:
             self.state.connected = True
-            _LOGGER.debug("Authentication successful, connected to Home Assistant")
+            _LOGGER.debug("Authentication successful, connected to Home Assistant over %s (%d connection(s) open)", self._peer, len(self.state.connections))
 
             # Send states after connect
             states: List[message.Message] = []
