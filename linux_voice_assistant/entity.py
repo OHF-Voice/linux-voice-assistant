@@ -18,6 +18,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     ListEntitiesRequest,
     ListEntitiesSelectResponse,
     ListEntitiesSwitchResponse,
+    ListEntitiesTextSensorResponse,
     MediaPlayerCommandRequest,
     MediaPlayerStateResponse,
     NumberCommandRequest,
@@ -27,6 +28,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     SubscribeHomeAssistantStatesRequest,
     SwitchCommandRequest,
     SwitchStateResponse,
+    TextSensorStateResponse,
 )
 from aioesphomeapi.model import (
     ColorMode,
@@ -611,6 +613,102 @@ class ThinkingSoundEntity(ESPHomeEntity):
             yield SwitchStateResponse(key=self.key, state=self._switch_state)
 
 
+class VoicePipelineSelectEntity(ESPHomeEntity):
+    """Select "Voice pipeline": which voice pipeline LVA uses (Standard, Second-verification, Incubator), see ``pipeline/choice.py``."""
+
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        options: List[str],
+        get_choice: Callable[[], str],
+        set_choice: Callable[[str], bool],
+    ) -> None:
+        """
+        Create the entity.
+        :param options: The names of the options, in the order Home Assistant shows them.
+        :param get_choice: Reads the name of the chosen option.
+        :param set_choice: Changes the choice to an option, returns False if the name is unknown.
+        """
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self.options = options
+        self._get_choice = get_choice
+        self._set_choice = set_choice
+        self._state = self._get_choice()
+
+    def update_get_choice(self, get_choice: Callable[[], str]) -> None:
+        """Replace the callback that reads the choice, after a reconnect."""
+        self._get_choice = get_choice
+
+    def update_set_choice(self, set_choice: Callable[[str], bool]) -> None:
+        """Replace the callback that changes the choice, after a reconnect."""
+        self._set_choice = set_choice
+
+    def sync_with_state(self) -> None:
+        """Take the state from the stored choice."""
+        self._state = self._get_choice()
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, SelectCommandRequest) and (msg.key == self.key):
+            self._set_choice(msg.state)
+            self.sync_with_state()
+            yield SelectStateResponse(key=self.key, state=self._state)
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesSelectResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                options=self.options,
+                entity_category=EntityCategory.CONFIG,
+                icon="mdi:source-branch",
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield SelectStateResponse(key=self.key, state=self._state)
+
+
+class ActiveVoicePipelineSensorEntity(ESPHomeEntity):
+    """Text sensor "Active voice pipeline": the voice pipeline that runs, which can differ from the select "Voice pipeline"."""
+
+    def __init__(self, server: APIServer, key: int, name: str, object_id: str, get_active: Callable[[], str]) -> None:
+        """
+        Create the entity.
+        :param get_active: Reads the name of the pipeline that runs.
+        """
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self._get_active = get_active
+
+    def update_get_active(self, get_active: Callable[[], str]) -> None:
+        """Replace the callback that reads the running pipeline, after a reconnect."""
+        self._get_active = get_active
+
+    def state_message(self) -> TextSensorStateResponse:
+        """The name of the pipeline that runs, to send to Home Assistant."""
+        return TextSensorStateResponse(key=self.key, state=self._get_active())
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesTextSensorResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                icon="mdi:source-branch",
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            yield self.state_message()
+
+
 class MicSettingEntity(ESPHomeEntity):
     def __init__(
         self,
@@ -1094,6 +1192,8 @@ __all__ = [
     "MediaPlayerEntity",
     "MuteSwitchEntity",
     "ThinkingSoundEntity",
+    "VoicePipelineSelectEntity",
+    "ActiveVoicePipelineSensorEntity",
     "LEDLightEntity",
     "ButtonEventSensorEntity",
     "ButtonLockEntity",

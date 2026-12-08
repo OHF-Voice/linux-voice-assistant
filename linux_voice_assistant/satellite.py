@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 import time
 from collections.abc import Iterable
 from functools import partial
@@ -23,6 +24,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     SubscribeHomeassistantServicesRequest,
     SubscribeHomeAssistantStatesRequest,
     SubscribeStatesRequest,
+    SubscribeVoiceAssistantRequest,
     SwitchCommandRequest,
     VoiceAssistantAnnounceRequest,
     VoiceAssistantConfigurationRequest,
@@ -44,6 +46,7 @@ from google.protobuf import message
 from .api_server import APIServer
 from .entity import (
     SENDSPIN_URI_PREFIX,
+    ActiveVoicePipelineSensorEntity,
     ButtonEventSensorEntity,
     ButtonLockEntity,
     LEDLightEntity,
@@ -52,6 +55,7 @@ from .entity import (
     MuteSwitchEntity,
     StopWordSensitivityNumberEntity,
     ThinkingSoundEntity,
+    VoicePipelineSelectEntity,
     WakeWord1SensitivityNumberEntity,
     WakeWord2SensitivityNumberEntity,
 )
@@ -60,12 +64,15 @@ from .models import ServerState
 from .network import describe_peer
 from .peripheral_api import LVAEvent
 from .pipeline import StandardPipeline, VoicePipeline
+from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline, warn_if_placeholder
+from .pipeline.wake_word_verification import WakeWordVerificationPipeline
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word.detection import stored_slot_sensitivities
 from .wake_word.download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
 from .wake_word.names import offered_wake_words
 from .wake_word.reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
 from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
+from .wake_word_audio import is_wake_word_audio_requested
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -92,6 +99,8 @@ class VoiceSatelliteProtocol(APIServer):
             )
             # data2 carries the microphone before any LVA processing (WebRTC gain / noise suppression).
             self.supported_features |= VoiceAssistantFeature.MULTI_CHANNEL_AUDIO  # pylint: disable=no-member
+            # The audio before a wake word, sent while Home Assistant asks for it, see pipeline/wake_word_verification.py.
+            self.supported_features |= VoiceAssistantFeature.WAKE_WORD_AUDIO  # pylint: disable=no-member
 
         existing_mute_switches = [entity for entity in self.state.entities if isinstance(entity, MuteSwitchEntity)]
         existing_media_players = [entity for entity in self.state.entities if isinstance(entity, MediaPlayerEntity)]
@@ -325,6 +334,46 @@ class VoiceSatelliteProtocol(APIServer):
         self.state.mic_volume_entity.update_get_value(lambda: float(self.state.mic_volume))
         self.state.mic_volume_entity.update_set_value(lambda val: self.state.persist_mic_volume(float(val)))
 
+        # Add/update voice pipeline select
+        pipeline_select = self.state.voice_pipeline_entity
+        if pipeline_select is None:
+            pipeline_select = VoicePipelineSelectEntity(
+                server=self,
+                key=len(state.entities),
+                name="Voice pipeline",
+                object_id="voice_pipeline",
+                options=pipeline_options(),
+                get_choice=self._get_voice_pipeline_name,
+                set_choice=self._set_voice_pipeline,
+            )
+            self.state.entities.append(pipeline_select)
+            self.state.voice_pipeline_entity = pipeline_select
+        elif pipeline_select not in self.state.entities:
+            self.state.entities.append(pipeline_select)
+
+        pipeline_select.server = self
+        pipeline_select.update_get_choice(self._get_voice_pipeline_name)
+        pipeline_select.update_set_choice(self._set_voice_pipeline)
+        pipeline_select.sync_with_state()
+
+        # Add/update active voice pipeline sensor
+        active_pipeline_sensor = self.state.active_voice_pipeline_entity
+        if active_pipeline_sensor is None:
+            active_pipeline_sensor = ActiveVoicePipelineSensorEntity(
+                server=self,
+                key=len(state.entities),
+                name="Active voice pipeline",
+                object_id="active_voice_pipeline",
+                get_active=self._get_active_voice_pipeline_name,
+            )
+            self.state.entities.append(active_pipeline_sensor)
+            self.state.active_voice_pipeline_entity = active_pipeline_sensor
+        elif active_pipeline_sensor not in self.state.entities:
+            self.state.entities.append(active_pipeline_sensor)
+
+        active_pipeline_sensor.server = self
+        active_pipeline_sensor.update_get_active(self._get_active_voice_pipeline_name)
+
         # NOTE: ButtonEventSensorEntity is NOT created here unconditionally.
         # It is only materialised when a peripheral sends the register_button
         # command (see register_pending_button below), mirroring the same
@@ -343,8 +392,17 @@ class VoiceSatelliteProtocol(APIServer):
 
         # ---- Instance variables ----
 
-        # The conversation with Home Assistant, see pipeline/interface.py.
-        self.pipeline: VoicePipeline = StandardPipeline(state, self)
+        # Flags of this connection's SubscribeVoiceAssistantRequest, None while it is not subscribed.
+        self._voice_subscription_flags: Optional[int] = None
+        # A run of Home Assistant is open on this connection (RUN_START seen, RUN_END not yet), so the pipeline is not changed.
+        self._run_open = False
+        # The conversation with Home Assistant, see pipeline/interface.py. The satellite changes it only between conversations.
+        self._standard_pipeline = StandardPipeline(state, self)
+        self._verification_pipeline = WakeWordVerificationPipeline(state, self, lambda: self.wake_word_audio_active)
+        self._pipeline: VoicePipeline = self._standard_pipeline
+        self._pipeline_lock = threading.Lock()
+        # State of the sensor "Active voice pipeline" last sent to Home Assistant
+        self._reported_active_pipeline = PipelineChoice.STANDARD.display_name
         self._external_wake_words: Dict[str, VoiceAssistantExternalWakeWord] = {}
         # Set when LVA closes the connection itself to make Home Assistant read the wake word list again; music keeps playing then.
         self._keep_music_on_disconnect = False
@@ -381,6 +439,27 @@ class VoiceSatelliteProtocol(APIServer):
     def timer_ringing(self) -> bool:
         """True while a timer rings."""
         return self.state.timer_alarm.ringing
+
+    @property
+    def pipeline(self) -> VoicePipeline:
+        """
+        The voice pipeline of this connection: the Second-verification pipeline while :attr:`wake_word_audio_active`, otherwise the standard pipeline.
+
+        The pipeline is changed only between conversations: while the current one is active or a run of Home Assistant is open,
+        it stays. Every caller reads this property, so the change happens at the first call after the conversation ended.
+        """
+        self._select_pipeline()
+        return self._pipeline
+
+    @pipeline.setter
+    def pipeline(self, pipeline: VoicePipeline) -> None:
+        """Replace the pipeline with another one, which is then never changed (tests)."""
+        self._pipeline = pipeline
+
+    @property
+    def wake_word_audio_active(self) -> bool:
+        """Whether the Second-verification pipeline runs: it is chosen and Home Assistant asks for wake word audio, see ``pipeline/choice.py``."""
+        return self._running_pipeline_choice() == PipelineChoice.SECOND_VERIFICATION
 
     def reconnect_home_assistant(self, *, delay_seconds: float) -> None:
         """
@@ -530,6 +609,39 @@ class VoiceSatelliteProtocol(APIServer):
             pass
         self.state.preferences.save(self.state.preferences_path)
 
+    def _get_voice_pipeline_name(self) -> str:
+        """Name of the chosen voice pipeline, as the select shows it."""
+        return PipelineChoice(self.state.voice_pipeline).display_name
+
+    def _set_voice_pipeline(self, name: str) -> bool:
+        """
+        Store the voice pipeline chosen in Home Assistant. It runs from the next conversation on, see :attr:`pipeline`.
+        :param name: Name of the option.
+        :return: False if the name is unknown.
+        """
+        choice = pipeline_choice_from_name(name)
+        if choice is None:
+            _LOGGER.warning("Unknown voice pipeline '%s' chosen in Home Assistant, keeping %s", name, self.state.voice_pipeline)
+            return False
+        _LOGGER.debug("Voice pipeline %s chosen in Home Assistant", choice.value)
+        warn_if_placeholder(choice)
+        self.state.voice_pipeline = choice.value
+        self.state.preferences.voice_pipeline = choice.value
+        self.state.preferences.save(self.state.preferences_path)
+        self._select_pipeline()
+        return True
+
+    def _get_active_voice_pipeline_name(self) -> str:
+        """State of the sensor "Active voice pipeline": the pipeline this connection runs, or an error while Second-verification falls back."""
+        in_use = PipelineChoice.SECOND_VERIFICATION if self._pipeline is self._verification_pipeline else PipelineChoice.STANDARD
+        return active_pipeline_label(
+            self._chosen_pipeline(),
+            in_use,
+            subscription_flags_known=self._voice_subscription_flags is not None,
+            wake_word_audio_requested=is_wake_word_audio_requested(self._voice_subscription_flags),
+            output_only=self.state.output_only,
+        )
+
     def _set_button_controls_locked(self, new_state: bool) -> None:
         self.state.button_controls_locked = bool(new_state)
         self.state.preferences.button_controls_locked = 1 if self.state.button_controls_locked else 0
@@ -614,13 +726,28 @@ class VoiceSatelliteProtocol(APIServer):
             for arg in msg.data:
                 data[arg.name] = arg.value
 
-            self.pipeline.handle_voice_event(VoiceAssistantEventType(msg.event_type), data)
+            event_type = VoiceAssistantEventType(msg.event_type)
+            if event_type == VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START:
+                self._run_open = True
+            self.pipeline.handle_voice_event(event_type, data)
+            if event_type == VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END:
+                self._run_open = False
 
         elif isinstance(msg, VoiceAssistantAnnounceRequest):
             self.pipeline.announce(msg)
 
         elif isinstance(msg, VoiceAssistantTimerEventResponse):
             self.handle_timer_event(VoiceAssistantTimerEventType(msg.event_type), msg)
+
+        elif isinstance(msg, SubscribeVoiceAssistantRequest):
+            self._voice_subscription_flags = msg.flags if msg.subscribe else None
+            _LOGGER.debug(
+                "Home Assistant %s the voice assistant (flags %s, wake word audio %s)",
+                "subscribed to" if msg.subscribe else "unsubscribed from",
+                msg.flags,
+                "requested" if is_wake_word_audio_requested(self._voice_subscription_flags) else "not requested",
+            )
+            self._select_pipeline()
 
         elif isinstance(msg, SubscribeHomeassistantServicesRequest):
             # Home Assistant accepts actions from now on, so the timer list it kept while LVA was away can be read
@@ -735,7 +862,9 @@ class VoiceSatelliteProtocol(APIServer):
         if self._time_requests is not None:
             self._time_requests.cancel()
             self._time_requests = None
-        self.pipeline.reset()
+        self._voice_subscription_flags = None
+        self._run_open = False
+        self._pipeline.reset()
 
         # Deregister this connection.
         if self in self.state.connections:
@@ -994,3 +1123,55 @@ class VoiceSatelliteProtocol(APIServer):
         for connection in list(self.state.connections):
             connection._keep_music_on_disconnect = True  # pylint: disable=protected-access
             connection.close_connection()
+
+    def _select_pipeline(self) -> None:
+        """
+        Change to the pipeline that runs for the chosen one (:attr:`wake_word_audio_active`), if no conversation runs, and report
+        it to the sensor "Active voice pipeline".
+
+        Called from the event loop and the audio thread. The new pipeline is reset first, so it never uses audio or state from
+        the time it was not in use. A pipeline set by :attr:`pipeline`'s setter is never changed.
+        """
+        changed_to: Optional[VoicePipeline] = None
+        with self._pipeline_lock:
+            current = self._pipeline
+            if current in (self._standard_pipeline, self._verification_pipeline):
+                wanted: VoicePipeline = self._verification_pipeline if self.wake_word_audio_active else self._standard_pipeline
+                if wanted is not current and not current.active and not self._run_open:
+                    wanted.reset()
+                    self._pipeline = wanted
+                    changed_to = wanted
+        if changed_to is not None:
+            in_use = PipelineChoice.SECOND_VERIFICATION if changed_to is self._verification_pipeline else PipelineChoice.STANDARD
+            _LOGGER.debug("Voice pipeline changed to %s (chosen: %s)", in_use.display_name, self.state.voice_pipeline)
+        self._report_active_pipeline()
+
+    def _report_active_pipeline(self) -> None:
+        """Send the state of the sensor "Active voice pipeline" to Home Assistant when it changed; log when it changed to the fallback error."""
+        label = self._get_active_voice_pipeline_name()
+        with self._pipeline_lock:
+            if label == self._reported_active_pipeline:
+                return
+            self._reported_active_pipeline = label
+        if label == FALLBACK_LABEL and self._chosen_pipeline() == PipelineChoice.INCUBATOR:
+            _LOGGER.debug("Active voice pipeline: %s, incubator is not implemented yet", label)
+        elif label == FALLBACK_LABEL:
+            _LOGGER.warning(
+                "Voice pipeline %s is chosen, but Home Assistant does not ask for wake word audio (flags %s, output only %s): the standard pipeline runs",
+                self.state.voice_pipeline,
+                self._voice_subscription_flags,
+                self.state.output_only,
+            )
+        else:
+            _LOGGER.debug("Active voice pipeline: %s", label)
+        sensor = self.state.active_voice_pipeline_entity
+        if sensor is not None:
+            self.state.broadcast([sensor.state_message()])
+
+    def _chosen_pipeline(self) -> PipelineChoice:
+        """The pipeline chosen in the select "Voice pipeline"."""
+        return pipeline_choice_from_name(self.state.voice_pipeline) or PipelineChoice.STANDARD
+
+    def _running_pipeline_choice(self) -> PipelineChoice:
+        """The pipeline that runs for the chosen one on this connection, see :func:`running_pipeline`."""
+        return running_pipeline(self._chosen_pipeline(), is_wake_word_audio_requested(self._voice_subscription_flags), self.state.output_only)
