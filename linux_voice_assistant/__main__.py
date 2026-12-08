@@ -292,8 +292,8 @@ async def main() -> None:
     # ------------------------------------------------------------------
     parser.add_argument(
         "--peripheral-host",
-        default="0.0.0.0",
-        help="Bind address for the peripheral WebSocket API (default: 0.0.0.0)",
+        default="127.0.0.1",
+        help="Bind address for the peripheral WebSocket API. The default accepts connections from this machine only, 0.0.0.0 accepts them from every device on the network (the API has no authentication) (default: %(default)s)",
     )
     parser.add_argument(
         "--peripheral-port",

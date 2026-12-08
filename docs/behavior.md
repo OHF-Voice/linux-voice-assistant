@@ -143,8 +143,10 @@ A Sendspin player (`sendspin-cli`, for example the [Music Assistant Local Audio 
 
 Further details:
 
-- The status is read from the player once a second (`status-kv`), so a change shows up in Home Assistant after up to about a second.
-- Without a Sendspin player the socket does not exist and nothing is controlled through it. If the socket is missing, cannot be opened or the player does not answer within 1 s, nothing is paused, stopped or mirrored and the entity reports `idle` for Sendspin. LVA logs a critical message once when the socket becomes unreachable (including at startup) and an info message once when it is reachable again. While it is unreachable, the socket is tried less often: every 5 s after 30 s, every 30 s after 120 s and every 60 s after 600 s. `pulse` ducking needs the socket too, to see that the player plays.
+- The status is read from the player once a second (`status-kv`), so a change shows up in Home Assistant after up to about a second. The first check runs right when LVA starts.
+- Only this status check decides whether the control socket counts as **connected**. Without a Sendspin player the socket does not exist and nothing is controlled through it. If the socket is missing, cannot be opened or the player does not answer within 1 s, the socket counts as not connected, nothing is paused, stopped or mirrored and the entity reports `idle` for Sendspin. LVA logs a critical message once when the socket becomes unreachable (including at startup) and an info message once when it is reachable again. While it is unreachable, the socket is tried less often: every 5 s after 30 s, every 30 s after 120 s and every 60 s after 600 s. `pulse` ducking needs the socket too, to see that the player plays.
+- While the socket is not connected (also before the first check), LVA does not try to send anything to it. Every command it would send (play, pause, stop, volume, mute) and every ducking, in every mode, is skipped with an error in the log (`Sendspin command '<command>' not sent: the control socket <path> is not connected`, `Sendspin not ducked now: the control socket <path> is not connected`). A command that fails although the socket counted as connected is logged as a warning and does not change the connection state; the next status check notices it.
+- What is still wanted is applied by the status check once the socket is connected again, within about a second: a ducking that is still requested ducks the player if it plays (as in every mode, see above), and a ducking that ended while the socket was not connected is ended then (`stop`: the player is started again, `duck`: the group volume is restored; logged as `Sendspin ducking not ended yet: the control socket <path> is not connected`). Until then LVA counts the player as ducked and does not take over its group volume. In `pulse` mode the stream is restored at once, this needs no control socket. Play, pause, stop, volume and mute that were skipped are not sent later; once the player is reachable, the entity follows its group volume and mute again, see the table above.
 - A stop that Music Assistant sends keeps the position, and `sendspin-cli` then reports `paused`. LVA treats everything that is not `playing` as stopped.
 - A stop does not take the player out of its group. The control socket of `sendspin-cli` has no command for that.
 - Whether Sendspin is supported and the pairing token of the player are not announced to Home Assistant.
@@ -389,6 +391,8 @@ Not detected: if the microphone disappears and the audio server moves the record
 ## Peripheral API versions
 
 The peripheral API is versioned. Choosing a version and what LVA does in each version is described in [peripheral_api/readme.md](peripheral_api/readme.md) and the specification of each version.
+
+The peripheral API has no authentication. By default it is bound to `127.0.0.1` (`--peripheral-host`), so only peripherals on the same machine can connect, including containers with `network_mode: host`. A peripheral on another device, or in a container with its own network, needs `--peripheral-host 0.0.0.0` (or another address). When the API is bound to an address other than `127.0.0.1`, `::1` or `localhost`, LVA logs a warning at startup that every device on the network can reach it.
 
 ---
 

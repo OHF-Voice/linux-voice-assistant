@@ -20,6 +20,10 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+# Hosts that only accept connections from this machine. The peripheral API
+# has no authentication, so binding to anything else exposes it to the LAN.
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+
 
 class PeripheralAPIServer:
     """
@@ -37,7 +41,7 @@ class PeripheralAPIServer:
 
     def __init__(
         self,
-        host: str = "0.0.0.0",
+        host: str = "127.0.0.1",
         port: int = 6055,
         volume_step: float = DEFAULT_VOLUME_STEP,
     ) -> None:
@@ -69,6 +73,19 @@ class PeripheralAPIServer:
             handler.set_loop(self._loop)
         self._server = await serve(self._handle_client, self._host, self._port, process_request=self._process_request)
         _LOGGER.info("Peripheral API listening at ws://%s:%d (versions: %s)", self._host, self._port, ", ".join(self._versions))
+
+        if self._host not in _LOOPBACK_HOSTS:
+            _LOGGER.warning(
+                "Peripheral API is bound to %s, which accepts connections from "
+                "the network, not just this machine. This API has no "
+                "authentication: anyone who can reach %s:%d can open the mic, "
+                "start a voice pipeline, or change the volume. Use "
+                "--peripheral-host 127.0.0.1 unless you specifically need "
+                "remote peripheral access.",
+                self._host,
+                self._host,
+                self._port,
+            )
 
     async def stop(self) -> None:
         """Gracefully shut down the server and all client connections."""

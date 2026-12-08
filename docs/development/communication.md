@@ -66,7 +66,7 @@ Notes:
 - The ESPHome API connection is opened by **Home Assistant**, so an inbound rule on the LVA host for `6053` is needed. LVA itself opens no outgoing connection for it.
 - The media URLs are chosen by Home Assistant (internal/external URL setting). LVA must be able to reach exactly that address, otherwise the connection works but replies and music stay silent. Music can also point to other servers, so the target port is not always the Home Assistant port.
 - Without mDNS (different VLAN, multicast blocked, or `--enable-zeroconf 0`), add the device manually in Home Assistant with the LVA host's IP address and port `6053`.
-- The peripheral API has no authentication. Restrict `6055` to trusted hosts, or bind it to localhost with `--peripheral-host 127.0.0.1` when the peripheral runs on the same host. Peripherals in Docker containers need to reach the host's port accordingly.
+- The peripheral API has no authentication. It is bound to `127.0.0.1` by default; with `--peripheral-host 0.0.0.0` (needed for peripherals on another host) restrict `6055` to trusted hosts. Peripherals in Docker containers need to reach the host's port accordingly.
 - Ports follow `--port` and `--peripheral-port`. In Docker the container usually uses host networking, so these are the ports on the host.
 
 ## Home Assistant: the ESPHome native API
