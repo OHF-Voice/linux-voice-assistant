@@ -66,7 +66,7 @@ async def test_new_client_gets_hello_and_the_whole_status(session: Session) -> N
 
 async def test_unsupported_version_is_refused(v2_lva: LvaProcess) -> None:
     """A path that is not a supported version is refused."""
-    with pytest.raises(websockets.exceptions.InvalidStatusCode):
+    with pytest.raises(websockets.exceptions.InvalidStatus):
         await websockets.connect(f"ws://127.0.0.1:{v2_lva.peripheral_port}/v9")
 
 
