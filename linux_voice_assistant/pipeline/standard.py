@@ -32,8 +32,8 @@ from pyopen_wakeword import OpenWakeWord
 
 from ..models import DetectionResult, ServerState
 from ..peripheral_api import LVAEvent
-from ..wake_word.wake_word_detection import has_active_wake_word
-from ..wake_word.wake_word_names import name_for_wake_word_id
+from ..wake_word.detection import has_active_wake_word
+from ..wake_word.names import name_for_wake_word_id
 from .interface import MessageSender
 
 _LOGGER = logging.getLogger(__name__)
