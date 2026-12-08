@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pulsectl
 import pytest
@@ -359,20 +359,20 @@ def test_entity_takes_over_a_sink_change_and_ends_a_mute():
     assert server.state.broadcast.call_args.args[0][0].volume == pytest.approx(0.8)
 
 
-def test_entity_with_system_volume_sends_no_volume_or_mute_to_sendspin(caplog):
-    caplog.set_level(logging.DEBUG)
+def test_entity_with_system_volume_sends_no_volume_or_mute_to_sendspin():
     sendspin = MagicMock(is_ducking=False)
     entity, _server, _players = _media_player(MagicMock(), sendspin_player=sendspin)
     entity.set_volume(0.3)
     list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_command=True, command=MediaPlayerCommand.MUTE)))
     sendspin.set_volume.assert_not_called()
     sendspin.set_muted.assert_not_called()
-    assert "Volume and mute not synced with the Sendspin group" in caplog.text
 
 
 def test_entity_with_system_volume_does_not_take_over_the_sendspin_group_volume():
     entity, _server, _players = _media_player(MagicMock(), sendspin_player=MagicMock(is_ducking=False))
-    assert not entity._sync_volume_from_sendspin(SimpleNamespace(volume=20, muted=True))  # pylint: disable=protected-access
+    with patch.object(entity, "_sync_volume_from_sendspin") as sync:
+        entity.on_sendspin_status(SimpleNamespace(state="idle", volume=20, muted=True))
+    sync.assert_not_called()
     assert entity.volume == 0.5
     assert not entity.muted
 

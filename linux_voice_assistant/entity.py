@@ -236,7 +236,7 @@ class MediaPlayerEntity(ESPHomeEntity):
             new_state = MediaPlayerState.PLAYING if self._sendspin_state == "playing" else MediaPlayerState.IDLE
             changed = self._set_sendspin_playback_state(new_state)
 
-        if status is not None and self._sync_volume_from_sendspin(status):
+        if status is not None and self._syncs_sendspin_volume() and self._sync_volume_from_sendspin(status):
             changed = True
 
         if changed:
@@ -362,10 +362,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         """
         if self.sendspin_player is None:
             return False
-        if self.system_volume is not None:
-            self._log.debug("Volume and mute not synced with the Sendspin group: LVA's volume is the sink volume")
-            return False
-        return True
+        return self.system_volume is None
 
     def _set_output_volume(self, volume: float) -> None:
         apply_volume(volume, (self.music_player, self.announce_player, self.alarm_player), self.system_volume)
@@ -483,12 +480,12 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
         """
-        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it, and always with a system volume.
+        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it. Not called with a system volume, see :meth:`_syncs_sendspin_volume`.
         :param status: Status of the Sendspin player.
         :return: True if the entity changed.
         """
         player = self.sendspin_player
-        if player is None or not self._syncs_sendspin_volume() or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
+        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
             return False
 
         changed = False
