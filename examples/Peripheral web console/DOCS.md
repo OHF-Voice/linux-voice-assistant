@@ -51,7 +51,7 @@ When the page loads, you'll see the **CONNECTION & STATUS** section at the top w
 2. By default, it points to `ws://localhost:6055`
 3. Change this if your LVA server is running on a different host or port:
    - Local development: `ws://localhost:6055`
-   - Remote server: `ws://your-server-ip:6055`
+   - Remote server: `ws://your-server-ip:6055` (LVA must be started with `--peripheral-host 0.0.0.0`, the default `127.0.0.1` accepts local connections only)
    - Docker container: `ws://lva-container:6055` (if using Docker networking)
 
 ### Step 4: Connect to LVA
