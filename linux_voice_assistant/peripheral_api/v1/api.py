@@ -140,6 +140,8 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 
 from aioesphomeapi.api_pb2 import MediaPlayerStateResponse  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
 
+from ...player.system_volume import apply_volume
+
 if TYPE_CHECKING:
     from ...models import ServerState
 
@@ -675,10 +677,7 @@ class PeripheralApiV1:
         """
         entity = state.media_player_entity
         if entity is None:
-            volume_percent = int(round(volume * 100))
-            state.music_player.set_volume(volume_percent)
-            state.tts_player.set_volume(volume_percent)
-            state.alarm_player.set_volume(volume_percent)
+            apply_volume(volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
             # persist_volume also emits VOLUME_CHANGED via models.py
             state.persist_volume(volume)
             return

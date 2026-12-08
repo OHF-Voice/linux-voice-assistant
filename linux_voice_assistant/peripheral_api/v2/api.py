@@ -23,6 +23,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
+from ...player.system_volume import apply_volume
 from ..versions import SUPPORTED_VERSIONS
 from .status import StatusInputs, V2Status, derive_status, pipeline_state_after, status_messages
 from .timers import TimerSummary, has_running_timer, summarize_timers
@@ -273,9 +274,7 @@ class PeripheralApiV2:
         """Set the volume through the media player entity, like a volume set in Home Assistant."""
         entity = state.media_player_entity
         if entity is None:
-            state.music_player.set_volume(int(round(volume * 100)))
-            state.tts_player.set_volume(int(round(volume * 100)))
-            state.alarm_player.set_volume(int(round(volume * 100)))
+            apply_volume(volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
             state.persist_volume(volume)
             return
         entity.set_volume(volume)
