@@ -110,15 +110,29 @@ LVA identifies a wake word in two ways, and Home Assistant uses them for differe
 | `id` | Id of the wake word: origin, engine and phrase (for example `Internal - MWW - Okay Nabu`). A wake word Home Assistant offers for download keeps the id it gets after the download | `VoiceAssistantConfigurationResponse` (`available_wake_words`, `active_wake_words`), `VoiceAssistantSetConfiguration` | Choosing which model is active in which slot |
 | `wake_word` (the phrase) | Name in Home Assistant: the phrase for microWakeWord (`Okay Nabu`), the phrase with ` (OWW)` for openWakeWord, `Download from HA - <phrase>` for a download | `VoiceAssistantConfigurationResponse` (`available_wake_words`) and `VoiceAssistantRequest(wake_word_phrase)` | Naming the word that started a run |
 
-- **Only the phrase starts a run.** LVA sends `wake_word_phrase` in `VoiceAssistantRequest`. It is the name of the wake word, for example `Okay Nabu`, the same text as in the wake word select. LVA does not send the optional `wake_word_audio` field.
-- **Devices that send `wake_word_audio` instead (for example Voice PE).** They report only a model `id`. Home Assistant looks it up in `available_wake_words` and uses its `wake_word` field as the phrase, with the raw `id` as fallback. This path is not used by LVA.
+- **The phrase starts a run.** LVA sends `wake_word_phrase` in `VoiceAssistantRequest`. It is the name of the wake word, for example `Okay Nabu`, the same text as in the wake word select.
+- **Wake word audio (verification).** LVA reports `VoiceAssistantFeature.WAKE_WORD_AUDIO`. While Home Assistant subscribes with `VoiceAssistantSubscriptionFlag.WAKE_WORD_AUDIO` (in `SubscribeVoiceAssistantRequest.flags`, kept per connection; Home Assistant unsubscribes and subscribes again whenever it changes its mind) and *Second-verification* is chosen in the select *Voice pipeline*, the satellite uses the wake word verification pipeline (see [Voice pipelines](#voice-pipelines)), and a detection sends `VoiceAssistantRequest` with `wake_word_phrase`, `wake_word_id` (LVA's id, the same as `id` in `available_wake_words`), `wake_word_audio_bytes` / `wake_word_audio_bytes2` (size of the audio before the detection in `data` / `data2`), `wake_word_probability` and `wake_word_probability_cutoff`. The buffered audio follows at once, then the live audio, without waiting for the answer. Home Assistant answers with `WAKE_WORD_END` (accepted) or `WAKE_WORD_REJECTED`; without an answer within 2 s LVA sends `VoiceAssistantRequest(start=False)`. aioesphomeapi passes the audio fields to Home Assistant only if `wake_word_id` is set, so it is only set on such a run. ESPHome devices send the same fields; Home Assistant uses `wake_word_id` only to look up the phrase if `wake_word_phrase` is empty. See `linux_voice_assistant/wake_word_audio.py` and [behavior.md](../behavior.md#wake-word-verification-by-home-assistant).
 - **Pipeline selection.** Home Assistant compares the phrase with the state of each wake word select entity of the satellite and runs the pipeline of the first match. An empty phrase (button press, announcement) runs the first pipeline. A follow-up conversation sends the phrase of the original wake word again.
 - **Wake word verification by an app.** For a run with a phrase, Home Assistant passes it as `wake_word_phrase` in the `run-start` message to the Voice Support app. The app compares it with its own wake word ids after normalising both (lower case, `-` and spaces become `_`, other special characters are dropped). Its comparison is exact, so it recognises the plain microWakeWord phrases, but not an openWakeWord name with ` (OWW)`.
 - **Why the phrase is the name.** Home Assistant builds the wake word select from the `wake_word` field and chooses the pipeline by comparing the phrase with the select, so both have to be the same text, and it keeps only one option per name. So microWakeWord gets the plain phrase, openWakeWord the suffix ` (OWW)`, and within one engine only one wake word per phrase is offered (custom, downloaded, internal). Home Assistant reads the list only on connect, so after a rename LVA closes the connection (see [behavior.md](../behavior.md), *Reloading the wake word list in Home Assistant*).
 
 This description comes from reading the source of the Home Assistant `esphome` and `voice_support` integrations and of the Voice Support app. It was not tested against a running Voice Support app.
 
+## Voice pipelines
+
+A voice pipeline runs one conversation with Home Assistant: wake sound and listening, the events of the run, the spoken reply, announcements, follow-up questions, stopping and ducking. The satellite (`satellite.py`) only passes the messages of Home Assistant, the audio, mute and disconnects on to it. Callers outside (audio thread, peripheral APIs) use `satellite.pipeline`. Each pipeline is a complete module in [`pipeline/`](../../linux_voice_assistant/pipeline/) that implements `VoicePipeline` from `pipeline/interface.py`. The select *Voice pipeline* (`--voice-pipeline`, stored as `voice_pipeline` in the preferences) chooses one; `pipeline/choice.py` decides which one runs for the choice:
+
+| Option | Module | Runs while | Differs from the standard pipeline |
+|--------|--------|------------|------------------------------------|
+| Standard (`standard`) | `pipeline/standard.py` (`StandardPipeline`) | Always when chosen, and whenever another option cannot run | – |
+| Second-verification (`second_verification`) | `pipeline/wake_word_verification.py` (`WakeWordVerificationPipeline`) | `satellite.wake_word_audio_active`: chosen, Home Assistant subscribed with `VoiceAssistantSubscriptionFlag.WAKE_WORD_AUDIO`, not `--output-only` | Keeps the audio before a wake word in `handle_audio()`; `wakeup()` sends it with the start request, without wake sound and ducking; handles `WAKE_WORD_END`, `WAKE_WORD_REJECTED` and a 2 s timeout, see *Wake word audio* in [How the wake word is named towards Home Assistant](#how-the-wake-word-is-named-towards-home-assistant) above and [behavior.md](../behavior.md#wake-word-verification-by-home-assistant) |
+| Incubator (`incubator`) | `pipeline/voice_incubator.py` (placeholder) | Never: the standard pipeline runs instead, with a warning in the log | Placeholder, not implemented |
+
+The satellite keeps the standard and the Second-verification pipeline per connection and changes between them only between conversations (`_select_pipeline()`): not while the pipeline in use is active and not while a run of Home Assistant is open (`RUN_START` seen, `RUN_END` not yet). The pipeline it changes to is reset first. The diagnostic sensor *Active voice pipeline* shows the one in use. The variants are copies, not subclasses, so a change to the standard pipeline usually has to be made in the other one too.
+
 ## What happens during a voice request
+
+The diagram shows all voice pipelines in one. The steps outside the coloured boxes are the same in every pipeline. Only the start after the wake word differs: the standard pipeline is shown plain, the **Second-verification** pipeline in the **orange** box, and the **Incubator** pipeline in the grey box, which is only a **placeholder**: it is not implemented, and choosing it runs the standard pipeline.
 
 ```mermaid
 sequenceDiagram
@@ -128,12 +142,38 @@ sequenceDiagram
     participant H as Home Assistant
     participant P as Peripherals
 
+    H->>L: SubscribeVoiceAssistantRequest (flags, WAKE_WORD_AUDIO or not)
+    Note over L: select Voice pipeline and flags decide the pipeline, changed only between conversations
     U->>A: says the wake word
     A->>L: wakeup() (blocked if muted or a pipeline is active)
     L->>P: wake_word_detected
-    Note over L: duck music, play wake sound
-    L->>H: VoiceAssistantRequest(start=True)
-    L->>P: listening
+    alt Standard (also Second-verification without WAKE_WORD_AUDIO, and Incubator)
+        Note over L: duck music, play wake sound
+        L->>H: VoiceAssistantRequest(start=True)
+        L->>P: listening
+    else Second-verification (WAKE_WORD_AUDIO requested)
+        rect rgb(255, 224, 178)
+            Note over L: no wake sound, no ducking yet
+            L->>H: VoiceAssistantRequest(start=True) with wake_word_id and audio sizes
+            A->>H: VoiceAssistantAudio, the 1.5 s before the wake word
+            L->>P: listening
+            alt accepted
+                H->>L: WAKE_WORD_END
+                Note over L: duck music, the run continues as below
+            else rejected
+                H->>L: WAKE_WORD_REJECTED
+                L->>P: wake_word_rejected (v2), idle
+                Note over L: rest of the run is ignored
+            else no answer within 2 s
+                L->>H: VoiceAssistantRequest(start=False)
+                L->>P: pipeline_error, then idle
+            end
+        end
+    else Incubator (placeholder only, not implemented)
+        rect rgb(224, 224, 224)
+            Note over L: placeholder for the voice incubator pipeline, runs the standard pipeline today
+        end
+    end
     loop while listening
         A->>H: VoiceAssistantAudio
     end
@@ -163,7 +203,8 @@ sequenceDiagram
 
 Notes on the flow:
 
-- **Who starts a run.** The wake word (audio thread), a button press (`start_listening` command from a peripheral), or a follow-up conversation after a reply. Home Assistant decides when speech ends (voice activity detection) and ends the streaming with `STT_VAD_END` or `STT_END`.
+- **Who starts a run.** The wake word (audio thread), a button press (`start_listening` command from a peripheral), or a follow-up conversation after a reply. Home Assistant decides when speech ends (voice activity detection) and ends the streaming with `STT_VAD_END` or `STT_END`. Only a wake word starts differently in the Second-verification pipeline; a button press and a follow-up start as in the standard pipeline.
+- **Order in the Second-verification pipeline.** Home Assistant may send `RUN_START` before its verdict; the diagram shows the verdict first for readability. A rejected or timed out run ends there, the events Home Assistant still sends for it are ignored.
 - **Early speech.** With `INTENT_PROGRESS` carrying `tts_start_streaming`, LVA starts playing the reply before `TTS_END`. Playback of the same reply is only started once.
 - **No spoken reply.** If `RUN_END` arrives without any TTS playback, LVA finishes immediately and may play the pipeline ended sound.
 - **Wake word protection.** While a pipeline run is active, including the TTS playback, wake words are ignored so the speaker output cannot trigger a new run.

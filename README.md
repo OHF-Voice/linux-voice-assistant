@@ -44,7 +44,7 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Tested with Python 3.11 and 3.13
 
 > [!NOTE]
-> Second wake word verification (Home Assistant checks the wake word again on the audio before it) is not supported yet. It is being worked on in [#549](https://github.com/OHF-Voice/linux-voice-assistant/pull/549).
+> Second wake word verification: Home Assistant can check a detected wake word again on the audio before it (Voice support app) and reject false detections. It is off by default: choose *Second-verification* in the select *Voice pipeline* or start with `--voice-pipeline second_verification`. It is active only while Home Assistant asks for it; no wake sound plays then. See [Wake word verification by Home Assistant](./docs/behavior.md#wake-word-verification-by-home-assistant).
 
 ## Requirements
 

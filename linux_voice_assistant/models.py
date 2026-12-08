@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from pyopen_wakeword import OpenWakeWord
 
     from .entity import (
+        ActiveVoicePipelineSensorEntity,
         ButtonEventSensorEntity,
         ButtonLockEntity,
         ESPHomeEntity,
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
         MuteSwitchEntity,
         StopWordSensitivityNumberEntity,
         ThinkingSoundEntity,
+        VoicePipelineSelectEntity,
         WakeWord1SensitivityNumberEntity,
         WakeWord2SensitivityNumberEntity,
     )
@@ -45,11 +47,12 @@ class WakeWordType(str, Enum):
 
 @dataclass(frozen=True)
 class DetectionResult:
-    """Outcome of one wake word detection, common to both engines."""
+    """Outcome of one wake word detection, common to both engines: the score and the threshold it crossed."""
 
     wake_word_id: str
     slot: int
     score: Optional[float] = None
+    threshold: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,7 @@ class Preferences:
     thinking_sound: int = 0  # 0 = disabled, 1 = enabled
     button_controls_locked: int = 0  # 0 = buttons enabled (default), 1 = buttons locked
     muted: int = 0  # 0 = microphone active (default), 1 = muted
+    voice_pipeline: str = "standard"  # standard (default), second_verification or incubator, see pipeline/choice.py
     wake_word_1_sensitivity: Optional[float] = None
     wake_word_2_sensitivity: Optional[float] = None
     stop_word_sensitivity: Optional[float] = None
@@ -212,6 +216,8 @@ class ServerState:
     hardware_muted: Optional[bool] = None
     hardware_mute_type: Optional[str] = None  # none, changeable or read_only
     thinking_sound_entity: "Optional[ThinkingSoundEntity]" = None
+    voice_pipeline_entity: "Optional[VoicePipelineSelectEntity]" = None
+    active_voice_pipeline_entity: "Optional[ActiveVoicePipelineSensorEntity]" = None
     button_event_sensor_entity: "Optional[ButtonEventSensorEntity]" = None
 
     # Lights declared by peripherals via register_light. Survives HA
@@ -248,6 +254,8 @@ class ServerState:
     wake_words_changed: bool = False
     refractory_seconds: float = 0.0
     thinking_sound_enabled: bool = False
+    # Select "Voice pipeline": the chosen pipeline (a PipelineChoice value), see pipeline/choice.py
+    voice_pipeline: str = "standard"
     continue_conversation_sound_enabled: bool = False
     button_controls_locked: bool = False
     output_only: bool = False
