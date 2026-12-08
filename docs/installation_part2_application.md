@@ -202,6 +202,7 @@ Environment=PREFERENCES_FILE="/home/pi/linux-voice-assistant/preferences.json"
 # Environment=AUDIO_INPUT_CHANNELS=1
 # Environment=ENABLE_THINKING_SOUND="1"
 # Environment=ENABLE_CONTINUE_CONVERSATION_SOUND="1"
+# Environment=VOICE_PIPELINE="second_verification"
 # Environment=WAKE_WORD_ROOT_DIR="/home/pi/linux-voice-assistant/wakewords"
 # Environment=WAKE_MODEL="okay_nabu"
 # Environment=WAKE_MODEL_2="hey_jarvis"

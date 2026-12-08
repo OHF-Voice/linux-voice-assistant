@@ -32,6 +32,7 @@ from .models import Preferences, ServerState, initial_stop_word_threshold
 from .mpv_player import MpvMediaPlayer
 from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
+from .pipeline.choice import stored_pipeline_choice
 from .player.output_devices import list_output_devices, output_device_exists
 from .satellite import VoiceSatelliteProtocol
 from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
@@ -288,6 +289,16 @@ async def main() -> None:
         choices=(0, 1),
         help="1 plays --continue-conversation-sound when the microphone re-opens for a follow-up question, 0 does not (default: %(default)s)",
     )
+    parser.add_argument(
+        "--voice-pipeline",
+        default=None,
+        choices=("standard", "second_verification", "incubator"),
+        help=(
+            "Sets the select 'Voice pipeline' at startup and stores it. second_verification only runs while Home Assistant asks "
+            "for wake word audio, incubator is a placeholder; otherwise the standard pipeline runs. "
+            "Not set: the stored value is kept (standard until changed)"
+        ),
+    )
     # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
     # ------------------------------------------------------------------
@@ -533,6 +544,8 @@ async def main() -> None:
     if args.enable_thinking_sound:
         preferences.thinking_sound = 1
 
+    preferences.voice_pipeline = stored_pipeline_choice(preferences.voice_pipeline, args.voice_pipeline).value
+
     if args.mic_auto_gain or args.mic_noise_suppression:
         try:
             import webrtc_noise_gain  # type: ignore[import-untyped] # noqa: F401
@@ -626,6 +639,7 @@ async def main() -> None:
         stop_word_threshold=initial_threshold,
         button_controls_locked=initial_button_controls_locked,
         muted=initial_muted,
+        voice_pipeline=preferences.voice_pipeline,
         remote_unmute_enabled=args.enable_remote_unmute == 1,
         mic_volume=preferences.mic_volume,
         mic_auto_gain=preferences.mic_auto_gain,
@@ -644,7 +658,7 @@ async def main() -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if args.enable_thinking_sound or args.voice_pipeline is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
         state.preferences.save(state.preferences_path)
 
     initial_volume_percent = int(round(initial_volume * 100))
