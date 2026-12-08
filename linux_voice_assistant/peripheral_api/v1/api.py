@@ -48,7 +48,7 @@ Feedback events emitted by LVA
               Also sent when the "Timer ringing" switch in Home Assistant starts the alarm,
               with an empty ``id`` and ``name`` and ``0`` for both counts (no timer is involved).
   timer_auto_stopped    data: {"seconds": int}
-              A ringing timer stopped on its own after ``--timer-max-ring-seconds``
+              A ringing timer stopped on its own after ``--timer-max-ring-seconds`` (never sent when that is 0)
               (``seconds`` is how long it rang). Sent for every timer, followed
               by ``idle`` once no timer rings any more.
               The timer events are sent per timer from the timer list of LVA,

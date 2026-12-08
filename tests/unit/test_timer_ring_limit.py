@@ -1,6 +1,8 @@
 """The ring limit (--timer-max-ring-seconds) counts from the start of each ringing, so an earlier ring never cuts a later one short."""
 
-from .test_timers import FINISHED, _alarm, _alarm_event
+from linux_voice_assistant.timers import TimerStatus, auto_stopped_timers
+
+from .test_timers import FINISHED, NOW, _alarm, _alarm_event, _finished
 
 
 def _finish(alarm, timer_id):
@@ -39,3 +41,36 @@ def test_a_ring_that_starts_while_another_rings_is_not_stopped_with_it(tmp_path)
     clock.now += 6  # the second ring reaches its limit
     alarm.tick()
     assert not alarm.ringing
+
+
+def test_a_limit_of_zero_never_stops_a_timer():
+    timers = {"t1": _finished(ringing_since=NOW)}
+
+    assert auto_stopped_timers(timers, NOW + 10_000_000, 0) == ()
+    assert auto_stopped_timers(timers, NOW + 10_000_000, 900) == ("t1",)
+
+
+def test_a_ring_without_limit_goes_on_until_it_is_stopped(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    state.timer_max_ring_seconds = 0.0
+    _finish(alarm, "a")
+
+    clock.now += 7 * 24 * 3600
+    alarm.tick()
+
+    assert alarm.ringing
+    assert state.timers.timers["a"].status == TimerStatus.FINISHED
+    state.alarm_player.stop.assert_not_called()
+    assert alarm.stop_ringing()
+    assert not alarm.ringing
+
+
+def test_a_ring_without_limit_sends_no_auto_stop_event(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    state.timer_max_ring_seconds = 0.0
+    _finish(alarm, "a")
+    clock.now += 100_000
+    alarm.tick()
+
+    events = [call.args[0].value for call in state.peripheral_api.emit_event_sync.call_args_list]
+    assert "timer_auto_stopped" not in events

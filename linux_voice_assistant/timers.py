@@ -196,9 +196,11 @@ def auto_stopped_timers(timers: Mapping[str, Timer], now: float, max_ring_second
     Find the timers that have rung long enough.
     :param timers: The timers by timer id.
     :param now: Current time.
-    :param max_ring_seconds: How long a timer rings at most, counted from the start of its ringing.
-    :return: Ids of the ringing timers that started ringing at least ``max_ring_seconds`` ago.
+    :param max_ring_seconds: How long a timer rings at most, counted from the start of its ringing. 0 (or less) means no limit.
+    :return: Ids of the ringing timers that started ringing at least ``max_ring_seconds`` ago, none if there is no limit.
     """
+    if max_ring_seconds <= 0:
+        return ()
     stopped = []
     for timer_id in ringing_timers(timers):
         rung = now - (timers[timer_id].ringing_since or now)
