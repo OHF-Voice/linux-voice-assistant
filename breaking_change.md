@@ -2,7 +2,7 @@
 
 What users have to change when updating. Entries are added automatically when a pull request labelled `breaking-change` is merged, newest first, and grouped under the release that shipped them.
 
-## Unreleased
+## v2.1.1 (2026-12-08)
 
 ### #717 Bind the peripheral API to 127.0.0.1 by default
 
