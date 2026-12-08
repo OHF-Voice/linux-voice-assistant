@@ -32,6 +32,9 @@ class PipelineChoice(str, Enum):
         return _DISPLAY_NAMES[self]
 
 
+FALLBACK_LABEL = "ERROR (fallback to standard enabled)"
+"""State of the sensor "Active voice pipeline" while the chosen pipeline cannot run and the standard pipeline runs instead."""
+
 _DISPLAY_NAMES = {
     PipelineChoice.STANDARD: "Standard",
     PipelineChoice.SECOND_VERIFICATION: "Second-verification",
@@ -88,6 +91,27 @@ def running_pipeline(choice: PipelineChoice, wake_word_audio_requested: bool, ou
     if choice == PipelineChoice.SECOND_VERIFICATION and wake_word_audio_requested and not output_only:
         return PipelineChoice.SECOND_VERIFICATION
     return PipelineChoice.STANDARD
+
+
+def active_pipeline_label(chosen: PipelineChoice, in_use: PipelineChoice, subscription_flags_known: bool, wake_word_audio_requested: bool, output_only: bool) -> str:
+    """
+    State of the sensor "Active voice pipeline".
+    :param chosen: The pipeline chosen in the select "Voice pipeline".
+    :param in_use: The pipeline the connection uses right now (Standard or Second-verification).
+    :param subscription_flags_known: Home Assistant has subscribed to the voice assistant on this connection, so it is known whether it
+        asks for wake word audio.
+    :param wake_word_audio_requested: Home Assistant asks this connection for wake word audio (``WAKE_WORD_AUDIO`` flag).
+    :param output_only: LVA runs with ``--output-only`` and never streams the microphone.
+    :return: The display name of the pipeline in use, or :data:`FALLBACK_LABEL` while the chosen pipeline cannot run: Incubator (a
+        placeholder) always, Second-verification while Home Assistant does not ask for wake word audio (or LVA runs with ``--output-only``).
+    """
+    if in_use == PipelineChoice.SECOND_VERIFICATION:
+        return in_use.display_name
+    if chosen == PipelineChoice.INCUBATOR:
+        return FALLBACK_LABEL
+    if chosen == PipelineChoice.SECOND_VERIFICATION and subscription_flags_known and running_pipeline(chosen, wake_word_audio_requested, output_only) != chosen:
+        return FALLBACK_LABEL
+    return PipelineChoice.STANDARD.display_name
 
 
 def warn_if_placeholder(choice: PipelineChoice) -> None:

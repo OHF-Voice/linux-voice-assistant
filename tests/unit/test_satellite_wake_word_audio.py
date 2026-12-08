@@ -14,9 +14,11 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     SubscribeVoiceAssistantRequest,
     TextSensorStateResponse,
     VoiceAssistantEventResponse,
+    VoiceAssistantRequest,
 )
 from aioesphomeapi.model import EntityCategory, VoiceAssistantEventType, VoiceAssistantFeature, VoiceAssistantSubscriptionFlag
 
+from linux_voice_assistant.models import DetectionResult
 from linux_voice_assistant.pipeline import StandardPipeline
 from linux_voice_assistant.pipeline.wake_word_verification import WakeWordVerificationPipeline
 from tests.unit.conftest import make_satellite
@@ -96,6 +98,28 @@ class TestSubscription:
             verifying_satellite(tmp_path)
 
         assert "Home Assistant subscribed to the voice assistant (flags 12, wake word audio requested)" in caplog.text
+
+
+class TestSupportAppearsAtRuntime:
+    def test_wake_word_audio_is_sent_after_home_assistant_subscribed_again(self, tmp_path):
+        """Home Assistant unsubscribes and subscribes again with the flag when the Voice support app gets ready, without reconnecting."""
+        sat = verifying_satellite(tmp_path, flags=VoiceAssistantSubscriptionFlag.API_AUDIO)
+        sat.pipeline.handle_audio(b"\x01\x00" * 1024, b"\x02\x00" * 1024)
+
+        list(sat.handle_message(SubscribeVoiceAssistantRequest(subscribe=False)))
+        list(sat.handle_message(SubscribeVoiceAssistantRequest(subscribe=True, flags=WAKE_WORD_AUDIO_FLAGS)))
+        for _ in range(50):
+            sat.pipeline.handle_audio(b"\x01\x00" * 1024, b"\x02\x00" * 1024)
+        detection = DetectionResult("okay_nabu", 0, 0.9, 0.5)
+        with patch("linux_voice_assistant.pipeline.wake_word_verification.threading.Timer", MagicMock()):
+            sat.pipeline.wakeup(MagicMock(wake_word="Okay Nabu"), detection)
+
+        sent = [message for call in sat.send_messages.call_args_list for message in call.args[0]]
+        start = next(message for message in sent if isinstance(message, VoiceAssistantRequest))
+        assert isinstance(sat.pipeline, WakeWordVerificationPipeline)
+        assert start.wake_word_id == "okay_nabu"
+        assert start.wake_word_audio_bytes == 48000
+        assert start.wake_word_audio_bytes2 == 48000
 
 
 class TestPipelineSelection:
@@ -286,11 +310,21 @@ class TestActiveVoicePipelineSensor:
 
         assert list(entity.handle_message(SubscribeHomeAssistantStatesRequest())) == [TextSensorStateResponse(key=entity.key, state="Second-verification")]
 
-    def test_shows_standard_for_the_incubator(self, tmp_path):
+    def test_shows_the_error_for_the_incubator(self, tmp_path):
         sat = verifying_satellite(tmp_path, choice="incubator")
         entity = sat.state.active_voice_pipeline_entity
 
-        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="Standard")
+        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")
+        assert isinstance(sat.pipeline, StandardPipeline)
+
+    def test_choosing_incubator_sends_the_error(self, tmp_path):
+        sat = make_satellite(tmp_path)
+        sat.state.broadcast = MagicMock()
+
+        choose(sat, "Incubator")
+
+        entity = sat.state.active_voice_pipeline_entity
+        sat.state.broadcast.assert_called_with([TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")])
 
     def test_change_is_sent_to_home_assistant(self, tmp_path):
         sat = make_satellite(tmp_path)
@@ -301,3 +335,56 @@ class TestActiveVoicePipelineSensor:
 
         entity = sat.state.active_voice_pipeline_entity
         sat.state.broadcast.assert_called_with([TextSensorStateResponse(key=entity.key, state="Second-verification")])
+
+    def test_error_while_home_assistant_does_not_ask(self, tmp_path, caplog):
+        with caplog.at_level(logging.WARNING):
+            sat = verifying_satellite(tmp_path, flags=VoiceAssistantSubscriptionFlag.API_AUDIO)
+        entity = sat.state.active_voice_pipeline_entity
+
+        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")
+        assert isinstance(sat.pipeline, StandardPipeline)
+        assert "Voice pipeline second_verification is chosen, but Home Assistant does not ask for wake word audio (flags 4, output only False): the standard pipeline runs" in caplog.text
+
+    def test_error_is_sent_and_logged_once(self, tmp_path, caplog):
+        sat = make_satellite(tmp_path, state_overrides={"voice_pipeline": "second_verification"})
+        sat.state.broadcast = MagicMock()
+
+        with caplog.at_level(logging.WARNING):
+            list(sat.handle_message(SubscribeVoiceAssistantRequest(subscribe=True, flags=VoiceAssistantSubscriptionFlag.API_AUDIO)))
+            sat.pipeline  # pylint: disable=pointless-statement
+            sat.pipeline  # pylint: disable=pointless-statement
+
+        entity = sat.state.active_voice_pipeline_entity
+        sat.state.broadcast.assert_called_once_with([TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")])
+        assert caplog.text.count("does not ask for wake word audio") == 1
+
+    def test_error_ends_when_standard_is_chosen(self, tmp_path):
+        sat = verifying_satellite(tmp_path, flags=VoiceAssistantSubscriptionFlag.API_AUDIO)
+        sat.state.broadcast = MagicMock()
+
+        choose(sat, "Standard")
+
+        entity = sat.state.active_voice_pipeline_entity
+        sat.state.broadcast.assert_called_with([TextSensorStateResponse(key=entity.key, state="Standard")])
+
+    def test_error_ends_when_home_assistant_asks(self, tmp_path):
+        sat = verifying_satellite(tmp_path, flags=VoiceAssistantSubscriptionFlag.API_AUDIO)
+
+        list(sat.handle_message(SubscribeVoiceAssistantRequest(subscribe=True, flags=WAKE_WORD_AUDIO_FLAGS)))
+
+        entity = sat.state.active_voice_pipeline_entity
+        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="Second-verification")
+
+    def test_error_output_only(self, tmp_path):
+        sat = make_satellite(tmp_path, state_overrides={"voice_pipeline": "second_verification", "output_only": True})
+
+        list(sat.handle_message(SubscribeVoiceAssistantRequest(subscribe=True, flags=WAKE_WORD_AUDIO_FLAGS)))
+
+        entity = sat.state.active_voice_pipeline_entity
+        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")
+
+    def test_standard_before_home_assistant_subscribed(self, tmp_path):
+        sat = make_satellite(tmp_path, state_overrides={"voice_pipeline": "second_verification"})
+        entity = sat.state.active_voice_pipeline_entity
+
+        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="Standard")

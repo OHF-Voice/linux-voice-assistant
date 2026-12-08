@@ -4,7 +4,16 @@ import logging
 
 import pytest
 
-from linux_voice_assistant.pipeline.choice import PipelineChoice, pipeline_choice_from_name, pipeline_options, running_pipeline, stored_pipeline_choice, warn_if_placeholder
+from linux_voice_assistant.pipeline.choice import (
+    FALLBACK_LABEL,
+    PipelineChoice,
+    active_pipeline_label,
+    pipeline_choice_from_name,
+    pipeline_options,
+    running_pipeline,
+    stored_pipeline_choice,
+    warn_if_placeholder,
+)
 
 
 class TestOptions:
@@ -63,6 +72,35 @@ class TestRunningPipeline:
     @pytest.mark.parametrize("choice", [PipelineChoice.STANDARD, PipelineChoice.INCUBATOR])
     def test_others_run_standard(self, choice):
         assert running_pipeline(choice, wake_word_audio_requested=True, output_only=False) == PipelineChoice.STANDARD
+
+
+SV = PipelineChoice.SECOND_VERIFICATION
+STD = PipelineChoice.STANDARD
+
+
+class TestActivePipelineLabel:
+    def test_second_verification_in_use(self):
+        assert active_pipeline_label(SV, SV, subscription_flags_known=True, wake_word_audio_requested=True, output_only=False) == "Second-verification"
+
+    def test_standard_chosen(self):
+        assert active_pipeline_label(STD, STD, subscription_flags_known=True, wake_word_audio_requested=False, output_only=False) == "Standard"
+
+    def test_error_while_home_assistant_does_not_ask(self):
+        assert active_pipeline_label(SV, STD, subscription_flags_known=True, wake_word_audio_requested=False, output_only=False) == FALLBACK_LABEL
+        assert FALLBACK_LABEL == "ERROR (fallback to standard enabled)"
+
+    def test_error_output_only(self):
+        assert active_pipeline_label(SV, STD, subscription_flags_known=True, wake_word_audio_requested=True, output_only=True) == FALLBACK_LABEL
+
+    def test_standard_before_home_assistant_subscribed(self):
+        assert active_pipeline_label(SV, STD, subscription_flags_known=False, wake_word_audio_requested=False, output_only=False) == "Standard"
+
+    def test_standard_while_the_change_waits_for_the_conversation(self):
+        assert active_pipeline_label(SV, STD, subscription_flags_known=True, wake_word_audio_requested=True, output_only=False) == "Standard"
+
+    @pytest.mark.parametrize("known", [True, False])
+    def test_error_for_the_incubator(self, known):
+        assert active_pipeline_label(PipelineChoice.INCUBATOR, STD, subscription_flags_known=known, wake_word_audio_requested=True, output_only=False) == FALLBACK_LABEL
 
 
 class TestPlaceholderWarning:
