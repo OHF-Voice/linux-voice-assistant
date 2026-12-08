@@ -58,6 +58,7 @@ def make_state(tmp_path=None, **overrides):
         "stop_word": stop_word,
         "music_player": MagicMock(),
         "tts_player": MagicMock(),
+        "alarm_player": MagicMock(),
         "wakeup_sound": "/sounds/wake.flac",
         "start_listening_sound": "/sounds/start_listening.flac",
         "processing_sound": "/sounds/processing.wav",
@@ -70,7 +71,7 @@ def make_state(tmp_path=None, **overrides):
         "button_long_press_sound": "/sounds/long_press.flac",
         "preferences": Preferences(),
         "preferences_path": tmp_path / "preferences.json",
-        "download_dir": tmp_path / "downloads",
+        "wake_word_root": tmp_path / "wakewords",
         "volume": 1.0,
         "mic_volume": 100,
         "mic_auto_gain": 0,
@@ -80,7 +81,7 @@ def make_state(tmp_path=None, **overrides):
 
     # Auto-fill any other required (no-default) field we didn't anticipate.
     for f in fields(ServerState):
-        if f.name in values:
+        if f.name in values or not f.init:
             continue
         no_default = f.default is MISSING and f.default_factory is MISSING  # type: ignore[misc]
         if no_default:
@@ -89,10 +90,8 @@ def make_state(tmp_path=None, **overrides):
     return ServerState(**values)
 
 
-def make_satellite(tmp_path=None, state_overrides=None):
-    """Build a VoiceSatelliteProtocol with heavy dependencies mocked."""
-    state = make_state(tmp_path, **(state_overrides or {}))
-
+def _build_satellite(state):
+    """Build a VoiceSatelliteProtocol on an existing state, deps mocked."""
     with (
         patch("linux_voice_assistant.satellite.WakeWord1SensitivityNumberEntity", MagicMock()),
         patch("linux_voice_assistant.satellite.WakeWord2SensitivityNumberEntity", MagicMock()),
@@ -105,3 +104,13 @@ def make_satellite(tmp_path=None, state_overrides=None):
     satellite._writelines = MagicMock()
     satellite._loop = None
     return satellite
+
+
+def make_satellite(tmp_path=None, state_overrides=None):
+    """Build a VoiceSatelliteProtocol with heavy dependencies mocked."""
+    return _build_satellite(make_state(tmp_path, **(state_overrides or {})))
+
+
+def make_extra_connection(state):
+    """Build a second VoiceSatelliteProtocol sharing an existing state."""
+    return _build_satellite(state)
