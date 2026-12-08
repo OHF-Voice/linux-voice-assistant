@@ -16,6 +16,9 @@ from .v2 import PeripheralApiV2
 from .versions import ApiVersionHandler, HardwareMuteRequester, StatusRefresher, resolve_version
 
 if TYPE_CHECKING:
+    from websockets.asyncio.server import ServerConnection
+    from websockets.http11 import Request, Response
+
     from ..models import ServerState
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,7 +66,7 @@ class PeripheralAPIServer:
     async def start(self) -> None:
         """Start the WebSocket server inside the running event loop."""
         try:
-            from websockets.server import serve  # type: ignore[import]
+            from websockets.asyncio.server import serve
         except ImportError:
             _LOGGER.error("websockets package not installed – peripheral API disabled. Install with: pip install websockets")
             return
@@ -157,16 +160,16 @@ class PeripheralAPIServer:
     # Client handling
     # ------------------------------------------------------------------
 
-    async def _handle_client(self, websocket: Any) -> None:
-        version = resolve_version(getattr(websocket, "path", ""), self._versions)
+    async def _handle_client(self, websocket: ServerConnection) -> None:
+        version = resolve_version(websocket.request.path if websocket.request is not None else "", self._versions)
         if version is None:
             return
         _LOGGER.debug("Peripheral client uses API version %s", version)
         await self._versions[version].handle_client(websocket)
 
-    async def _process_request(self, path: str, _request_headers: Any) -> Optional[tuple]:
+    def _process_request(self, connection: ServerConnection, request: Request) -> Optional[Response]:
         """Refuse a path that is not a supported version before the WebSocket handshake."""
-        if resolve_version(path, self._versions) is not None:
+        if resolve_version(request.path, self._versions) is not None:
             return None
-        _LOGGER.warning("Peripheral client asked for unsupported API version '%s' (supported: %s)", path, ", ".join(self._versions))
-        return HTTPStatus.NOT_FOUND, [], f"Unsupported peripheral API version. Supported: {', '.join(self._versions)}\n".encode()
+        _LOGGER.warning("Peripheral client asked for unsupported API version '%s' (supported: %s)", request.path, ", ".join(self._versions))
+        return connection.respond(HTTPStatus.NOT_FOUND, f"Unsupported peripheral API version. Supported: {', '.join(self._versions)}\n")

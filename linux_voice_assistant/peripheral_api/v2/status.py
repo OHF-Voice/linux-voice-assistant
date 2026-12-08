@@ -14,8 +14,12 @@ from .timers import TimerEntry, TimerSummary
 PipelineState = str
 _NOTHING = object()
 
+#: Status of LVA and of a peripheral (status handshake, issue #522). For LVA ``connected`` means Home Assistant is connected.
+STATUSES = ("starting", "started", "connected", "disconnected")
+
 _PIPELINE_STATE_AFTER_EVENT: Dict[str, PipelineState] = {
     "wake_word_detected": "wake_word",
+    "wake_word_rejected": "wake_word_rejected",
     "listening": "listening",
     "speech_detected": "speech_detected",
     "thinking": "thinking",
@@ -30,7 +34,7 @@ _PIPELINE_STATE_AFTER_EVENT: Dict[str, PipelineState] = {
 class StatusInputs:
     """What the status is worked out from."""
 
-    connected: bool
+    lva_status: str
     muted: bool
     volume: float
     announcing: bool
@@ -60,12 +64,38 @@ def pipeline_state_after(event: str, current: PipelineState) -> PipelineState:
     """
     Follow the voice pipeline through the events of LVA.
     :param event: Name of the event of LVA.
-    :param current: The pipeline state before the event (``idle``, ``wake_word``, ``listening``, ``speech_detected``, ``thinking``, ``tts`` or ``pipeline_error``).
+    :param current: The pipeline state before the event (``idle``, ``wake_word``, ``listening``, ``speech_detected``, ``thinking``, ``tts``, ``pipeline_error`` or ``wake_word_rejected``).
     :return: The pipeline state after the event. Events that say nothing about the pipeline keep it. Speech is only detected while listening.
     """
     if event == "speech_detected" and current != "listening":
         return current
     return _PIPELINE_STATE_AFTER_EVENT.get(event, current)
+
+
+def lva_status_after(event: str, data: Optional[Dict[str, Any]], current: str) -> str:
+    """
+    Follow the status of LVA through the events of LVA.
+    :param event: Name of the event of LVA.
+    :param data: Data of the event.
+    :param current: The status of LVA before the event.
+    :return: The status from an ``lva_status`` event with a known status, otherwise ``current``.
+    """
+    if event != "lva_status" or not isinstance(data, dict):
+        return current
+    status = data.get("status")
+    return status if status in STATUSES else current
+
+
+def parse_peripheral_status(data: Any) -> Optional[str]:
+    """
+    Read the status from the data of a ``peripheral_status`` event of a peripheral.
+    :param data: The ``data`` of the event.
+    :return: The status, None if it is missing or not one of ``STATUSES``.
+    """
+    if not isinstance(data, dict):
+        return None
+    status = data.get("status")
+    return status if status in STATUSES else None
 
 
 def derive_status(inputs: StatusInputs, previous: Optional[V2Status]) -> V2Status:
@@ -87,7 +117,7 @@ def derive_status(inputs: StatusInputs, previous: Optional[V2Status]) -> V2Statu
         media_player_status = inputs.media_state
 
     return V2Status(
-        lva_status="connected" if inputs.connected else "disconnected",
+        lva_status=inputs.lva_status,
         state=state,
         muted=inputs.muted,
         volume=volume,
