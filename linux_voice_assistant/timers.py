@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+# Data of the timer_ringing event for an alarm that was started by hand: there is no timer.
+_MANUAL_RINGING_DATA: Dict[str, Any] = {"id": "", "name": "", "total_seconds": 0, "seconds_left": 0}
 _STOP_WORD_OWNER = "timer"
 
 ARCHIVE_SECONDS = 7 * 24 * 60 * 60
@@ -459,8 +461,8 @@ class TimerAlarm:
 
     def start_ringing_manually(self) -> bool:
         """
-        Start the alarm without a finished timer, like turning on the "Timer ringing" switch. It stops like a ringing timer: by the stop word,
-        a button, a command of a peripheral or after ``timer_max_ring_seconds``.
+        Start the alarm without a finished timer, like turning on the "Timer ringing" switch. Peripherals get ``timer_ringing`` with an empty id and name.
+        It stops like a ringing timer: by the stop word, a button, a command of a peripheral or after ``timer_max_ring_seconds``.
         :return: True if the alarm started, False if it rang already.
         """
         with self._lock:
@@ -468,6 +470,7 @@ class TimerAlarm:
                 return False
             self._manual_since = self.now()
             self._start_ringing()
+            self._emit(self._events.TIMER_RINGING, dict(_MANUAL_RINGING_DATA))
             return True
 
     def now(self) -> float:

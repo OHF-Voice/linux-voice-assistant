@@ -17,6 +17,8 @@ from linux_voice_assistant.peripheral_api import LVAEvent
 from .conftest import make_satellite
 from .test_timers import CANCELLED, FINISHED, _alarm, _alarm_event, _data, _emitted
 
+MANUAL_DATA = {"id": "", "name": "", "total_seconds": 0, "seconds_left": 0}
+
 
 def _ring(sat):
     """Let a timer ring through the event of Home Assistant."""
@@ -166,7 +168,7 @@ def test_stop_ringing_ends_the_ringing_by_hand(tmp_path):
     assert not state.stop_word_requests.active
     state.alarm_player.stop.assert_called_once()
     state.music_player.unduck.assert_called_once_with(owner="timer")
-    assert _emitted(state) == [(LVAEvent.IDLE, None)]
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA), (LVAEvent.IDLE, None)]
 
 
 def test_the_stop_word_ends_the_ringing_by_hand(tmp_path):
@@ -202,7 +204,7 @@ def test_ringing_by_hand_stops_on_its_own_after_the_maximum_time(tmp_path, caplo
     assert not alarm.ringing
     assert "Alarm started by hand auto-stopped after 10 seconds (max=10)" in caplog.text
     state.music_player.unduck.assert_called_once_with(owner="timer")
-    assert _emitted(state) == [(LVAEvent.IDLE, None)]
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA), (LVAEvent.IDLE, None)]
 
 
 def test_a_timer_that_finishes_while_ringing_by_hand_rings_without_a_second_sound(tmp_path):
@@ -210,7 +212,7 @@ def test_a_timer_that_finishes_while_ringing_by_hand_rings_without_a_second_soun
     alarm.start_ringing_manually()
     alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
 
-    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, _data(seconds_left=0))]
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA), (LVAEvent.TIMER_RINGING, _data(seconds_left=0))]
     state.alarm_player.play.assert_called_once()
     alarm.stop_ringing()
     assert not alarm.ringing
@@ -361,3 +363,19 @@ class TestTimerRingingSwitch:
         sat.state.timer_alarm.stop_ringing()
         sent = sat.send_messages.call_args.args[0]
         assert [(m.key, m.state) for m in sent] == [(sat.state.timer_ringing_entity.key, False)]
+
+
+def test_ringing_by_hand_sends_timer_ringing_to_the_peripherals(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+
+    alarm.start_ringing_manually()
+
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA)]
+
+
+def test_ringing_by_hand_while_ringing_sends_no_second_event(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.start_ringing_manually()
+    alarm.start_ringing_manually()
+
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA)]
