@@ -1,15 +1,18 @@
-import asyncio
-import json
 import logging
-import re
-import threading
+import time
 from abc import abstractmethod
 from collections.abc import Iterable
-import subprocess
 from typing import Callable, List, Optional, Union
 
 # pylint: disable=no-name-in-module
 from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
+    BinarySensorStateResponse,
+    EventResponse,
+    LightCommandRequest,
+    LightStateResponse,
+    ListEntitiesBinarySensorResponse,
+    ListEntitiesEventResponse,
+    ListEntitiesLightResponse,
     ListEntitiesMediaPlayerResponse,
     ListEntitiesNumberResponse,
     ListEntitiesRequest,
@@ -26,6 +29,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     SwitchStateResponse,
 )
 from aioesphomeapi.model import (
+    ColorMode,
     EntityCategory,
     MediaPlayerCommand,
     MediaPlayerEntityFeature,
@@ -36,7 +40,12 @@ from google.protobuf import message
 
 from .api_server import APIServer
 from .mpv_player import MpvMediaPlayer
+from .sendspin.player import SendspinPlayer, SendspinStatus
 from .util import call_all
+
+SENDSPIN_URI_PREFIX = "sendspin://"
+# Seconds after LVA set the volume or stopped the Sendspin player in which its reported status is not taken over
+_SENDSPIN_GUARD_SECONDS = 2.0
 
 SUPPORTED_MEDIA_PLAYER_FEATURES = (
     MediaPlayerEntityFeature.PLAY
@@ -61,16 +70,6 @@ class ESPHomeEntity:
 # -----------------------------------------------------------------------------
 
 
-async def get_stdout(*args):
-    proc = await asyncio.create_subprocess_exec(
-        *args,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-        stdin=asyncio.subprocess.DEVNULL,
-    )
-    stdout, _ = await proc.communicate()
-    return stdout.decode('utf-8').strip()
-
 class MediaPlayerEntity(ESPHomeEntity):
     def __init__(
         self,
@@ -80,8 +79,10 @@ class MediaPlayerEntity(ESPHomeEntity):
         object_id: str,
         music_player: MpvMediaPlayer,
         announce_player: MpvMediaPlayer,
+        alarm_player: MpvMediaPlayer,
         initial_volume: float = 1.0,
         on_volume_changed: Optional[Callable[[float], None]] = None,
+        sendspin_player: Optional[SendspinPlayer] = None,
     ) -> None:
         ESPHomeEntity.__init__(self, server)
 
@@ -94,101 +95,30 @@ class MediaPlayerEntity(ESPHomeEntity):
         self.previous_volume = 1.0
         self.music_player = music_player
         self.announce_player = announce_player
+        self.alarm_player = alarm_player
+        self.sendspin_player = sendspin_player
+        self._sendspin_state = "idle"
+        self._sendspin_volume_guard_until = 0.0
+        self._sendspin_ignore_until = 0.0
+        self._announcing = False
+        self._ducked_music = False
+        self._ducked_sendspin = False
         self._on_volume_changed = on_volume_changed
         self.apply_volume_from_state(initial_volume)
         self._log = logging.getLogger(f"{self.__class__.__name__}[{self.key}]")
 
-        if hasattr(self.server, "state") and self.server.state.volume_controller in ["pipewire", "pulseaudio"]:
-            asyncio.get_running_loop().create_task(self.volume_monitor_loop())
+    def _broadcast_state(self, msgs: Iterable[message.Message]) -> None:
+        """Push an asynchronous state change to all connected clients.
 
-    async def pw_vol(self):
-        # a bit verbose but otherwise robust and awk/grep/regex-less
-        # no get-sink-volume does not support -f json, otherwise i would have DONE that
-        def_sink = await get_stdout("pactl", "get-default-sink")
-        sinks = json.loads(await get_stdout("pactl", "-f", "json", "list", "sinks"))
-
-        def_sink_info = None
-
-        for sink in sinks:
-            if sink.get("name") == def_sink:
-                def_sink_info = sink
-                break
-        else:
-            def_sink_info = sinks[0]
-
-        volumes = []
-        for volume in def_sink_info["volume"].values():
-            volumes.append(float(volume["value_percent"].replace("%", "")/100.0))
-
-
-        vol = sum(volumes) / len(volumes)
-
-        return vol
-
-    async def volume_monitor_loop(self):
-        while True:
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    "pactl", "-f", "json", "subscribe",
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL,
-                    stdin=asyncio.subprocess.DEVNULL,
-                )
-                while True:
-                    # 2. Thread sleeps here until PipeWire actually changes state
-                    line = await process.stdout.readline()
-
-                    line = json.loads(line.decode('utf-8').strip())
-
-                    if line.get("event") == "change" and line.get("on") == "sink":
-                        self._log.debug(f"pactl subscribe event {line}")
-                        volume = await self.pw_vol()
-                        self._log.debug(f"new volume: {volume}")
-
-                        normalized = max(0.0, min(1.0, float(volume)))
-
-                        self.volume = normalized
-                        self.previous_volume = normalized
-
-                        if self._on_volume_changed:
-                            self._on_volume_changed(normalized)
-
-                        self.server.state.persist_volume(normalized)
-
-                        self.server.send_messages([self._get_state_message()])
-
-            except Exception as e:
-                self._log.error("Error in volume monitor loop: %s", e, e.__traceback__)
-                await asyncio.sleep(1)  # Avoid tight error loop
-
-    def set_volume(self, volume: float) -> None:
-        # self._log.debug("Setting volume: %.2f", volume)
-        self.volume = volume
-        if hasattr(self.server, "state") and self.server.state.volume_controller in ["pipewire", "pulseaudio"]:
-            def _update_system_vol():
-                try:
-                    # vol_percent = f"{int(round(volume * 100))}%"
-                    self._log.debug("pactl start")
-                    res = subprocess.run(
-                        ["pactl", "set-sink-volume", self.server.state.audio_output_device or "@DEFAULT_SINK@", str(volume)],
-                        check=False,
-                        capture_output=True,
-                        text=True,
-                        timeout=1
-                    )
-                    if res.returncode == 0:
-                        self._log.debug("pactl success")
-                    else:
-                        self._log.error("pactl failed with error code: %s", res.returncode)
-                except Exception as e:
-                    self._log.error("pactl err ", e)
-                    # self._log.error("Volume command failed: %s", e)
-
-            threading.Thread(target=_update_system_vol, daemon=True).start()
-        else:
-            percent = int(round(volume * 100))
-            self.music_player.set_volume(percent)
-            self.announce_player.set_volume(percent)
+        Playback-completion callbacks fire outside any request, so the update
+        must reach every subscribed client rather than the single connection in
+        ``self.server`` (which may belong to another client, or be closed).
+        """
+        state = getattr(self.server, "state", None)
+        if state is not None:
+            state.broadcast(msgs)
+        else:  # pragma: no cover - no ServerState (e.g. a bare APIServer)
+            self.server.send_messages(msgs)
 
     def play(
         self,
@@ -198,46 +128,112 @@ class MediaPlayerEntity(ESPHomeEntity):
     ) -> Iterable[message.Message]:
         if announcement:
             self._log.debug("PLAY: announcement true")
-            if self.music_player.is_playing:
-                # Announce, resume music
-                self.music_player.pause()
-                self.announce_player.play(
-                    url,
-                    done_callback=lambda: call_all(self.music_player.resume, done_callback),
-                )
-            else:
-                # Announce, idle
-                self.announce_player.play(
-                    url,
-                    done_callback=lambda: call_all(
-                        self.server.send_messages([self._update_state(MediaPlayerState.IDLE)]),
-                        done_callback,
-                    ),
-                )
+            self.announce_player.play(url, done_callback=self._begin_announcement(done_callback))
         else:
             self._log.debug("PLAY: announcement false")
+            self._stop_sendspin_for_music()
             # Music
             self.music_player.play(
                 url,
                 done_callback=lambda: call_all(
-                    self.server.send_messages([self._update_state(MediaPlayerState.IDLE)]),
+                    lambda: self._broadcast_state([self._update_state(MediaPlayerState.IDLE)]),
                     done_callback,
                 ),
             )
 
-        yield self._update_state(MediaPlayerState.PLAYING)
+        yield self._update_state(MediaPlayerState.ANNOUNCING if announcement else MediaPlayerState.PLAYING)
+
+    @property
+    def announcing(self) -> bool:
+        """True while a media player announcement plays."""
+        return self._announcing
+
+    def pause(self) -> MediaPlayerStateResponse:
+        """Pause LVA's music, or the Sendspin player if it is what plays. Also used for peripheral commands."""
+        self._log.debug("Executing PAUSE (Sendspin active: %s)", self._sendspin_is_active())
+        if self._sendspin_is_active() and self.sendspin_player is not None:
+            self.sendspin_player.pause_playback()
+            self._sendspin_state = "idle"
+            return self._update_state(MediaPlayerState.IDLE)
+
+        self.music_player.pause()
+        return self._update_state(MediaPlayerState.PAUSED)
+
+    def resume(self) -> MediaPlayerStateResponse:
+        """Resume LVA's music. If it has nothing to resume, play the Sendspin player. Also used for peripheral commands."""
+        self._log.debug("Executing PLAY / RESUME (Sendspin: %s, own music playing: %s, paused: %s)", self.sendspin_player is not None, self.music_player.is_playing, self.music_player.is_paused)
+        if self.sendspin_player is not None and not (self.music_player.is_playing or self.music_player.is_paused):
+            # Nothing of LVA to resume, so PLAY goes to Sendspin like on ESPHome devices; the next status poll reports the result
+            self.sendspin_player.play()
+            return self._get_state_message()
+
+        self.music_player.resume()
+        return self._update_state(MediaPlayerState.PLAYING)
+
+    def stop(self) -> MediaPlayerStateResponse:
+        """Stop LVA's music, or the Sendspin player if it is what plays. Also used for peripheral commands."""
+        self._log.debug("Executing STOP (Sendspin active: %s)", self._sendspin_is_active())
+        if self._sendspin_is_active() and self.sendspin_player is not None:
+            self.sendspin_player.stop()
+            self._sendspin_state = "idle"
+        else:
+            self.music_player.stop()
+        return self._update_state(MediaPlayerState.IDLE)
+
+    def set_volume(self, volume: float) -> None:
+        """
+        Set the volume of the players, save it and send it to a Sendspin player as its group volume. Also used for peripheral commands.
+        :param volume: Volume 0.0 to 1.0.
+        """
+        self._apply_volume(volume, persist=True)
+        if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
+            self._log.debug("Persisting volume to preferences")
+            self.server.state.persist_volume(self.volume)
+        else:
+            self._log.warning("Cannot persist volume - server.state not available")
+        if self.sendspin_player is not None:
+            self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
+            self.sendspin_player.set_volume(int(round(self.volume * 100)))
+
+    def on_sendspin_status(self, status: Optional[SendspinStatus]) -> None:
+        """
+        Mirror the Sendspin player into the entity. Called about once a second from the polling thread.
+        :param status: Status of the Sendspin player, None if it is unreachable.
+        """
+        previous = self._sendspin_state
+        self._sendspin_state = status.state if status is not None else "idle"
+        if time.monotonic() < self._sendspin_ignore_until:
+            self._sendspin_state = "idle"
+        if self._sendspin_state != previous:
+            self._log.debug("Sendspin state %s => %s (own music playing: %s, announcing: %s)", previous, self._sendspin_state, self.music_player.is_playing, self._announcing)
+
+        changed = False
+        if self._sendspin_state == "playing" and previous != "playing" and (self.music_player.is_playing or self.music_player.is_paused):
+            # Like on ESPHome devices, a source that starts replaces the active one
+            self._log.debug("Stopping LVA's music, Sendspin replaces it")
+            self.music_player.stop()
+
+        if not (self.music_player.is_playing or self.music_player.is_paused) and not self._announcing:
+            new_state = MediaPlayerState.PLAYING if self._sendspin_state == "playing" else MediaPlayerState.IDLE
+            changed = self._set_sendspin_playback_state(new_state)
+
+        if status is not None and self._sync_volume_from_sendspin(status):
+            changed = True
+
+        if changed:
+            self._broadcast_state([self._get_state_message()])
 
     def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
         self._log.debug("handle_message called with msg: %s", msg)
 
-        # Suppress warning for irrelevant NumberCommandRequest
-        if isinstance(msg, (NumberCommandRequest, SelectCommandRequest)):
-            return
-
         if isinstance(msg, MediaPlayerCommandRequest) and (msg.key == self.key):
             self._log.debug("MediaPlayerCommandRequest matched for this key")
 
-            if msg.has_media_url:
+            if msg.has_media_url and msg.media_url.startswith(SENDSPIN_URI_PREFIX):
+                self._play_sendspin_uri(msg.media_url)
+                yield self._get_state_message()
+
+            elif msg.has_media_url:
                 self._log.debug("Executing PLAY")
                 self._log.debug("Message has media URL: %s", msg.media_url)
                 announcement = msg.has_announcement and msg.announcement
@@ -248,43 +244,27 @@ class MediaPlayerEntity(ESPHomeEntity):
                 command = MediaPlayerCommand(msg.command)
 
                 if msg.command == MediaPlayerCommand.PAUSE:
-                    self._log.debug("Executing PAUSE")
-                    self.music_player.pause()
-                    yield self._update_state(MediaPlayerState.PAUSED)
+                    yield self.pause()
 
                 elif msg.command == MediaPlayerCommand.PLAY:
-                    self._log.debug("Executing PLAY / RESUME")
-                    self.music_player.resume()
-                    yield self._update_state(MediaPlayerState.PLAYING)
+                    yield self.resume()
 
                 elif command == MediaPlayerCommand.STOP:
-                    self._log.debug("Executing STOP")
-                    self.music_player.stop()
-                    yield self._update_state(MediaPlayerState.IDLE)
+                    yield self.stop()
 
                 elif command == MediaPlayerCommand.MUTE:
                     self._log.debug("Executing MUTE")
-                    if not self.muted:
-                        self.previous_volume = self.volume
-                        self.set_volume(0)
-                        self.muted = True
+                    self._set_muted(True)
                     yield self._update_state(self.state)
 
                 elif command == MediaPlayerCommand.UNMUTE:
                     self._log.debug("Executing UNMUTE")
-                    if self.muted:
-                        self.set_volume(self.previous_volume)
-                        self.muted = False
+                    self._set_muted(False)
                     yield self._update_state(self.state)
 
             elif msg.has_volume:
                 self._log.debug("Message has volume: %.2f", msg.volume)
-                self._apply_volume(msg.volume, persist=True)
-                if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
-                    self._log.debug("Persisting volume to preferences")
-                    self.server.state.persist_volume(self.volume)
-                else:
-                    self._log.warning("Cannot persist volume - server.state not available")
+                self.set_volume(msg.volume)
                 yield self._update_state(self.state)
 
         elif isinstance(msg, ListEntitiesRequest):
@@ -299,14 +279,20 @@ class MediaPlayerEntity(ESPHomeEntity):
         elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
             self._log.debug("SubscribeHomeAssistantStatesRequest received")
             yield self._get_state_message()
-        else:
-            self._log.warning("Unknown message type received: %s", type(msg))
 
     def _update_state(self, new_state: MediaPlayerState) -> MediaPlayerStateResponse:
         self._log.debug("SET NEW STATE: %s => %s", self.state, new_state)
         self._log.debug("SET NEW STATE: %s => %s", self.state.name, new_state.name)
         self.state = new_state
+        self._notify_peripherals()
         return self._get_state_message()
+
+    def _notify_peripherals(self) -> None:
+        """Tell the peripheral API that the media player state changed, which has no event of its own."""
+        state = getattr(self.server, "state", None)
+        api = getattr(state, "peripheral_api", None)
+        if api is not None:
+            api.refresh_status_sync()
 
     def _get_state_message(self) -> MediaPlayerStateResponse:
         return MediaPlayerStateResponse(
@@ -340,16 +326,159 @@ class MediaPlayerEntity(ESPHomeEntity):
         remember: bool = True,
     ) -> None:
         normalized = max(0.0, min(1.0, float(volume)))
+        volume_percent = int(round(normalized * 100))
 
-        self.set_volume(normalized)
+        self.music_player.set_volume(volume_percent)
+        self.announce_player.set_volume(volume_percent)
+        self.alarm_player.set_volume(volume_percent)
 
-        # self.volume = normalized
+        self.volume = normalized
 
         if remember:
             self.previous_volume = normalized
 
         if self._on_volume_changed and persist:
             self._on_volume_changed(normalized)
+
+    def _begin_announcement(self, done_callback: Optional[Callable[[], None]]) -> Callable[[], None]:
+        """
+        Duck the music and the alarm while an announcement plays and report ``announcing``.
+        :param done_callback: Callback of the announcement.
+        :return: The callback, extended to restore the volume and the state when the announcement is over.
+        """
+        self._announcing = True
+        self._ducked_music = self.music_player.is_playing and not self.music_player.is_paused
+        self._log.debug("Announcement starts (music playing: %s, paused: %s, Sendspin: %s)", self.music_player.is_playing, self.music_player.is_paused, self._sendspin_state)
+        if self._ducked_music:
+            self.music_player.duck(owner="media_announcement")
+        self.alarm_player.duck(owner="media_announcement")
+        if self.sendspin_player is not None:
+            self.sendspin_player.duck(owner="media_announcement")
+            self._ducked_sendspin = True
+
+        return lambda: call_all(self._announcement_finished, done_callback)
+
+    def _announcement_finished(self) -> None:
+        if not self._announcing:
+            return
+
+        self._announcing = False
+        self._log.debug("Announcement over, restoring (ducked music: %s, ducked Sendspin: %s)", self._ducked_music, self._ducked_sendspin)
+        if self._ducked_music:
+            self._ducked_music = False
+            self.music_player.unduck(owner="media_announcement")
+        self.alarm_player.unduck(owner="media_announcement")
+        if self._ducked_sendspin and self.sendspin_player is not None:
+            self._ducked_sendspin = False
+            self.sendspin_player.unduck(owner="media_announcement")
+
+        if self.music_player.is_paused:
+            new_state = MediaPlayerState.PAUSED
+        elif self.music_player.is_playing or self._sendspin_state == "playing":
+            new_state = MediaPlayerState.PLAYING
+        else:
+            new_state = MediaPlayerState.IDLE
+        self._broadcast_state([self._update_state(new_state)])
+
+    def _set_muted(self, muted: bool, forward: bool = True) -> None:
+        """
+        Mute or unmute the players. The volume before the mute is restored on unmute.
+        :param muted: True to mute.
+        :param forward: Also mute a Sendspin player. False when the change came from the Sendspin player.
+        """
+        if forward and self.sendspin_player is not None:
+            self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
+            self.sendspin_player.set_muted(muted)
+
+        if muted == self.muted:
+            return
+
+        if muted:
+            self.previous_volume = self.volume
+            self.volume = 0
+            self.music_player.set_volume(0)
+            self.announce_player.set_volume(0)
+            self.alarm_player.set_volume(0)
+        else:
+            self.volume = self.previous_volume
+            self.music_player.set_volume(int(self.volume * 100))
+            self.announce_player.set_volume(int(self.volume * 100))
+            self.alarm_player.set_volume(int(self.volume * 100))
+        self.muted = muted
+        if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
+            self.server.state.persist_volume(self.volume)
+
+    def _sendspin_is_active(self) -> bool:
+        """Whether Sendspin is what the entity currently plays: it plays and LVA's own music player does not."""
+        return self._sendspin_state == "playing" and not (self.music_player.is_playing or self.music_player.is_paused)
+
+    def _set_sendspin_playback_state(self, new_state: MediaPlayerState) -> bool:
+        """
+        Set the playback state that comes from the Sendspin player and tell the peripherals when playback starts.
+        :param new_state: The new state.
+        :return: True if the state changed.
+        """
+        if new_state == self.state:
+            return False
+
+        self._log.debug("Playback state from Sendspin: %s => %s", self.state.name, new_state.name)
+        self.state = new_state
+        self._notify_peripherals()
+        satellite = getattr(getattr(self.server, "state", None), "satellite", None)
+        if new_state == MediaPlayerState.PLAYING and satellite is not None:
+            satellite.emit_media_playing()
+        return True
+
+    def _stop_sendspin_for_music(self) -> None:
+        """Stop a playing Sendspin player, because music started from Home Assistant replaces it."""
+        player = self.sendspin_player
+        if player is None:
+            return
+
+        status = player.status()
+        if status is not None and status.state == "playing":
+            self._log.debug("Stopping the Sendspin player, music from Home Assistant replaces it")
+            player.stop()
+            self._sendspin_state = "idle"
+            self._sendspin_ignore_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
+
+    def _play_sendspin_uri(self, uri: str) -> None:
+        """
+        Handle a ``sendspin://`` media URL. Only ``sendspin://current`` is supported, it resumes the Sendspin player.
+        :param uri: The media URL from Home Assistant.
+        """
+        if self.sendspin_player is None:
+            self._log.warning("Ignoring %s: the Sendspin bridge is off (--enable-sendspin-bridge 0)", uri)
+        elif uri == f"{SENDSPIN_URI_PREFIX}current":
+            self._log.debug("Resuming the Sendspin player for %s", uri)
+            self.sendspin_player.play()
+        else:
+            self._log.warning("Ignoring %s: connecting to a Sendspin server is not supported, the player announces itself", uri)
+
+    def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
+        """
+        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it.
+        :param status: Status of the Sendspin player.
+        :return: True if the entity changed.
+        """
+        player = self.sendspin_player
+        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
+            return False
+
+        changed = False
+        if status.muted != self.muted:
+            self._log.debug("Taking over mute %s from Sendspin", status.muted)
+            self._set_muted(status.muted, forward=False)
+            changed = True
+
+        if status.volume is not None and not self.muted and status.volume != int(round(self.volume * 100)):
+            self._log.debug("Taking over group volume %d from Sendspin (was %d)", status.volume, int(round(self.volume * 100)))
+            self._apply_volume(status.volume / 100, persist=True)
+            if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
+                self.server.state.persist_volume(self.volume)
+            changed = True
+
+        return changed
 
 
 # -----------------------------------------------------------------------------
@@ -364,7 +493,12 @@ class MuteSwitchEntity(ESPHomeEntity):
         object_id: str,
         get_muted: Callable[[], bool],
         set_muted: Callable[[bool], None],
+        remote_unmute_enabled: bool = True,
     ) -> None:
+        """
+        A Mute switch in Home Assistant, or a read-only Mute status when remote unmute is disabled.
+        :param remote_unmute_enabled: Whether Home Assistant may change the mute. If False, the entity is a binary sensor and only a peripheral can unmute.
+        """
         ESPHomeEntity.__init__(self, server)
 
         self.key = key
@@ -372,6 +506,7 @@ class MuteSwitchEntity(ESPHomeEntity):
         self.object_id = object_id
         self._get_muted = get_muted
         self._set_muted = set_muted
+        self._remote_unmute_enabled = remote_unmute_enabled
         self._switch_state = self._get_muted()  # Sync internal state with actual muted value on init
 
     def update_set_muted(self, set_muted: Callable[[bool], None]) -> None:
@@ -386,26 +521,41 @@ class MuteSwitchEntity(ESPHomeEntity):
         # Sync internal switch state with the actual mute state.
         self._switch_state = self._get_muted()
 
+    def state_message(self) -> Union[SwitchStateResponse, BinarySensorStateResponse]:
+        """The current mute state, to send to Home Assistant."""
+        if self._remote_unmute_enabled:
+            return SwitchStateResponse(key=self.key, state=self._switch_state)
+        return BinarySensorStateResponse(key=self.key, state=self._switch_state)
+
     def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
-        if isinstance(msg, SwitchCommandRequest) and (msg.key == self.key):
+        if isinstance(msg, SwitchCommandRequest) and (msg.key == self.key) and self._remote_unmute_enabled:
             # User toggled the switch - update our internal state and trigger actions
             new_state = bool(msg.state)
             self._switch_state = new_state
             self._set_muted(new_state)
             # Return the new state immediately
-            yield SwitchStateResponse(key=self.key, state=self._switch_state)
+            yield self.state_message()
         elif isinstance(msg, ListEntitiesRequest):
-            yield ListEntitiesSwitchResponse(
-                object_id=self.object_id,
-                key=self.key,
-                name=self.name,
-                entity_category=EntityCategory.CONFIG,
-                icon="mdi:microphone-off",
-            )
+            if self._remote_unmute_enabled:
+                yield ListEntitiesSwitchResponse(
+                    object_id=self.object_id,
+                    key=self.key,
+                    name=self.name,
+                    entity_category=EntityCategory.CONFIG,
+                    icon="mdi:microphone-off",
+                )
+            else:
+                yield ListEntitiesBinarySensorResponse(
+                    object_id=self.object_id,
+                    key=self.key,
+                    name=self.name,
+                    entity_category=EntityCategory.DIAGNOSTIC,
+                    icon="mdi:microphone-off",
+                )
         elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
             # Always return our internal switch state
             self.sync_with_state()
-            yield SwitchStateResponse(key=self.key, state=self._switch_state)
+            yield self.state_message()
 
 
 class ThinkingSoundEntity(ESPHomeEntity):
@@ -713,12 +863,240 @@ class StopWordSensitivityNumberEntity(ESPHomeEntity):
             yield NumberStateResponse(key=self.key, state=self.value)
 
 
+class LEDLightEntity(ESPHomeEntity):
+    """RGB Light entity for peripheral LEDs.
+
+    The peripheral declares its capabilities (effects, RGB, brightness)
+    via the register_light command. When Home Assistant changes the
+    entity, on_changed fires so the peripheral API server can broadcast
+    a light_command event back to the peripheral, which applies the
+    new state to its hardware.
+    """
+
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        effects: Optional[List[str]] = None,
+        supports_rgb: bool = True,
+        supports_brightness: bool = True,
+        on_changed: Optional[Callable[[], None]] = None,
+        icon: str = "mdi:led-strip-variant",
+    ) -> None:
+        ESPHomeEntity.__init__(self, server)
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self.icon = icon
+        self._on_changed = on_changed
+        self.effects_list: List[str] = list(effects) if effects else []
+        self._supports_rgb = supports_rgb
+        self._supports_brightness = supports_brightness
+
+        # Off by default, matching the HA Voice PE LED Ring
+        # (restore_mode RESTORE_DEFAULT_OFF): the resting LEDs stay dark
+        # until the user turns the light on. Voice animations are driven
+        # separately by the peripheral and play regardless.
+        self.is_on: bool = False
+        # Match the HA Voice PE LED Ring initial state: a light blue at 66%
+        # brightness (red 9.4%, green 73.3%, blue 94.9%).
+        self.brightness: float = 0.66
+        self.red: float = 0.094
+        self.green: float = 0.733
+        self.blue: float = 0.949
+        # Default effect: first declared, or empty if none.
+        self.effect: str = self.effects_list[0] if self.effects_list else ""
+
+    def update_on_changed(self, on_changed: Optional[Callable[[], None]]) -> None:
+        self._on_changed = on_changed
+
+    def _color_mode(self) -> ColorMode:
+        if self._supports_rgb:
+            return ColorMode.RGB
+        if self._supports_brightness:
+            return ColorMode.BRIGHTNESS
+        return ColorMode.ON_OFF
+
+    def state_dict(self) -> dict:
+        """Payload for the light_command event.
+
+        Includes object_id so a peripheral that registered more than one
+        Light can route the event to the right hardware.
+        """
+        return {
+            "object_id": self.object_id,
+            "state": self.is_on,
+            "brightness": self.brightness,
+            "red": self.red,
+            "green": self.green,
+            "blue": self.blue,
+            "effect": self.effect,
+        }
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, LightCommandRequest) and msg.key == self.key:
+            changed = False
+            if msg.has_state:
+                self.is_on = bool(msg.state)
+                changed = True
+            if msg.has_brightness and self._supports_brightness:
+                self.brightness = max(0.0, min(1.0, float(msg.brightness)))
+                changed = True
+            if msg.has_rgb and self._supports_rgb:
+                self.red = max(0.0, min(1.0, float(msg.red)))
+                self.green = max(0.0, min(1.0, float(msg.green)))
+                self.blue = max(0.0, min(1.0, float(msg.blue)))
+                changed = True
+            if msg.has_effect:
+                requested = str(msg.effect)
+                if requested in self.effects_list:
+                    self.effect = requested
+                    changed = True
+            if changed and self._on_changed is not None:
+                self._on_changed()
+            yield self._state_response()
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesLightResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                supported_color_modes=[int(self._color_mode())],
+                effects=self.effects_list,
+                icon=self.icon,
+                entity_category=EntityCategory.CONFIG,
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            yield self._state_response()
+
+    def _state_response(self) -> LightStateResponse:
+        return LightStateResponse(
+            key=self.key,
+            state=self.is_on,
+            brightness=self.brightness,
+            color_mode=int(self._color_mode()),
+            color_brightness=self.brightness,
+            red=self.red,
+            green=self.green,
+            blue=self.blue,
+            effect=self.effect,
+        )
+
+
+class ButtonEventSensorEntity(ESPHomeEntity):
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+    ) -> None:
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self.event_types = ["single_press", "double_press", "triple_press", "long_press"]
+        self._current_event: Optional[str] = None
+        self._log = logging.getLogger(f"{self.__class__.__name__}[{self.key}]")
+
+    def update_state(self, event_type: str) -> None:
+        """Update the event state with a button press event."""
+        self._current_event = event_type
+        self._log.debug("Button event state updated: %s", event_type)
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesEventResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                device_class="button",
+                event_types=self.event_types,
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            # Wait until a press fires: yielding with an empty
+            # event_type makes HA reject the state and fail the
+            # whole ESPHome config entry to load.
+            if self._current_event:
+                yield self._get_state_message()
+
+    def _get_state_message(self) -> EventResponse:
+        return EventResponse(
+            key=self.key,
+            event_type=self._current_event or "",
+        )
+
+
+class ButtonLockEntity(ESPHomeEntity):
+    """Switch entity for disabling a peripheral's on-board buttons.
+
+    Registered by a peripheral via register_button_lock, mirroring the
+    opt-in pattern used by register_light. LVA only exposes the switch
+    in Home Assistant and owns its state; it has no opinion on what
+    "locked" means for the hardware. When Home Assistant changes the
+    switch, on_changed fires so the peripheral API server can broadcast
+    a button_lock_changed event back to the peripheral, which decides
+    whether to keep executing button-triggered commands.
+    """
+
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        get_locked: Callable[[], bool],
+        set_locked: Callable[[bool], None],
+        icon: str = "mdi:button-pointer",
+    ) -> None:
+        ESPHomeEntity.__init__(self, server)
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self.icon = icon
+        self._get_locked = get_locked
+        self._set_locked = set_locked
+        self._switch_state = self._get_locked()  # Sync internal state with actual value on init
+
+    def update_get_locked(self, get_locked: Callable[[], bool]) -> None:
+        self._get_locked = get_locked
+
+    def update_set_locked(self, set_locked: Callable[[bool], None]) -> None:
+        self._set_locked = set_locked
+
+    def sync_with_state(self) -> None:
+        self._switch_state = self._get_locked()
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, SwitchCommandRequest) and (msg.key == self.key):
+            new_state = bool(msg.state)
+            self._switch_state = new_state
+            self._set_locked(new_state)
+            yield SwitchStateResponse(key=self.key, state=self._switch_state)
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesSwitchResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                entity_category=EntityCategory.CONFIG,
+                icon=self.icon,
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield SwitchStateResponse(key=self.key, state=self._switch_state)
+
+
 # Backward compatibility export aliases
 __all__ = [
     "ESPHomeEntity",
     "MediaPlayerEntity",
     "MuteSwitchEntity",
     "ThinkingSoundEntity",
+    "LEDLightEntity",
+    "ButtonEventSensorEntity",
+    "ButtonLockEntity",
     "WakeWord1SensitivityNumberEntity",
     "WakeWord2SensitivityNumberEntity",
     "StopWordSensitivityNumberEntity",
