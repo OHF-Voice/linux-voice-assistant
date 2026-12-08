@@ -399,9 +399,10 @@ The peripheral API has no authentication. By default it is bound to `127.0.0.1` 
   - If the interface has **no address** yet, or moving fails, LVA tries again after 1 s, then 2 s, 4 s and so on up to every 60 s, until it succeeds. Without mDNS (`--enable-zeroconf 0`) only the listener moves.
   - With `--host` the address is fixed by the user and is never checked or replaced.
   - A connection that is still open when the address changes is not closed by the move, keepalive ends it if it is dead.
-- When Home Assistant **reconnects** (for example after a restart), settings and entities are kept. Playback is not interrupted as long as at least one client is still connected.
+- When Home Assistant **reconnects** (for example after a restart), settings and entities are kept. Playback is not interrupted as long as at least one client is still connected. When a client disconnects while others stay connected (for example an overlapping reconnect of Home Assistant), the most recently connected remaining client takes over, and the wake word keeps working.
 - When the **last** client disconnects, LVA **stops music and assistant playback** and goes idle. A Sendspin player is not stopped, see [Sendspin player](#sendspin-player). It keeps waiting for Home Assistant to reconnect. A ringing timer is the exception: its alarm player is not stopped and it keeps ringing, see [Timers](#timers).
-- Peripherals are told when Home Assistant is connected (`zeroconf` event with status `connected`) and when it is lost (`disconnected`).
+- Peripherals are told when Home Assistant is connected (`zeroconf` event with status `connected`) and that it is lost (`disconnected`) only when the **last** client disconnects. Another client that connects or disconnects while Home Assistant stays connected does not make LVA report a disconnect (peripheral API version 2: `lva_status` stays `connected`).
+- Every connection is logged at debug level with the address of the client and the number of open connections: when it connects, when it authenticates, when it disconnects (with the reason), and which client starts the voice pipelines afterwards.
 
 ---
 

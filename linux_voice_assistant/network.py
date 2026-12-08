@@ -138,6 +138,17 @@ def apply_keepalive(sock: Optional[socket.socket], settings: KeepaliveSettings =
     return result
 
 
+def describe_peer(peername: object) -> str:
+    """
+    Name a client connection for the log.
+    :param peername: The ``peername`` of the transport: a tuple that starts with host and port, or None.
+    :return: ``host:port``, or ``unknown`` when the transport has no address.
+    """
+    if isinstance(peername, tuple) and len(peername) >= 2:
+        return f"{peername[0]}:{peername[1]}"
+    return "unknown"
+
+
 def changed_address(*, bound_ip: str, observed_ip: Optional[str]) -> Optional[str]:
     """
     Return the address to move to, if the interface does not have the bound one any more.
