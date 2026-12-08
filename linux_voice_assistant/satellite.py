@@ -44,11 +44,9 @@ from aioesphomeapi.model import (
 from google.protobuf import message
 
 from .api_server import APIServer
-from .audio_sinks import list_pulse_sinks, sink_label, sink_label_map, sink_to_mpv_device
 from .entity import (
     SENDSPIN_URI_PREFIX,
     ActiveVoicePipelineSensorEntity,
-    AudioOutputSinkEntity,
     ButtonEventSensorEntity,
     ButtonLockEntity,
     LEDLightEntity,
@@ -68,6 +66,7 @@ from .peripheral_api import LVAEvent
 from .pipeline import StandardPipeline, VoicePipeline
 from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline, warn_if_placeholder
 from .pipeline.wake_word_verification import WakeWordVerificationPipeline
+from .player.output_selects import attach_output_device_selects, refresh_output_devices
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word.detection import stored_slot_sensitivities
 from .wake_word.download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
@@ -376,7 +375,7 @@ class VoiceSatelliteProtocol(APIServer):
         active_pipeline_sensor.server = self
         active_pipeline_sensor.update_get_active(self._get_active_voice_pipeline_name)
 
-        self._attach_audio_output_sink_entity()
+        attach_output_device_selects(self.state, self)
 
         # NOTE: ButtonEventSensorEntity is NOT created here unconditionally.
         # It is only materialised when a peripheral sends the register_button
@@ -412,6 +411,7 @@ class VoiceSatelliteProtocol(APIServer):
         self._keep_music_on_disconnect = False
         self._disconnect_event = asyncio.Event()
         self._time_requests: Optional[asyncio.Task] = None
+        self._output_device_refresh: Optional[asyncio.Task] = None
 
     # ------------------------------------------------------------------
     # Peripheral API helper
@@ -601,56 +601,6 @@ class VoiceSatelliteProtocol(APIServer):
     # ------------------------------------------------------------------
     # Mute / thinking sound
     # ------------------------------------------------------------------
-
-    def _attach_audio_output_sink_entity(self) -> None:
-        """Create the Audio Output Sink select or reattach it to this connection, with the sinks found now."""
-        label_map = sink_label_map(list_pulse_sinks(), self.state.audio_output_sink)
-        options = list(label_map.keys())
-
-        if self.state.audio_output_sink_entity is None:
-            self.state.audio_output_sink_entity = AudioOutputSinkEntity(
-                server=self,
-                key=len(self.state.entities),
-                name="Audio Output Sink",
-                object_id="audio_output_sink",
-                get_value=lambda: sink_label(self.state.audio_output_sink),
-                set_value=self._set_audio_output_sink,
-                options=options,
-            )
-            self.state.entities.append(self.state.audio_output_sink_entity)
-        elif self.state.audio_output_sink_entity not in self.state.entities:
-            self.state.entities.append(self.state.audio_output_sink_entity)
-
-        entity = self.state.audio_output_sink_entity
-        entity.server = self
-        entity.update_get_value(lambda: sink_label(self.state.audio_output_sink))
-        entity.update_set_value(self._set_audio_output_sink)
-        entity.update_options(options)
-        entity.sync_with_state()
-
-    def _set_audio_output_sink(self, label: str) -> None:
-        """
-        Switch the players to the sink chosen in Home Assistant and store it.
-        :param label: Label of the sink as offered by the Audio Output Sink select.
-        """
-        label_map = sink_label_map(list_pulse_sinks(), self.state.audio_output_sink)
-        if label not in label_map:
-            _LOGGER.warning("Audio output sink %r not found, keeping %r (sinks: %s)", label, self.state.audio_output_sink, list(label_map.keys()))
-            return
-
-        sink = label_map[label]
-        if sink == self.state.audio_output_sink:
-            _LOGGER.debug("Audio output sink %r is already active", label)
-            return
-        device = sink_to_mpv_device(sink) or self.state.default_audio_output_device
-        _LOGGER.info("Switching the audio output to %r (sink %s, mpv device %s)", label, sink, device)
-        self.state.tts_player.set_audio_device(device)
-        self.state.alarm_player.set_audio_device(device)
-        if self.state.music_follows_audio_output:
-            self.state.music_player.set_audio_device(device)
-        else:
-            _LOGGER.debug("Music player stays on --music-output-device")
-        self.state.persist_audio_output_sink(sink)
 
     def _set_thinking_sound_enabled(self, new_state: bool) -> None:
         self.state.thinking_sound_enabled = bool(new_state)
@@ -904,6 +854,8 @@ class VoiceSatelliteProtocol(APIServer):
         if self not in self.state.connections:
             self.state.connections.append(self)
         _LOGGER.debug("Client %s connected, it now starts the voice pipelines (%d connection(s) open)", self._peer, len(self.state.connections))
+        if self._loop is not None:
+            self._output_device_refresh = self._loop.create_task(refresh_output_devices(self.state))
 
     # ------------------------------------------------------------------
     # Connection lifecycle
@@ -916,6 +868,9 @@ class VoiceSatelliteProtocol(APIServer):
         if self._time_requests is not None:
             self._time_requests.cancel()
             self._time_requests = None
+        if self._output_device_refresh is not None:
+            self._output_device_refresh.cancel()
+            self._output_device_refresh = None
         self._voice_subscription_flags = None
         self._run_open = False
         self._pipeline.reset()

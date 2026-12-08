@@ -146,34 +146,47 @@ class TestCheckOutputDevices:
         """Importing soundcard connects to PulseAudio, which is absent on CI runners."""
         monkeypatch.setitem(sys.modules, "soundcard", MagicMock())
 
-    def _check(self, monkeypatch, devices, result):
+    def _check(self, devices, output_devices):
         from linux_voice_assistant import __main__ as main_module
 
-        lister = MagicMock(return_value=result)
-        monkeypatch.setattr(main_module, "list_output_devices", lister)
-        main_module._check_output_devices(devices)  # pylint: disable=protected-access
-        return lister
+        main_module._check_output_devices(devices, output_devices)  # pylint: disable=protected-access
 
-    def test_known_devices_pass(self, monkeypatch):
-        lister = self._check(monkeypatch, ["pulse/e2e_speaker", "pulse"], OutputDeviceList(devices=DEVICES, step="list read"))
+    def test_known_devices_pass(self):
+        self._check(["pulse/e2e_speaker", "pulse"], DEVICES)
 
-        lister.assert_called_once()
+    def test_no_devices_set_needs_no_list(self, caplog):
+        with caplog.at_level(logging.WARNING):
+            self._check([], None)
 
-    def test_no_devices_set_skips_mpv(self, monkeypatch):
-        lister = self._check(monkeypatch, [], OutputDeviceList(devices=DEVICES, step="list read"))
+        assert not caplog.messages
 
-        lister.assert_not_called()
-
-    def test_unknown_device_exits_with_the_list(self, monkeypatch, caplog):
+    def test_unknown_device_exits_with_the_list(self, caplog):
         with caplog.at_level(logging.ERROR), pytest.raises(SystemExit) as exit_info:
-            self._check(monkeypatch, ["pulse/missing"], OutputDeviceList(devices=DEVICES, step="list read"))
+            self._check(["pulse/missing"], DEVICES)
 
         assert exit_info.value.code == 1
         assert "Audio output device 'pulse/missing' not found." in caplog.messages
         assert "  [1] pulse/e2e_speaker: E2E Speaker" in caplog.messages
 
-    def test_missing_list_starts_without_the_check(self, monkeypatch, caplog):
+    def test_missing_list_starts_without_the_check(self, caplog):
         with caplog.at_level(logging.WARNING):
-            self._check(monkeypatch, ["pulse/e2e_speaker"], OutputDeviceList(devices=None, step="read audio-device-list"))
+            self._check(["pulse/e2e_speaker"], None)
 
         assert "Cannot check the audio output devices ['pulse/e2e_speaker'], starting without the check" in caplog.messages
+
+
+class TestReadOutputDevices:
+    @pytest.fixture(autouse=True)
+    def _stub_soundcard(self, monkeypatch):
+        """Importing soundcard connects to PulseAudio, which is absent on CI runners."""
+        monkeypatch.setitem(sys.modules, "soundcard", MagicMock())
+
+    def test_asks_mpv(self, monkeypatch):
+        from linux_voice_assistant import __main__ as main_module
+
+        result = OutputDeviceList(devices=DEVICES, step="list read")
+        lister = MagicMock(return_value=result)
+        monkeypatch.setattr(main_module, "list_output_devices", lister)
+
+        assert main_module._read_output_devices() is result  # pylint: disable=protected-access
+        lister.assert_called_once()

@@ -187,6 +187,6 @@ class TestSetAudioDevice:
         player.set_audio_device("pulse/alsa_output.usb")
         player._mpv.__setitem__.assert_called_with("audio-device", "pulse/alsa_output.usb")
 
-    def test_none_means_automatic_output(self, player):
-        player.set_audio_device(None)
+    def test_empty_means_automatic_output(self, player):
+        player.set_audio_device("")
         player._mpv.__setitem__.assert_called_with("audio-device", "auto")

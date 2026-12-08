@@ -17,7 +17,6 @@ from aioesphomeapi.api_pb2 import NumberStateResponse  # type: ignore  # pylint:
 from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
-from .audio_sinks import startup_audio_output
 from .encryption import encryption_key_path, read_or_create_encryption_key
 from .microphone import (
     MicrophoneActivity,
@@ -34,7 +33,8 @@ from .mpv_player import MpvMediaPlayer
 from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
 from .pipeline.choice import stored_pipeline_choice
-from .player.output_devices import list_output_devices, output_device_exists
+from .player.output_choice import music_player_device, startup_music_output_device, startup_output_device
+from .player.output_devices import OutputDevice, OutputDeviceList, list_output_devices, output_device_exists
 from .satellite import VoiceSatelliteProtocol
 from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
 from .startup_paths import check_paths, log_path_errors, required_paths
@@ -392,9 +392,7 @@ async def main() -> None:
         return
 
     if args.list_output_devices:
-        from mpv import MPV
-
-        output_devices = list_output_devices(MPV).devices
+        output_devices = _read_output_devices().devices
         if output_devices is None:
             sys.exit(1)
         print("Audio output devices:")
@@ -498,7 +496,8 @@ async def main() -> None:
         _exit_with_input_devices()
 
     # Validate output devices, mpv silently accepts unknown names
-    _check_output_devices([device for device in (args.audio_output_device, args.music_output_device) if device])
+    output_devices = _read_output_devices().devices
+    _check_output_devices([device for device in (args.audio_output_device, args.music_output_device) if device], output_devices)
 
     # Load available wake words
     wake_word_root = Path(args.wake_word_root_dir)
@@ -598,7 +597,8 @@ async def main() -> None:
         preferences.stop_word_sensitivity, preferences.wake_word_1_sensitivity, preferences.wake_word_2_sensitivity = sensitivities
         preferences.save(preferences_path)
 
-    audio_output = startup_audio_output(args.audio_output_device, preferences.audio_output_sink)
+    audio_output_device = startup_output_device(args.audio_output_device, preferences.audio_output_device, output_devices)
+    music_output_device = startup_music_output_device(args.music_output_device, preferences.music_output_device, output_devices)
     sendspin_player, sendspin_stream_ducker = create_sendspin_player(args.enable_sendspin_bridge == 1, args.sendspin_control_dir, args.sendspin_player_duck_mode, preferences)
 
     state = ServerState(
@@ -614,9 +614,9 @@ async def main() -> None:
         wake_words=wake_models,
         active_wake_words=set(wake_word_slots),
         stop_word=stop_model,
-        music_player=MpvMediaPlayer(device=args.music_output_device or audio_output.device, name="music", duck_mode=args.mpv_player_duck_mode),
-        tts_player=MpvMediaPlayer(device=audio_output.device, name="tts"),
-        alarm_player=MpvMediaPlayer(device=audio_output.device, name="alarm"),
+        music_player=MpvMediaPlayer(device=music_player_device(music_output_device, audio_output_device), name="music", duck_mode=args.mpv_player_duck_mode),
+        tts_player=MpvMediaPlayer(device=audio_output_device, name="tts"),
+        alarm_player=MpvMediaPlayer(device=audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
         wakeup_sound=args.wakeup_sound,
         timer_finished_sound=args.timer_finished_sound,
@@ -631,9 +631,12 @@ async def main() -> None:
         continue_conversation_sound=args.continue_conversation_sound,
         continue_conversation_sound_enabled=args.enable_continue_conversation_sound == 1,
         preferences=preferences,
-        audio_output_sink=audio_output.sink,
-        default_audio_output_device=audio_output.default_device,
-        music_follows_audio_output=not args.music_output_device,
+        audio_output_device=audio_output_device,
+        configured_audio_output_device=args.audio_output_device,
+        output_devices=output_devices,
+        output_device_lister=_read_output_devices,
+        music_output_device=music_output_device,
+        configured_music_output_device=args.music_output_device,
         preferences_path=preferences_path,
         timers=TimerList.from_dicts(preferences.timers),
         refractory_seconds=args.refractory_seconds,
@@ -818,16 +821,21 @@ async def main() -> None:
 
 
 # -----------------------------------------------------------------------------
-def _check_output_devices(devices: List[str]) -> None:
+def _read_output_devices() -> OutputDeviceList:
+    """Ask mpv for its audio output devices (blocking, at most the time limit of :py:func:`list_output_devices`)."""
+    from mpv import MPV
+
+    return list_output_devices(MPV)
+
+
+def _check_output_devices(devices: List[str], output_devices: Optional[List[OutputDevice]]) -> None:
     """
     Exit with status 1 if mpv does not know one of the output devices. Skips the check with a warning if mpv does not report its devices.
     :param devices: Device names of --audio-output-device and --music-output-device that are set.
+    :param output_devices: Devices mpv reported, None if it did not report them.
     """
     if not devices:
         return
-    from mpv import MPV
-
-    output_devices = list_output_devices(MPV).devices
     if output_devices is None:
         _LOGGER.warning("Cannot check the audio output devices %s, starting without the check", devices)
         return

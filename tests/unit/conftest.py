@@ -95,7 +95,6 @@ def _build_satellite(state):
         patch("linux_voice_assistant.satellite.WakeWord1SensitivityNumberEntity", MagicMock()),
         patch("linux_voice_assistant.satellite.WakeWord2SensitivityNumberEntity", MagicMock()),
         patch("linux_voice_assistant.satellite.StopWordSensitivityNumberEntity", MagicMock()),
-        patch("linux_voice_assistant.satellite.list_pulse_sinks", return_value=[]),
     ):
         from linux_voice_assistant.satellite import VoiceSatelliteProtocol
 

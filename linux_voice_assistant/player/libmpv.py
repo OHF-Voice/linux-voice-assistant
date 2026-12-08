@@ -127,10 +127,10 @@ class LibMpvPlayer(AudioPlayer):
             self._mpv.pause = False
             self._set_state(PlayerState.PLAYING)
 
-    def set_audio_device(self, device: Optional[str]) -> None:
+    def set_audio_device(self, device: str) -> None:
         """
         Switch the audio output device.
-        :param device: mpv device name, None for mpv's automatic output.
+        :param device: mpv device name, empty for mpv's automatic output.
         """
         self._log.debug("set_audio_device(%s) called", device)
         with self._state_lock:

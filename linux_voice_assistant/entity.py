@@ -795,8 +795,8 @@ class MicSettingEntity(ESPHomeEntity):
 # -----------------------------------------------------------------------------
 
 
-class AudioOutputSinkEntity(ESPHomeEntity):
-    """Select of the PulseAudio/PipeWire output sink of the players (Audio Output Sink)."""
+class OutputDeviceSelectEntity(ESPHomeEntity):
+    """Select of an output device of the players (Audio Output Device, Music Output Device)."""
 
     def __init__(
         self,
@@ -807,13 +807,14 @@ class AudioOutputSinkEntity(ESPHomeEntity):
         get_value: Callable[[], str],
         set_value: Callable[[str], None],
         options: List[str],
-        icon: str = "mdi:speaker-wireless",
+        icon: str,
     ) -> None:
         """
         Create the select.
-        :param get_value: Returns the label of the active sink.
-        :param set_value: Switches to the sink of the given label.
-        :param options: Labels of the sinks, ``default`` first.
+        :param get_value: Returns the active option.
+        :param set_value: Switches to the given option.
+        :param options: Options offered in Home Assistant, mpv device names.
+        :param icon: Icon shown in Home Assistant.
         """
         ESPHomeEntity.__init__(self, server)
         self.key = key
@@ -826,11 +827,11 @@ class AudioOutputSinkEntity(ESPHomeEntity):
         self._state = self._get_value()
 
     def sync_with_state(self) -> None:
-        """Sync internal state with the active sink."""
+        """Sync internal state with the active device."""
         self._state = self._get_value()
 
     def update_options(self, options: List[str]) -> None:
-        """Replace the labels offered in Home Assistant. Home Assistant reads them on the next connection."""
+        """Replace the devices offered. Home Assistant reads them when it lists the entities, usually on its next connection."""
         self.options = options
 
     def update_get_value(self, get_value: Callable[[], str]) -> None:
@@ -1265,7 +1266,7 @@ __all__ = [
     "WakeWord1SensitivityNumberEntity",
     "WakeWord2SensitivityNumberEntity",
     "StopWordSensitivityNumberEntity",
-    "AudioOutputSinkEntity",
+    "OutputDeviceSelectEntity",
     # Old class names for backward compatibility
     "WakeWordSensitivityNumberEntity",
     "SecondWakeWordSensitivityNumberEntity",
