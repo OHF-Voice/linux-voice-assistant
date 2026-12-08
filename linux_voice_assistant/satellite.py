@@ -66,6 +66,7 @@ from .home_assistant_time import check_clock_offset, clock_offset, request_time_
 from .models import DetectionResult, ServerState
 from .network import describe_peer
 from .peripheral_api import LVAEvent
+from .pipeline_stop import PipelineStop, pipeline_stop
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word.wake_word_detection import has_active_wake_word, stored_slot_sensitivities
@@ -372,6 +373,12 @@ class VoiceSatelliteProtocol(APIServer):
         self._wake_word_phrase = ""
         self._processing = False
         self._pipeline_active = False
+        # LVA asked Home Assistant to start a run that has not ended yet; a stop then aborts it in Home Assistant.
+        self._run_requested = False
+        # The run was aborted by a stop, so its remaining events are ignored until the next run starts.
+        self._run_aborted = False
+        # LVA waits before listening for the answer to a follow-up question.
+        self._follow_up_pending = False
         self._external_wake_words: Dict[str, VoiceAssistantExternalWakeWord] = {}
         # Set when LVA closes the connection itself to make Home Assistant read the wake word list again; music keeps playing then.
         self._keep_music_on_disconnect = False
@@ -631,7 +638,14 @@ class VoiceSatelliteProtocol(APIServer):
     def handle_voice_event(self, event_type: VoiceAssistantEventType, data: Dict[str, str]) -> None:
         _LOGGER.info("Voice event: type=%s, data=%s", event_type.name, data)
 
+        if self._run_aborted and event_type != VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START:
+            _LOGGER.debug("Ignoring voice event %s of the run that was stopped", event_type.name)
+            if event_type == VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END:
+                self._run_aborted = False
+            return
+
         if event_type == VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START:
+            self._run_aborted = False
             self._tts_url = data.get("url")
             self._tts_played = False
             self._run_taken_by_other = False
@@ -689,6 +703,7 @@ class VoiceSatelliteProtocol(APIServer):
 
         elif event_type == VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END:
             self._is_streaming_audio = False
+            self._run_requested = False
             if not self._tts_played:
                 self._pipeline_active = False
                 # The pipeline ended sound is for the user's own run, not one another satellite answers
@@ -920,15 +935,15 @@ class VoiceSatelliteProtocol(APIServer):
     def _start_audio_streaming(self, wake_word_phrase: str) -> None:
         """Start streaming audio during wake sound detection."""
         _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s'", wake_word_phrase)
-        self.send_messages([_pipeline_start_request(wake_word_phrase)])
-        self._is_streaming_audio = True
+        self._request_run(wake_word_phrase)
         self._emit(LVAEvent.LISTENING)
 
     def _on_wakeup_sound_finished(self, wake_word_phrase: str) -> None:
-        """Callback invoked when the wakeup chime finishes; begin STT streaming."""
+        """Callback invoked when the wakeup chime finishes or is stopped; begin STT streaming unless the pipeline was stopped meanwhile."""
+        if self._skip_listening_after_sound("wakeup sound"):
+            return
         _LOGGER.debug("Wakeup sound finished, sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s'", wake_word_phrase)
-        self.send_messages([_pipeline_start_request(wake_word_phrase)])
-        self._is_streaming_audio = True
+        self._request_run(wake_word_phrase)
         self._emit(LVAEvent.LISTENING)
 
     def start_listening(self) -> None:
@@ -962,20 +977,35 @@ class VoiceSatelliteProtocol(APIServer):
         )
 
     def _on_start_listening_sound_finished(self) -> None:
-        """Callback invoked when the start-listening chime finishes; begin STT streaming."""
+        """Callback invoked when the start-listening chime finishes or is stopped; begin STT streaming unless the pipeline was stopped meanwhile."""
+        if self._skip_listening_after_sound("start-listening sound"):
+            return
         _LOGGER.debug("Start-listening sound finished, sending VoiceAssistantRequest to Home Assistant with an empty wake_word_phrase")
-        self.send_messages([_pipeline_start_request("")])
-        self._is_streaming_audio = True
+        self._request_run("")
         self._emit(LVAEvent.LISTENING)
 
     def stop_listening(self) -> None:
-        """End the active pipeline: cut off a spoken reply or announcement and finish as if it had ended. Ringing timers are not touched."""
+        """
+        End the active pipeline in any phase. Ringing timers are not touched.
+
+        While a reply or announcement plays it is cut off and the conversation finishes as if it had ended (a follow-up question
+        is still asked). While LVA plays the wake or start-listening sound, listens or waits for Home Assistant, the run is aborted
+        in Home Assistant and the assistant goes idle. In the pause before a follow-up question the follow-up is skipped.
+        """
+        stop = pipeline_stop(run_requested=self._run_requested and self._pipeline_active, reply_started=self._tts_played, follow_up_pending=self._follow_up_pending)
         self._pipeline_active = False
+        self._follow_up_pending = False
         self.state.stop_word_requests.release(_STOP_WORD_OWNER)
-        # tts_player.stop() invokes the done_callback (_tts_finished),
+        if stop == PipelineStop.ABORT_RUN:
+            self._abort_run()
+        # tts_player.stop() invokes the done_callback (_tts_finished or the callback of a sound),
         # so we don't call _tts_finished() again explicitly.
         self.state.tts_player.stop()
-        _LOGGER.debug("TTS response stopped manually")
+        if stop != PipelineStop.STOP_PLAYBACK:
+            self._continue_conversation = False
+            self.unduck()
+            self._emit(LVAEvent.IDLE)
+        _LOGGER.debug("Pipeline stopped manually (%s)", stop.value)
 
     # ------------------------------------------------------------------
     # TTS
@@ -1014,10 +1044,15 @@ class VoiceSatelliteProtocol(APIServer):
             # Keep pipeline active during the settle delay so the mic stays closed
             # and does not capture the tail end of the TTS audio from the speaker.
             self._pipeline_active = True
+            self._follow_up_pending = True
             self._emit(LVAEvent.LISTENING)
             _LOGGER.debug("Continuing conversation after %.2fs settle delay", self.state.continue_conversation_delay)
 
             def _start_continued_conversation() -> None:
+                if not self._follow_up_pending:
+                    _LOGGER.debug("Skipping continued conversation: the pipeline was stopped during the settle delay")
+                    return
+                self._follow_up_pending = False
                 if self.state.muted:
                     _LOGGER.debug("Skipping continued conversation: muted")
                     self._pipeline_active = False
@@ -1062,14 +1097,43 @@ class VoiceSatelliteProtocol(APIServer):
     def _send_continued_conversation_request(self) -> None:
         """Ask Home Assistant to listen for the answer to a follow-up question."""
         _LOGGER.debug("Sending VoiceAssistantRequest to Home Assistant with wake_word_phrase '%s' (continued conversation)", self._wake_word_phrase)
-        self.send_messages([_pipeline_start_request(self._wake_word_phrase)])
-        self._is_streaming_audio = True
+        self._request_run(self._wake_word_phrase)
         _LOGGER.debug("Continued conversation started")
 
     def _pipeline_ended_sound_finished(self) -> None:
         self._pipeline_active = False
         self.unduck()
         self._emit(LVAEvent.IDLE)
+
+    def _request_run(self, wake_word_phrase: str) -> None:
+        """
+        Ask Home Assistant to start a run and stream the microphone to it.
+        :param wake_word_phrase: Name of the wake word that started the conversation, empty if none did.
+        """
+        self.send_messages([_pipeline_start_request(wake_word_phrase)])
+        self._run_requested = True
+        self._is_streaming_audio = True
+
+    def _abort_run(self) -> None:
+        """Stop streaming and abort the open run in Home Assistant, so it neither processes the speech nor answers."""
+        _LOGGER.debug("Aborting the run in Home Assistant (streaming audio: %s)", self._is_streaming_audio)
+        self._is_streaming_audio = False
+        self._run_requested = False
+        self._run_aborted = True
+        self.send_messages([VoiceAssistantRequest(start=False)])
+
+    def _skip_listening_after_sound(self, sound: str) -> bool:
+        """
+        Finish the conversation instead of listening if the pipeline was stopped while the sound played.
+        :param sound: Name of the sound for the log.
+        :return: True if listening is skipped.
+        """
+        if self._pipeline_active:
+            return False
+        _LOGGER.debug("Skipping listening after the %s: the pipeline was stopped while it played", sound)
+        self.unduck()
+        self._emit(LVAEvent.IDLE)
+        return True
 
     # ------------------------------------------------------------------
     # Ducking
@@ -1121,6 +1185,9 @@ class VoiceSatelliteProtocol(APIServer):
         self._continue_conversation = False
         self._announce_ducking = False
         self._pipeline_active = False
+        self._run_requested = False
+        self._run_aborted = False
+        self._follow_up_pending = False
 
         # Deregister this connection.
         if self in self.state.connections:

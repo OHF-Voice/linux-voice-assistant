@@ -53,6 +53,7 @@ def test_streaming_start_sends_volume_multiplier_one(tmp_path):
 def test_start_after_wake_sound_sends_volume_multiplier_one(tmp_path):
     sat = make_satellite(tmp_path)
     sat.send_messages = MagicMock()
+    sat._pipeline_active = True
 
     sat._on_wakeup_sound_finished("Hey Jarvis")
 
@@ -62,6 +63,7 @@ def test_start_after_wake_sound_sends_volume_multiplier_one(tmp_path):
 def test_start_after_button_sends_volume_multiplier_one(tmp_path):
     sat = make_satellite(tmp_path)
     sat.send_messages = MagicMock()
+    sat._pipeline_active = True
 
     sat._on_start_listening_sound_finished()
 
