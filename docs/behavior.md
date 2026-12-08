@@ -22,6 +22,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [Volume](#volume)
 - [Directories and files at startup](#directories-and-files-at-startup)
   - [Docker Compose version](#docker-compose-version)
+- [Version](#version)
 - [Microphone failure](#microphone-failure)
 - [Peripheral API versions](#peripheral-api-versions)
 - [Connection to Home Assistant](#connection-to-home-assistant)
@@ -402,6 +403,25 @@ If a path cannot be used, LVA logs one error per path, then one error saying tha
 | older than the image supports, or not a number | The container logs an error and exits with status 1 before LVA starts. |
 
 **Compose version 1.** Its volume for downloaded wake words is mounted at `/app/local`, and its `fix-permissions` service does not give LVA write access to `/app/wakewords/downloaded`, so LVA would stop with a path error (see above). With compose version 1, no `WAKE_WORD_ROOT_DIR`, `/app/wakewords/downloaded` not writable and `/app/local` writable, the image instead builds a wake word root in `/tmp/lva-wakewords`: `internal` and `custom` point to the directories in `/app/wakewords`, `downloaded` points to the volume at `/app/local`. Wake words that 1.1.18 or older downloaded from Home Assistant (`/app/local/external_wake_words`) are copied to `/app/local/microwakeword`, unless a file of the same name is already there, so they are found again without a new download. They are copied, not moved, so an older image still finds them. The image logs a warning with the number of copied files. The Sendspin control directory is not mounted by compose version 1, so the Sendspin bridge has no control socket there.
+
+---
+
+## Version
+
+LVA logs its version at startup (`Version: <version>`) and reports it to Home Assistant as the version of the device (`project_version` of the ESPHome device info). It is the version of the installed `linux-voice-assistant` package. setuptools-scm derives it from the Git tags when the package is installed (`[tool.setuptools_scm]` in `pyproject.toml`): on a tag it is the version of the tag, on a later commit it is the next version with the number of commits since the tag and the commit.
+
+| Where LVA runs | Version, for example |
+|---|---|
+| Release image (tag `v2.1.1`, `v1.3.0-alpha1`) | `2.1.1`, `1.3.0a1` |
+| `nightly` image (11 commits after `v2.1.1`) | `2.1.2.dev11+g572dec1` |
+| Image of pull request 319 | `2.1.2.dev3+gabc1234.pr319` |
+| Bare metal, installed with `./script/setup` | Version of the checkout when it was installed. Uncommitted changes add `.d<date>` (`2.1.2.dev11+g572dec1.d20261208`). |
+| `docker-compose.dev.yml` | Version of the checkout when the `venv` service installed the package (at every start), read from the `.git` of the checkout, which is mounted read-only, and marked with `development` (`2.1.2.dev26+g9d24569.development`, on a tag `2.1.1+development`). Uncommitted changes add no date. |
+| `docker-compose.dev.yml` in a git worktree (its `.git` is only a file pointing to a path of the host) | `0+development` |
+| An image built without the build argument `VERSION`, a checkout without Git | `0+unknown` |
+| Package not installed (started from the source without installing it) | `unknown` |
+
+The version does not change when the checkout changes later: it is read from the package metadata, so a new commit only shows after the package is installed again.
 
 ---
 

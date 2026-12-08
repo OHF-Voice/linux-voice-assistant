@@ -16,6 +16,10 @@ The image workflows are joined by [e2e-tests.yml](.github/workflows/e2e-tests.ym
 
 The unit test workflow ([unit-tests.yml](.github/workflows/unit-tests.yml)) publishes its result the same way: `./script/tests --junitxml=<file>` writes a JUnit XML, `.github/scripts/junit_summary.py` turns it into the job summary and failure annotations (a long test list is collapsed), and the XML is uploaded as the artifact `unit-results`.
 
+## Package version
+
+The image builds check out the full Git history with tags (`fetch-depth: 0`) and run `.github/scripts/package_version.sh`, which derives the version of the `linux-voice-assistant` package from the Git tags with setuptools-scm (pinned in the script), the same way a local installation does. The Docker build context has no `.git`, so the version is passed to the build as the build argument `VERSION`; the `Dockerfile` hands it to setuptools-scm for this package only. Release: `2.1.1`, nightly: `2.1.2.dev11+g572dec1`, pull request: `2.1.2.dev3+gabc1234.pr319`. A build without `VERSION` (for example the Docker-Compose-Test) gets `0+unknown`. See [Version](../docs/behavior.md#version).
+
 ## Detailed Description
 
 ### Release Workflow (`docker-build-release.yml`)
