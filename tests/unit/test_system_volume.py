@@ -1,4 +1,4 @@
-"""Tests for setting LVA's volume on its sinks in PulseAudio/PipeWire (--volume-controller pulse)."""
+"""Tests for setting LVA's volume on its sinks in PulseAudio/PipeWire (--enable-volume-hardware-sync 1)."""
 
 import asyncio
 import logging
@@ -116,30 +116,30 @@ def test_startup_without_system_volume_sets_the_stored_volume_on_the_players():
     players[0].set_volume.assert_called_once_with(30)
 
 
-def test_mpv_controller_creates_no_system_volume():
-    assert create_system_volume("mpv", ("pulse/speaker", None), sendspin_bridge=True) is None
+def test_disabled_sync_creates_no_system_volume():
+    assert create_system_volume(False, ("pulse/speaker", None), sendspin_bridge=True) is None
 
 
-def test_pulse_controller_uses_the_sinks_of_the_output_devices(caplog):
+def test_sync_uses_the_sinks_of_the_output_devices(caplog):
     caplog.set_level(logging.INFO)
-    system_volume = create_system_volume("pulse", ("pulse/speaker", "pipewire/music"), sendspin_bridge=False)
+    system_volume = create_system_volume(True, ("pulse/speaker", "pipewire/music"), sendspin_bridge=False)
     assert system_volume is not None
     assert system_volume.sinks == ("speaker", "music")
     assert "the volume is set on sink speaker, sink music" in caplog.text
 
 
-def test_pulse_controller_warns_that_the_sendspin_volume_is_not_synced(caplog):
-    create_system_volume("pulse", ("pulse",), sendspin_bridge=True)
+def test_sync_warns_that_the_sendspin_volume_is_not_synced(caplog):
+    create_system_volume(True, ("pulse",), sendspin_bridge=True)
     assert "volume and mute are not synced with the Sendspin group" in caplog.text
 
 
-def test_pulse_controller_without_sendspin_does_not_warn_about_it(caplog):
-    create_system_volume("pulse", ("pulse",), sendspin_bridge=False)
+def test_sync_without_sendspin_does_not_warn_about_it(caplog):
+    create_system_volume(True, ("pulse",), sendspin_bridge=False)
     assert "Sendspin" not in caplog.text
 
 
-def test_pulse_controller_warns_for_a_device_outside_the_sound_server(caplog):
-    system_volume = create_system_volume("pulse", ("alsa/default", None), sendspin_bridge=False)
+def test_sync_warns_for_a_device_outside_the_sound_server(caplog):
+    system_volume = create_system_volume(True, ("alsa/default", None), sendspin_bridge=False)
     assert system_volume is not None
     assert system_volume.sinks == (None,)
     assert "Output device alsa/default does not play through PulseAudio/PipeWire" in caplog.text

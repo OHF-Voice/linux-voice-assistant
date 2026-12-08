@@ -97,12 +97,13 @@ async def main() -> None:
         help="mpv name for the music/media output device (defaults to --audio-output-device)",
     )
     parser.add_argument(
-        "--volume-controller",
-        default="mpv",
-        choices=("mpv", "pulse"),
-        help="Where LVA sets its volume: mpv sets it in LVA's own players, pulse sets it on the sink of --audio-output-device (and --music-output-device) "
-        "in PulseAudio/PipeWire and takes over changes of that sink volume (for example from the volume buttons of a USB speaker); the players then stay at 100 %% "
-        "(default: %(default)s)",
+        "--enable-volume-hardware-sync",
+        type=int,
+        default=0,
+        choices=(0, 1),
+        help="1 sets LVA's volume on the sink of --audio-output-device (and --music-output-device) in PulseAudio/PipeWire instead of in its own players, "
+        "and takes over changes of that sink volume (for example from the volume buttons of a USB speaker); the players then stay at 100 %%. "
+        "0 sets the volume in LVA's own players (default: %(default)s)",
     )
     parser.add_argument(
         "--mpv-player-duck-mode",
@@ -613,7 +614,7 @@ async def main() -> None:
         tts_player=MpvMediaPlayer(device=args.audio_output_device, name="tts"),
         alarm_player=MpvMediaPlayer(device=args.audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
-        system_volume=create_system_volume(args.volume_controller, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
+        system_volume=create_system_volume(args.enable_volume_hardware_sync == 1, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
         wakeup_sound=args.wakeup_sound,
         start_listening_sound=args.start_listening_sound,
         timer_finished_sound=args.timer_finished_sound,

@@ -188,7 +188,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         Set the volume of the players, save it and send it to a Sendspin player as its group volume. Also used for peripheral commands.
         :param volume: Volume 0.0 to 1.0.
 
-        With a system volume (``--volume-controller pulse``) nothing is sent to the Sendspin player, see :meth:`_syncs_sendspin_volume`.
+        With a system volume (``--enable-volume-hardware-sync 1``) nothing is sent to the Sendspin player, see :meth:`_syncs_sendspin_volume`.
         """
         self._apply_volume(volume, persist=True)
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
@@ -203,7 +203,7 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def on_system_volume_changed(self, volume: float) -> None:
         """
-        Take over the volume of the sink that someone else changed (``--volume-controller pulse``), like a volume set in Home Assistant.
+        Take over the volume of the sink that someone else changed (``--enable-volume-hardware-sync 1``), like a volume set in Home Assistant.
         Ends a mute. Called on the event loop.
         :param volume: Volume 0.0 to 1.0.
         """

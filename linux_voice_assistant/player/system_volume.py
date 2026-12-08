@@ -1,5 +1,5 @@
 """
-Sets LVA's volume on its output device in PulseAudio/PipeWire instead of in its own players (``--volume-controller pulse``).
+Sets LVA's volume on its output device in PulseAudio/PipeWire instead of in its own players (``--enable-volume-hardware-sync 1``).
 
 With this, the volume of the output device (the sink) is LVA's volume: a volume set in Home Assistant or by a peripheral is set on the
 sink, and a change of the sink volume by someone else (a USB speaker with its own volume buttons, ``pactl``, a desktop mixer) is taken
@@ -22,8 +22,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-VOLUME_CONTROLLER_MPV = "mpv"
-VOLUME_CONTROLLER_PULSE = "pulse"
 _SOUND_SERVER_DEVICE_PREFIXES = ("pulse", "pipewire")
 _VOLUME_TOLERANCE = 0.005
 _RETRY_MIN_SECONDS = 1.0
@@ -83,7 +81,7 @@ def apply_volume(volume: float, players: "Sequence[MpvMediaPlayer]", system_volu
     Set the volume LVA plays at.
     :param volume: Volume 0.0 to 1.0.
     :param players: The mpv players. Get the volume when there is no system volume.
-    :param system_volume: The volume of the sinks, None when the players get the volume (``--volume-controller mpv``).
+    :param system_volume: The volume of the sinks, None when the players get the volume (``--enable-volume-hardware-sync 0``).
     """
     if system_volume is not None:
         system_volume.set_volume(volume)
@@ -108,26 +106,26 @@ def apply_startup_volume(volume: float, players: "Sequence[MpvMediaPlayer]", sys
     apply_volume(volume, players, system_volume)
 
 
-def create_system_volume(controller: str, devices: Sequence[Optional[str]], sendspin_bridge: bool) -> "Optional[SystemVolume]":
+def create_system_volume(enabled: bool, devices: Sequence[Optional[str]], sendspin_bridge: bool) -> "Optional[SystemVolume]":
     """
-    Create the volume of the sinks for ``--volume-controller``.
-    :param controller: ``mpv`` (the players get the volume) or ``pulse`` (the sinks get it).
+    Create the volume of the sinks for ``--enable-volume-hardware-sync``.
+    :param enabled: Whether the sinks get the volume. If not, the players get it.
     :param devices: ``--audio-output-device`` and ``--music-output-device`` (None if not set).
-    :param sendspin_bridge: Whether the Sendspin bridge is on. With ``pulse`` its volume and mute are no longer synced, which is logged as a warning.
-    :return: The volume of the sinks, None for ``mpv``.
+    :param sendspin_bridge: Whether the Sendspin bridge is on. When enabled, its volume and mute are no longer synced, which is logged as a warning.
+    :return: The volume of the sinks, None when not enabled.
     """
-    if controller != VOLUME_CONTROLLER_PULSE:
-        _LOGGER.debug("Volume controller %s: the mpv players get the volume", controller)
+    if not enabled:
+        _LOGGER.debug("Volume hardware sync off: the mpv players get the volume")
         return None
     if sendspin_bridge:
         _LOGGER.warning(
-            "Volume controller pulse: volume and mute are not synced with the Sendspin group, because a Sendspin player on the same sink would be lowered twice. Ducking of the Sendspin player is not affected"
+            "Volume hardware sync: volume and mute are not synced with the Sendspin group, because a Sendspin player on the same sink would be lowered twice. Ducking of the Sendspin player is not affected"
         )
     for device in devices:
         if not is_sound_server_device(device):
             _LOGGER.warning("Output device %s does not play through PulseAudio/PipeWire, the volume is set on the default sink instead", device)
     sinks = output_sinks(devices)
-    _LOGGER.info("Volume controller pulse: the volume is set on %s", _describe_sinks(sinks))
+    _LOGGER.info("Volume hardware sync: the volume is set on %s", _describe_sinks(sinks))
     return SystemVolume(sinks)
 
 

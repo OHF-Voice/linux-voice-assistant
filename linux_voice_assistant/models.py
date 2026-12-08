@@ -258,7 +258,7 @@ class ServerState:
     remote_unmute_enabled: bool = True
     connected: bool = False
     volume: float = 1.0
-    # The volume of the sinks in the sound server (--volume-controller pulse), None when the mpv players get the volume. See player/system_volume.py.
+    # The volume of the sinks in the sound server (--enable-volume-hardware-sync 1), None when the mpv players get the volume. See player/system_volume.py.
     system_volume: "Optional[SystemVolume]" = None
     oww_probability_cutoff: float = 0.7  # Dynamic threshold for OpenWakeWord
     oww_second_probability_cutoff: float = 0.7  # Dynamic threshold for second OpenWakeWord
