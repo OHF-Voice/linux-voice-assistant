@@ -201,6 +201,7 @@ Set the default of a CLI option as a literal in its `parser.add_argument(default
 | `docs/behavior.md` | User-visible behavior (phases, ducking, stop word, timers, announcements). Binding for code changes, see AGENTS.md |
 | `docs/peripheral_api/readme.md` | Versions of the WebSocket API and how to choose one. The protocol of each version and what LVA does for a peripheral is in `docs/peripheral_api/vN.md`. Binding for code changes, see AGENTS.md |
 | `docs/development/communication.md` | Overview of the ESPHome API, mDNS and peripheral WebSocket interfaces, the voice request sequence, startup order, threads |
+| `docs/development/pipelines.md` | Voice pipelines for developers: Standard, Second-verification, Incubator, when each runs, how `satellite.py` changes between them, the sensor *Active voice pipeline* |
 | `tests/e2e/README.md` | End-to-end test setup: virtual mic/speaker, fake Home Assistant, marker tones, CI job |
 | `docs/development/audio_pipeline.md` | Mic input to HA streaming: capture, Mic Volume scalar, WebRTC, wake/stop word, `VoiceAssistantAudio` data/data2 |
 | `docs/features.md` | Echo cancellation via PulseAudio/PipeWire |
