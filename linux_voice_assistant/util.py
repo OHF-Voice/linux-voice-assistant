@@ -4,7 +4,6 @@ import logging
 import re
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
 from typing import Optional
 
 # netifaces lib is from netifaces2
@@ -13,31 +12,25 @@ from getmac import get_mac_address  # type: ignore
 
 _LOGGER = logging.getLogger(__name__)
 
-# Cache for version to avoid repeated file reading
+# Cache for version to avoid repeated metadata lookups
 _version_cache: Optional[str] = None
 _esphome_version_cache: Optional[str] = None
 
 
 def get_version() -> str:
     """
-    Read the version from version.txt file.
-
-    This function reads the content safely without risk of code injection,
-    as it only reads raw text and performs no evaluation.
-    :return: The version from version.txt or 'unknown' if the file does not exist or cannot be read.
+    Return the version of the installed linux-voice-assistant package.
+    :return: The version from the package metadata, derived from the Git tags when the package was installed
+        (see [tool.setuptools_scm] in pyproject.toml), or 'unknown' if the package is not installed.
     """
     global _version_cache
 
     if _version_cache is not None:
         return _version_cache
 
-    version_file = Path(__file__).parent.parent / "version.txt"
-
     try:
-        # Sicher lesen: nur Rohtext, keine Evaluierung
-        file_version = version_file.read_text(encoding="utf-8").strip()
-        _version_cache = file_version if file_version else "unknown"
-    except (FileNotFoundError, PermissionError, OSError):
+        _version_cache = version("linux-voice-assistant")
+    except PackageNotFoundError:
         _version_cache = "unknown"
 
     return _version_cache
