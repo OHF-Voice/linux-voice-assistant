@@ -27,15 +27,15 @@ async def make_connected_api(tmp_path, *, entities: int = 3, read: int = 3) -> P
     state = make_state(tmp_path, connected=True)
     state.entities.extend(MagicMock() for _ in range(entities))
     state.entities_read_by_home_assistant = read
-    state.satellite = MagicMock(_transport=MagicMock())
+    state.satellite = MagicMock()
     api = PeripheralApiV1()
     api.set_state(state)
     await lva_status(api, "connected")
     return api
 
 
-def transport_of(api: PeripheralApiV1) -> MagicMock:
-    return cast(MagicMock, api._state.satellite._transport)  # type: ignore[union-attr]  # pylint: disable=protected-access
+def reconnect_of(api: PeripheralApiV1) -> MagicMock:
+    return cast(MagicMock, api._state.satellite.reconnect_home_assistant)  # type: ignore[union-attr]  # pylint: disable=protected-access
 
 
 def make_client(addr: str = "10.0.0.5") -> AsyncMock:
@@ -224,7 +224,7 @@ class TestReconnect:
         api = await make_connected_api(tmp_path, entities=5, read=2)
         with caplog.at_level(logging.WARNING):
             api._reconnect_home_assistant_for_missing_entities("entities of peripheral", "10.0.0.5")  # pylint: disable=protected-access
-        transport_of(api).close.assert_called_once()
+        reconnect_of(api).assert_called_once_with(delay_seconds=0)
         assert (
             "Home Assistant misses 3 entities registered by peripherals (after entities of peripheral '10.0.0.5'): closing its connection so it reconnects and reads the entity list again"
             in caplog.text
@@ -234,20 +234,20 @@ class TestReconnect:
         api = await make_connected_api(tmp_path, entities=5, read=5)
         with caplog.at_level(logging.DEBUG):
             api._reconnect_home_assistant_for_missing_entities("entities of peripheral", "10.0.0.5")  # pylint: disable=protected-access
-        transport_of(api).close.assert_not_called()
+        reconnect_of(api).assert_not_called()
         assert "No Home Assistant reconnect after entities of peripheral '10.0.0.5' (Home Assistant connected: True, entities 5, read by Home Assistant 5)" in caplog.text
 
     async def test_no_reconnect_before_home_assistant_is_connected(self, tmp_path):
         api = await make_connected_api(tmp_path, entities=5, read=2)
         api._state.connected = False  # type: ignore[union-attr]  # pylint: disable=protected-access
         api._reconnect_home_assistant_for_missing_entities("light", "leds")  # pylint: disable=protected-access
-        transport_of(api).close.assert_not_called()
+        reconnect_of(api).assert_not_called()
 
     async def test_reconnects_at_once(self, tmp_path):
         """No delay: the connection is closed in the same call."""
         api = await make_connected_api(tmp_path, entities=5, read=2)
         api._reconnect_home_assistant_for_missing_entities("entities of peripheral", "10.0.0.5")  # pylint: disable=protected-access
-        transport_of(api).close.assert_called_once()
+        reconnect_of(api).assert_called_once_with(delay_seconds=0)
 
     async def test_no_second_reconnect_after_home_assistant_read_the_list(self, tmp_path):
         """Issue #373: once Home Assistant read the entity list again, a later call does not reconnect it again."""
@@ -255,7 +255,7 @@ class TestReconnect:
         api._reconnect_home_assistant_for_missing_entities("light", "leds")  # pylint: disable=protected-access
         api._state.entities_read_by_home_assistant = 5  # type: ignore[union-attr]  # pylint: disable=protected-access
         api._reconnect_home_assistant_for_missing_entities("button", "button_press_event")  # pylint: disable=protected-access
-        transport_of(api).close.assert_called_once()
+        reconnect_of(api).assert_called_once_with(delay_seconds=0)
 
     async def test_no_limit_on_later_reconnects(self, tmp_path):
         """There is no cooldown: a second peripheral that adds entities right after the first one gets its own reconnect."""
@@ -267,4 +267,4 @@ class TestReconnect:
         state.entities_read_by_home_assistant = 4  # type: ignore[union-attr]
         state.entities.append(MagicMock())  # type: ignore[union-attr]
         api._reconnect_home_assistant_for_missing_entities("entities of peripheral", "second")  # pylint: disable=protected-access
-        assert transport_of(api).close.call_count == 2
+        assert reconnect_of(api).call_count == 2

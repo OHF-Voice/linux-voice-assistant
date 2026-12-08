@@ -603,9 +603,8 @@ class PeripheralApiV1:
         if state is None or not self._home_assistant_misses_entities(entity_kind, entity_id):
             return
 
-        transport = getattr(state.satellite, "_transport", None)
-        if transport is None:
-            _LOGGER.debug("No Home Assistant connection to close after %s '%s'", entity_kind, entity_id)
+        satellite = state.satellite
+        if satellite is None:
             return
 
         _LOGGER.warning(
@@ -614,7 +613,7 @@ class PeripheralApiV1:
             entity_kind,
             entity_id,
         )
-        transport.close()
+        satellite.reconnect_home_assistant(delay_seconds=0)
 
     def _home_assistant_misses_entities(self, entity_kind: str, entity_id: str) -> bool:
         """

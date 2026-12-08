@@ -389,12 +389,22 @@ The peripheral API has no authentication. By default it is bound to `127.0.0.1` 
 **Entities of version 1 peripherals.** A version 1 peripheral can add a light, a button and a button lock to the device in Home Assistant (`register_*`). Home Assistant only sees an entity when it reads the entity list, which it does when it connects. LVA does not wait for peripherals at startup: it serves Home Assistant right away. LVA and the peripherals tell each other their status (`starting`, `started`, `connected`, `disconnected`, see [v1.md](peripheral_api/v1.md#status-handshake)):
 
 - A peripheral that reports `connected` (it has sent its `register_*` commands) before Home Assistant is connected needs nothing: Home Assistant reads its entities when it connects.
-- If it reports `connected` while Home Assistant is connected and misses entities, LVA closes the Home Assistant connection so Home Assistant connects again and reads the entity list. LVA counts how many entities were in the list Home Assistant read last; Home Assistant misses entities when LVA has more now. A peripheral that registers nothing new (for example after it reconnected) causes no reconnect.
+- If it reports `connected` while Home Assistant is connected and misses entities, LVA closes its connections so Home Assistant connects again and reads the entity list. LVA counts how many entities were in the list Home Assistant read last; Home Assistant misses entities when LVA has more now. A peripheral that registers nothing new (for example after it reconnected) causes no reconnect.
 - LVA closes the connection at once and logs it as a warning with the number of missing entities. Once Home Assistant has read the entity list again, a further registration or status of the same entities causes no second reconnect.
 - There is no limit on how often this happens: every peripheral that adds entities while Home Assistant is connected gets its reconnect. (Before, a second reconnect within a minute was skipped, and so was the first one during the first minute after a boot of the machine, so late entities did not appear.)
 - When a peripheral that reported a status disconnects, LVA does the same check, so entities of a peripheral that crashed before it reported `connected` are not lost.
 - A peripheral that sends no status keeps the old behavior: every new registration while Home Assistant is connected leads to the same check and reconnect. Its `register_*` commands are no longer bundled: if one arrives after Home Assistant has read the entity list again, Home Assistant is reconnected once more.
 - `--peripheral-startup-wait` (`PERIPHERAL_STARTUP_WAIT`) is removed. It is still accepted and ignored with a warning.
+
+How the reconnect works, step by step. The ESPHome protocol has no message that tells Home Assistant to read the entity list again, so LVA closes the connection and Home Assistant reads the list when it connects again:
+
+1. The peripheral sends `peripheral_status` `started`, then its `register_*` commands. LVA adds each entity to its entity list at once. Home Assistant does not see it yet. While the peripheral has a status, a registration does not trigger the check (debug log only).
+2. The peripheral sends `peripheral_status` `connected`. LVA checks whether Home Assistant is connected and whether its entity list has more entities than Home Assistant read with its last `ListEntitiesRequest`. If not, nothing happens (debug log with both numbers).
+3. If Home Assistant misses entities, LVA logs a warning (`Home Assistant misses <n> entities registered by peripherals (after <trigger>): closing its connection so it reconnects and reads the entity list again`) and closes every client connection at once. This is the same reconnect LVA uses to make Home Assistant read the wake word list again (see "Reloading the wake word list in Home Assistant" in [Talking to the assistant](#talking-to-the-assistant)), without its 1 s wait.
+4. Home Assistant sees an unexpected disconnect and connects again at once (reconnect logic of `aioesphomeapi`, no wait after an unexpected disconnect). It reads the entity list, which now holds the new entities, and creates them. LVA stores the number of entities Home Assistant read.
+5. A later check (another registration, another `connected`) finds nothing missing and does not reconnect again.
+
+Music of LVA's music player keeps playing during this reconnect, also if Home Assistant does not come back (before, it stopped). Everything else behaves as on any disconnect (see [Connection to Home Assistant](#connection-to-home-assistant)): assistant playback stops, ducking ends, a ringing timer keeps ringing.
 
 ---
 
@@ -410,7 +420,7 @@ The peripheral API has no authentication. By default it is bound to `127.0.0.1` 
   - With `--host` the address is fixed by the user and is never checked or replaced.
   - A connection that is still open when the address changes is not closed by the move, keepalive ends it if it is dead.
 - When Home Assistant **reconnects** (for example after a restart), settings and entities are kept. Playback is not interrupted as long as at least one client is still connected. When a client disconnects while others stay connected (for example an overlapping reconnect of Home Assistant), the most recently connected remaining client takes over, and the wake word keeps working.
-- When the **last** client disconnects, LVA **stops music and assistant playback** and goes idle. A Sendspin player is not stopped, see [Sendspin player](#sendspin-player). It keeps waiting for Home Assistant to reconnect. A ringing timer is the exception: its alarm player is not stopped and it keeps ringing, see [Timers](#timers).
+- When the **last** client disconnects, LVA **stops music and assistant playback** and goes idle. Music keeps playing when LVA closed the connections itself so Home Assistant reads the device again (wake word list, entities of peripherals). A Sendspin player is not stopped, see [Sendspin player](#sendspin-player). It keeps waiting for Home Assistant to reconnect. A ringing timer is the exception: its alarm player is not stopped and it keeps ringing, see [Timers](#timers).
 - Peripherals are told when Home Assistant is connected (`zeroconf` event with status `connected`) and that it is lost (`disconnected`) only when the **last** client disconnects. Another client that connects or disconnects while Home Assistant stays connected does not make LVA report a disconnect (peripheral API version 2: `lva_status` stays `connected`).
 - Every connection is logged at debug level with the address of the client and the number of open connections: when it connects, when it authenticates, when it disconnects (with the reason), and which client starts the voice pipelines afterwards.
 
@@ -433,6 +443,6 @@ The peripheral API has no authentication. By default it is bound to `127.0.0.1` 
 | Same situations with a Sendspin player | While it plays: its stream lowered to 50 % (`pulse`, default), stopped (`stop`) or its group volume lowered to 50 % (`duck`), see [Sendspin player](#sendspin-player) |
 | Mute switch toggled | Unchanged |
 | Media player stop (Home Assistant / peripheral) | Stopped |
-| Last Home Assistant client disconnects | Stopped |
+| Last Home Assistant client disconnects | Stopped (kept when LVA closed the connections itself so Home Assistant reads the device again) |
 
 > **Note:** This page was written from the program logic. Behavior that depends on audio hardware (exact timing of chimes, ducking audibility) depends on your sound card and audio server.
