@@ -613,7 +613,7 @@ async def main() -> None:
         tts_player=MpvMediaPlayer(device=args.audio_output_device, name="tts"),
         alarm_player=MpvMediaPlayer(device=args.audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
-        system_volume=create_system_volume(args.volume_controller, (args.audio_output_device, args.music_output_device)),
+        system_volume=create_system_volume(args.volume_controller, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
         wakeup_sound=args.wakeup_sound,
         start_listening_sound=args.start_listening_sound,
         timer_finished_sound=args.timer_finished_sound,

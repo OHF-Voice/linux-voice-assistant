@@ -108,16 +108,21 @@ def apply_startup_volume(volume: float, players: "Sequence[MpvMediaPlayer]", sys
     apply_volume(volume, players, system_volume)
 
 
-def create_system_volume(controller: str, devices: Sequence[Optional[str]]) -> "Optional[SystemVolume]":
+def create_system_volume(controller: str, devices: Sequence[Optional[str]], sendspin_bridge: bool) -> "Optional[SystemVolume]":
     """
     Create the volume of the sinks for ``--volume-controller``.
     :param controller: ``mpv`` (the players get the volume) or ``pulse`` (the sinks get it).
     :param devices: ``--audio-output-device`` and ``--music-output-device`` (None if not set).
+    :param sendspin_bridge: Whether the Sendspin bridge is on. With ``pulse`` its volume and mute are no longer synced, which is logged as a warning.
     :return: The volume of the sinks, None for ``mpv``.
     """
     if controller != VOLUME_CONTROLLER_PULSE:
         _LOGGER.debug("Volume controller %s: the mpv players get the volume", controller)
         return None
+    if sendspin_bridge:
+        _LOGGER.warning(
+            "Volume controller pulse: volume and mute are not synced with the Sendspin group, because a Sendspin player on the same sink would be lowered twice. Ducking of the Sendspin player is not affected"
+        )
     for device in devices:
         if not is_sound_server_device(device):
             _LOGGER.warning("Output device %s does not play through PulseAudio/PipeWire, the volume is set on the default sink instead", device)

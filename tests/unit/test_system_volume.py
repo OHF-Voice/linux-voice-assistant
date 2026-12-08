@@ -117,19 +117,29 @@ def test_startup_without_system_volume_sets_the_stored_volume_on_the_players():
 
 
 def test_mpv_controller_creates_no_system_volume():
-    assert create_system_volume("mpv", ("pulse/speaker", None)) is None
+    assert create_system_volume("mpv", ("pulse/speaker", None), sendspin_bridge=True) is None
 
 
 def test_pulse_controller_uses_the_sinks_of_the_output_devices(caplog):
     caplog.set_level(logging.INFO)
-    system_volume = create_system_volume("pulse", ("pulse/speaker", "pipewire/music"))
+    system_volume = create_system_volume("pulse", ("pulse/speaker", "pipewire/music"), sendspin_bridge=False)
     assert system_volume is not None
     assert system_volume.sinks == ("speaker", "music")
     assert "the volume is set on sink speaker, sink music" in caplog.text
 
 
+def test_pulse_controller_warns_that_the_sendspin_volume_is_not_synced(caplog):
+    create_system_volume("pulse", ("pulse",), sendspin_bridge=True)
+    assert "volume and mute are not synced with the Sendspin group" in caplog.text
+
+
+def test_pulse_controller_without_sendspin_does_not_warn_about_it(caplog):
+    create_system_volume("pulse", ("pulse",), sendspin_bridge=False)
+    assert "Sendspin" not in caplog.text
+
+
 def test_pulse_controller_warns_for_a_device_outside_the_sound_server(caplog):
-    system_volume = create_system_volume("pulse", ("alsa/default", None))
+    system_volume = create_system_volume("pulse", ("alsa/default", None), sendspin_bridge=False)
     assert system_volume is not None
     assert system_volume.sinks == (None,)
     assert "Output device alsa/default does not play through PulseAudio/PipeWire" in caplog.text
@@ -297,7 +307,7 @@ async def test_unreachable_sound_server_is_reported_once(monkeypatch, caplog):
 # ---------------------------------------------------------------------------
 
 
-def _media_player(system_volume):
+def _media_player(system_volume, sendspin_player=None):
     server = MagicMock()
     players = (MagicMock(), MagicMock(), MagicMock())
     entity = MediaPlayerEntity(
@@ -309,6 +319,7 @@ def _media_player(system_volume):
         announce_player=players[1],
         alarm_player=players[2],
         initial_volume=0.5,
+        sendspin_player=sendspin_player,
         system_volume=system_volume,
     )
     return entity, server, players
@@ -346,3 +357,28 @@ def test_entity_takes_over_a_sink_change_and_ends_a_mute():
     server.state.persist_volume.assert_called_with(0.8)
     server.state.broadcast.assert_called_once()
     assert server.state.broadcast.call_args.args[0][0].volume == pytest.approx(0.8)
+
+
+def test_entity_with_system_volume_sends_no_volume_or_mute_to_sendspin(caplog):
+    caplog.set_level(logging.DEBUG)
+    sendspin = MagicMock(is_ducking=False)
+    entity, _server, _players = _media_player(MagicMock(), sendspin_player=sendspin)
+    entity.set_volume(0.3)
+    list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_command=True, command=MediaPlayerCommand.MUTE)))
+    sendspin.set_volume.assert_not_called()
+    sendspin.set_muted.assert_not_called()
+    assert "Volume and mute not synced with the Sendspin group" in caplog.text
+
+
+def test_entity_with_system_volume_does_not_take_over_the_sendspin_group_volume():
+    entity, _server, _players = _media_player(MagicMock(), sendspin_player=MagicMock(is_ducking=False))
+    assert not entity._sync_volume_from_sendspin(SimpleNamespace(volume=20, muted=True))  # pylint: disable=protected-access
+    assert entity.volume == 0.5
+    assert not entity.muted
+
+
+def test_entity_without_system_volume_still_sends_the_volume_to_sendspin():
+    sendspin = MagicMock(is_ducking=False)
+    entity, _server, _players = _media_player(None, sendspin_player=sendspin)
+    entity.set_volume(0.3)
+    sendspin.set_volume.assert_called_once_with(30)
