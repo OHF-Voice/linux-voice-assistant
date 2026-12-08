@@ -56,23 +56,25 @@ LVA always means **Linux Voice Assistant**, this project.
 
 ### Linting
 ```bash
-prek run lint --all-files # Run all linting checks (has to be done inside the dev venv)
-./script/lint_ruff     # Run Ruff
-./script/lint_mypy   # pylint code quality checks
+./script/lint           # Run all linting checks (Ruff fixes and formats in place, then mypy)
+./script/lint_ruff      # Ruff lint + format, fixes in place (add --no-auto to only check, as CI does)
+./script/lint_mypy      # mypy type checking
+prek run lint --all-files  # Same as ./script/lint, through the git hook runner (inside the dev venv)
 ```
 
 ### Testing
 ```bash
-prek run tests --all-files # Run pytest unit tests (has to be done inside the dev venv)
+./script/tests          # Run pytest unit tests
+prek run tests --all-files  # Same as ./script/tests, through the git hook runner (inside the dev venv)
 ```
 
 ## Code Quality Standards
 
 - **Python**: 3.11, 3.12, 3.13 supported
-- **Formatting**: BRuff
-- **Import Sorting**: Ruff
-- **Type Checking**: mypy with strict settings
-- **Linting**: Ruff (many checks disabled in pyproject.toml for practical reasons)
+- **Formatting**: Ruff formatter (200 char line length, py311 target)
+- **Import Sorting**: Ruff (`I` rules)
+- **Type Checking**: mypy (non-strict, configured in `mypy.ini`, targets Python 3.11)
+- **Linting**: Ruff with the pycodestyle, Pyflakes, Pylint and bugbear rule sets (several checks disabled in pyproject.toml for practical reasons)
 
 ## Testing Strategy
 
@@ -95,8 +97,10 @@ prek run tests --all-files # Run pytest unit tests (has to be done inside the de
 
 When making code changes, run these commands in order:
 
-1. **Format code and Lint**: `prek run lint --all-files`(inside the dev venv)
-2. **Run tests**: `prek run tests --all-files` (inside the dev venv)
+1. **Format code and lint**: `./script/lint`
+2. **Run tests**: `./script/tests`
+
+`./script/setup --dev` installs git hooks with prek: `./script/lint` runs on every commit, `./script/tests` on every push.
 
 ## Code Style
 
@@ -131,7 +135,7 @@ Private methods should be at the bottom of the file, public at the top.
 ## Verification Checklist
 
 Before claiming completion:
-- [ ] Ran `prek run lint --all-files` - all checks passed
+- [ ] Ran `./script/lint` - all checks passed
 - [ ] Ran `./script/tests` - all tests passed
 - [ ] For audio-related changes: Note that hardware testing (microphone/speaker) was NOT performed
 - [ ] Did NOT claim hardware behavior is verified unless actually exercised

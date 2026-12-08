@@ -42,8 +42,8 @@ dynamic = ["version"]
 dev = [
     "mypy",
     "pytest",
-    "ruff",
-    "prek",
+    "ruff==0.17.6",
+    "prek==0.6.1",
     "pytest-asyncio",
 ]
 
@@ -64,7 +64,7 @@ exclude = ["tests", "tests.*"]
 
 [tool.ruff]
 line-length = 200
-target-version = "py312"
+target-version = "py311"
 extend-exclude = [
   ".eggs",
   ".git",

@@ -13,7 +13,7 @@ Dense codebase map for AI agents. `AGENTS.md` (imported above) holds the rules; 
 | Docker Compose smoke test (only when `docker-compose*.yml` or `docker-entrypoint.sh` changed, otherwise the PR job Docker-Compose-Test is enough; builds nothing: needs a built image, PulseAudio and Docker) | `LVA_IMAGE=<image> LVA_IMAGE_TAG=<tag> .github/scripts/compose_smoke_test.sh` (other ports: `COMPOSE_TEST_PORT=16053 COMPOSE_TEST_PERIPHERAL_PORT=16055`) | ~30 s |
 | One file / one test | `.venv/bin/python -m pytest tests/unit/test_satellite.py -k timer -q` | <1 s |
 | All lint | `./script/lint` | ~15 s |
-| Auto-format | `./script/lint_black --auto && ./script/lint_isort --auto` | |
+| Auto-format | `./script/lint_ruff` (fixes and formats in place; `--no-auto` only checks) | |
 | Run app | `./script/run --debug` (needs mic, PulseAudio/PipeWire, libmpv) | |
 
 `.venv` already exists. Only run `./script/setup --dev` if it is missing, because the script deletes and recreates `.venv`.
@@ -163,7 +163,6 @@ Existing env quirk: `REFACTORY_SECONDS` is misspelled on purpose (it's the publi
 - The players, stop word and peripheral API are MagicMocks. Assert on calls like `state.tts_player.play.assert_called_with(...)`.
 - `asyncio_mode = "auto"`, so `async def test_*` works without a decorator.
 - One test file per module (`test_unit.py` covers `util.py`).
-- Pylint for tests uses `tests/.pylintrc`.
 
 ## Gotchas
 

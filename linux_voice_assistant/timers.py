@@ -545,7 +545,7 @@ class TimerAlarm:
         if auto_stopped:
             rung = {timer_id: now - (timers.timers[timer_id].ringing_since or now) for timer_id in auto_stopped}
             changed |= timers.stop_ringing(now, auto_stopped)
-            for timer_id, seconds in rung.items():
+            for seconds in rung.values():
                 _LOGGER.info("Timer auto-stopped after %.0f seconds (max=%.0f)", seconds, self._state.timer_max_ring_seconds)
                 self._emit(self._events.TIMER_AUTO_STOPPED, {"seconds": round(seconds)})
 

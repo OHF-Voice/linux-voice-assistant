@@ -167,11 +167,10 @@ VS Code development uses a local Python virtual environment (`.venv/`):
 
 The project uses the following tools to ensure code quality:
 
-- **Black**: Code formatting (200 characters per line)
-- **isort**: Import sorting compatible with Black
-- **flake8**: Style and syntax checks
-- **pylint**: Code quality checks
+- **Ruff**: Formatting (200 characters per line), import sorting and lint checks
 - **mypy**: Static type analysis
+
+`./script/setup --dev` installs git hooks with [prek](https://github.com/j178/prek): the lint checks run on every commit, the tests on every push.
 
 Docstrings are mandatory in Sphinx style with `:param:` (and `:raises:` where relevant). Google-style (`Args:`) and bullet-style docstrings are not accepted:
 
@@ -214,7 +213,7 @@ prek run lint --all-files
 
 | Script                 | Description                              | Auto-fix Available?   |
 | ------------------------ | ------------------------------------------ | ----------------------- |
-| `./script/lint_ruff`   | Checks Python code formatting with Ruff | Yes, use`--auto` flag |
+| `./script/lint_ruff`   | Ruff lint and format, fixes in place     | Yes, by default (`--no-auto` only checks) |
 | `./script/lint_mypy`   | Runs static type analysis with mypy      | No                    |
 
 #### Examples

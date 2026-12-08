@@ -1,12 +1,12 @@
 # Lint Command
 
-Runs all linting checks for the project (black, isort, flake8, mypy, pylint).
+Runs all linting checks for the project (Ruff, mypy).
 
 ## Usage
 
 ```
 /lint            # Run all linting checks
-/lint --auto     # Auto-fix formatting issues (black, isort)
+/lint --auto     # Same: Ruff always fixes and formats in place
 ```
 
 ## Command
