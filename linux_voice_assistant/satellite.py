@@ -61,11 +61,11 @@ from .network import describe_peer
 from .peripheral_api import LVAEvent
 from .pipeline import StandardPipeline, VoicePipeline
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
-from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word.detection import stored_slot_sensitivities
 from .wake_word.download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
 from .wake_word.names import offered_wake_words
 from .wake_word.reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
+from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
 
 _LOGGER = logging.getLogger(__name__)
 
