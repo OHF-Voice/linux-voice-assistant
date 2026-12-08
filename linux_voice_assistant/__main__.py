@@ -32,6 +32,7 @@ from .models import Preferences, ServerState, initial_stop_word_threshold
 from .mpv_player import MpvMediaPlayer
 from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
+from .player.output_devices import list_output_devices, output_device_exists
 from .satellite import VoiceSatelliteProtocol
 from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
 from .startup_paths import check_paths, log_path_errors, required_paths
@@ -292,8 +293,8 @@ async def main() -> None:
     # ------------------------------------------------------------------
     parser.add_argument(
         "--peripheral-host",
-        default="0.0.0.0",
-        help="Bind address for the peripheral WebSocket API (default: 0.0.0.0)",
+        default="127.0.0.1",
+        help="Bind address for the peripheral WebSocket API. The default accepts connections from this machine only, 0.0.0.0 accepts them from every device on the network (the API has no authentication) (default: %(default)s)",
     )
     parser.add_argument(
         "--peripheral-port",
@@ -382,11 +383,13 @@ async def main() -> None:
     if args.list_output_devices:
         from mpv import MPV
 
-        player = MPV()
+        output_devices = list_output_devices(MPV).devices
+        if output_devices is None:
+            sys.exit(1)
         print("Audio output devices:")
         print("=" * 14)
 
-        for speaker in player.audio_device_list:  # type: ignore
+        for speaker in output_devices:
             print(speaker["name"] + ":", speaker["description"])
         return
 
@@ -484,13 +487,7 @@ async def main() -> None:
         _exit_with_input_devices()
 
     # Validate output devices, mpv silently accepts unknown names
-    for output_device in (args.audio_output_device, args.music_output_device):
-        if output_device and not _output_device_exists(output_device):
-            _LOGGER.error("Audio output device %r not found.", output_device)
-            _LOGGER.error("Available output devices:")
-            for idx, speaker in enumerate(_list_output_devices()):
-                _LOGGER.error("  [%d] %s: %s", idx, speaker["name"], speaker["description"])
-            sys.exit(1)
+    _check_output_devices([device for device in (args.audio_output_device, args.music_output_device) if device])
 
     # Load available wake words
     wake_word_root = Path(args.wake_word_root_dir)
@@ -813,20 +810,26 @@ async def main() -> None:
 
 
 # -----------------------------------------------------------------------------
-def _list_output_devices() -> list:
-    """Return the audio output devices reported by mpv."""
+def _check_output_devices(devices: List[str]) -> None:
+    """
+    Exit with status 1 if mpv does not know one of the output devices. Skips the check with a warning if mpv does not report its devices.
+    :param devices: Device names of --audio-output-device and --music-output-device that are set.
+    """
+    if not devices:
+        return
     from mpv import MPV
 
-    return list(MPV().audio_device_list)  # type: ignore
-
-
-def _output_device_exists(device: str) -> bool:
-    """
-    Check whether mpv knows the given output device.
-    :param device: Device name as passed to --audio-output-device, a bare driver name like "pulse" matches any "pulse/..." device.
-    """
-    names = [speaker["name"] for speaker in _list_output_devices()]
-    return device in names or any(name.startswith(f"{device}/") for name in names)
+    output_devices = list_output_devices(MPV).devices
+    if output_devices is None:
+        _LOGGER.warning("Cannot check the audio output devices %s, starting without the check", devices)
+        return
+    for device in devices:
+        if not output_device_exists(device, output_devices):
+            _LOGGER.error("Audio output device %r not found.", device)
+            _LOGGER.error("Available output devices:")
+            for idx, speaker in enumerate(output_devices):
+                _LOGGER.error("  [%d] %s: %s", idx, speaker["name"], speaker["description"])
+            sys.exit(1)
 
 
 def _setup_logging(args: argparse.Namespace) -> None:
