@@ -450,7 +450,7 @@ class TimerAlarm:
         self._lock = threading.RLock()
         self._ringing = False
         # Set while the ringing was started by hand (the "Timer ringing" switch in Home Assistant), without a finished timer.
-        self._manual_since: Optional[float] = None
+        self._manual = False
         # Each ringing gets its own round, so a sound repeat that is still pending from an earlier ringing does not play.
         self._round = 0
 
@@ -462,13 +462,13 @@ class TimerAlarm:
     def start_ringing_manually(self) -> bool:
         """
         Start the alarm without a finished timer, like turning on the "Timer ringing" switch. Peripherals get ``timer_ringing`` with an empty id and name.
-        It stops like a ringing timer: by the stop word, a button, a command of a peripheral or after ``timer_max_ring_seconds``.
+        It stops like a ringing timer: by the stop word, a button or a command of a peripheral. Without a timer there is no automatic stop.
         :return: True if the alarm started, False if it rang already.
         """
         with self._lock:
             if self._ringing:
                 return False
-            self._manual_since = self.now()
+            self._manual = True
             self._start_ringing()
             self._emit(self._events.TIMER_RINGING, dict(_MANUAL_RINGING_DATA))
             return True
@@ -523,7 +523,7 @@ class TimerAlarm:
         with self._lock:
             if not self._ringing:
                 return False
-            self._manual_since = None
+            self._manual = False
             if self._state.timers.stop_ringing(self.now()):
                 self._state.persist_timers()
             self._end_ringing(report_idle)
@@ -568,20 +568,15 @@ class TimerAlarm:
                 _LOGGER.info("Timer auto-stopped after %.0f seconds (max=%.0f)", seconds, self._state.timer_max_ring_seconds)
                 self._emit(self._events.TIMER_AUTO_STOPPED, {"seconds": round(seconds)})
 
-        manual_auto_stopped = self._manual_since is not None and now - self._manual_since >= self._state.timer_max_ring_seconds
-        if manual_auto_stopped:
-            _LOGGER.info("Alarm started by hand auto-stopped after %.0f seconds (max=%.0f)", now - (self._manual_since or now), self._state.timer_max_ring_seconds)
-            self._manual_since = None
-
         changed |= timers.cleanup(now, self._state.timer_sync.known_timer_ids)
         if changed:
             self._state.persist_timers()
 
-        ringing = bool(timers.ringing_timers()) or self._manual_since is not None
+        ringing = bool(timers.ringing_timers()) or self._manual
         if ringing and not self._ringing:
             self._start_ringing()
         elif not ringing and self._ringing:
-            self._end_ringing(report_idle=report_idle or bool(auto_stopped) or manual_auto_stopped)
+            self._end_ringing(report_idle=report_idle or bool(auto_stopped))
 
     def _report_event(self, event: TimerEvent, now: float) -> None:
         data = {"id": event.timer_id, "name": event.name, "total_seconds": event.total_seconds, "seconds_left": event.seconds_left}

@@ -1,6 +1,5 @@
 """Tests for the "Timer ringing" switch: the entity, the alarm started by hand and the wiring in the satellite."""
 
-import logging
 from unittest.mock import MagicMock, patch
 
 from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
@@ -190,21 +189,15 @@ def test_ringing_by_hand_does_not_ring_again_after_it_was_stopped(tmp_path):
     assert not alarm.ringing
 
 
-def test_ringing_by_hand_stops_on_its_own_after_the_maximum_time(tmp_path, caplog):
+def test_ringing_by_hand_has_no_automatic_stop(tmp_path):
     state, alarm, clock = _alarm(tmp_path)
     alarm.start_ringing_manually()
-    clock.now += 9
+
+    clock.now += 3600
     alarm.tick()
+
     assert alarm.ringing
-
-    clock.now += 1
-    with caplog.at_level(logging.INFO, logger="linux_voice_assistant.timers"):
-        alarm.tick()
-
-    assert not alarm.ringing
-    assert "Alarm started by hand auto-stopped after 10 seconds (max=10)" in caplog.text
-    state.music_player.unduck.assert_called_once_with(owner="timer")
-    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA), (LVAEvent.IDLE, None)]
+    state.alarm_player.stop.assert_not_called()
 
 
 def test_a_timer_that_finishes_while_ringing_by_hand_rings_without_a_second_sound(tmp_path):
@@ -254,15 +247,16 @@ def test_the_switch_state_is_sent_when_a_timer_rings_and_when_it_stops(tmp_path)
     assert state.broadcast.call_count == 2
 
 
-def test_the_switch_state_is_sent_when_the_ringing_stops_on_its_own(tmp_path):
+def test_the_switch_state_is_sent_when_a_timer_stops_ringing_on_its_own(tmp_path):
     state, alarm, clock = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
     _ringing_entity(state)
-    alarm.start_ringing_manually()
     state.broadcast = MagicMock()
 
     clock.now += 10
     alarm.tick()
 
+    assert not alarm.ringing
     state.broadcast.assert_called_once_with(["switch-state"])
 
 
