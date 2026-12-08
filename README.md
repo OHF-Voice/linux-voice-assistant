@@ -45,7 +45,7 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Tested with Python 3.11 and 3.13
 
 > [!NOTE]
-> Second wake word verification (Home Assistant checks the wake word again on the audio before it) is not supported yet. It is being worked on in [#549](https://github.com/OHF-Voice/linux-voice-assistant/pull/549).
+> Home Assistant stable currently has a bug with the Voice Support app: if you do not use its wake word verification, you have to disable the Voice Support integration, otherwise the answer to a voice command only comes after about 15 seconds. See [home-assistant/core#193459](https://github.com/home-assistant/core/issues/193459).
 
 ## Requirements
 
