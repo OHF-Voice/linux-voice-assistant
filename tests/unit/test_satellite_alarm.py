@@ -29,9 +29,9 @@ def _ringing_satellite(tmp_path, **state_overrides):
 
 def _start_tts(sat):
     """Start a spoken reply and return the callback that ends it."""
-    sat._tts_url = "http://ha/tts.mp3"
-    sat.duck()
-    sat.play_tts()
+    sat.pipeline._tts_url = "http://ha/tts.mp3"
+    sat.pipeline.duck()
+    sat.pipeline.play_tts()
     return sat.state.tts_player.play.call_args.kwargs["done_callback"]
 
 
@@ -60,7 +60,7 @@ class TestAlarmDucking:
     def test_the_assistant_ducks_music_and_alarm(self, tmp_path):
         sat = make_satellite(tmp_path)
 
-        sat.duck()
+        sat.pipeline.duck()
 
         sat.state.music_player.duck.assert_called_once_with(owner="conversation")
         sat.state.alarm_player.duck.assert_called_once_with(owner="conversation")
@@ -68,7 +68,7 @@ class TestAlarmDucking:
     def test_the_assistant_restores_music_and_alarm(self, tmp_path):
         sat = make_satellite(tmp_path)
 
-        sat.unduck()
+        sat.pipeline.unduck()
 
         sat.state.music_player.unduck.assert_called_once_with(owner="conversation")
         sat.state.alarm_player.unduck.assert_called_once_with(owner="conversation")
@@ -76,16 +76,16 @@ class TestAlarmDucking:
     def test_announcements_duck_the_alarm_too(self, tmp_path):
         sat = _idle_satellite(tmp_path)
 
-        sat.duck(owner="announce")
-        sat.unduck(owner="announce")
+        sat.pipeline.duck(owner="announce")
+        sat.pipeline.unduck(owner="announce")
 
         assert sat.state.alarm_player.mock_calls == [call.duck(owner="announce"), call.unduck(owner="announce")]
 
     def test_the_timer_owner_never_touches_the_alarm_player(self, tmp_path):
         sat = _idle_satellite(tmp_path)
 
-        sat.duck(owner="timer")
-        sat.unduck(owner="timer")
+        sat.pipeline.duck(owner="timer")
+        sat.pipeline.unduck(owner="timer")
 
         assert sat.state.alarm_player.mock_calls == []
         assert sat.state.music_player.mock_calls == [call.duck(owner="timer"), call.unduck(owner="timer")]
@@ -137,7 +137,7 @@ class TestStopWordStopsTheAlarmAndTheReply:
         sat = _ringing_satellite(tmp_path)
         _start_tts(sat)
 
-        sat.stop_listening()
+        sat.pipeline.stop_listening()
 
         sat.state.tts_player.stop.assert_called_once_with()
         sat.state.alarm_player.stop.assert_not_called()
@@ -156,7 +156,7 @@ class TestStopWordStopsTheAlarmAndTheReply:
     def test_stop_listening_without_a_timer_does_not_touch_the_alarm_player(self, tmp_path):
         sat = make_satellite(tmp_path)
 
-        sat.stop_listening()
+        sat.pipeline.stop_listening()
 
         sat.state.alarm_player.stop.assert_not_called()
         sat.state.tts_player.stop.assert_called_once_with()
@@ -166,7 +166,7 @@ class TestWakeWordSilencesTheAlarm:
     def test_wake_word_ducks_then_stops_the_alarm(self, tmp_path):
         sat = _ringing_satellite(tmp_path)
 
-        sat.wakeup(MagicMock(wake_word="Hey Jarvis"))
+        sat.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
 
         assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation"), call.stop()]
         assert not sat.state.timer_alarm.ringing
@@ -176,7 +176,7 @@ class TestWakeWordSilencesTheAlarm:
         sat.state.wake_words = {"okay_nabu": MagicMock()}
         sat.state.active_wake_words.add("okay_nabu")
 
-        sat.start_listening()
+        sat.pipeline.start_listening()
 
         assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation"), call.stop()]
         assert not sat.state.timer_alarm.ringing
@@ -184,7 +184,7 @@ class TestWakeWordSilencesTheAlarm:
     def test_wake_word_without_a_timer_does_not_stop_the_alarm_player(self, tmp_path):
         sat = _idle_satellite(tmp_path)
 
-        sat.wakeup(MagicMock(wake_word="Hey Jarvis"))
+        sat.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
 
         assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation")]
 

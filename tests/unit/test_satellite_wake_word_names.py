@@ -40,9 +40,9 @@ class TestDetectionPhrase:
     def test_detection_sends_the_name_of_the_wake_word(self, tmp_path):
         sat = _satellite(tmp_path)
 
-        sat.wakeup(MagicMock(), DetectionResult(wake_word_id=FIRST.id, slot=0))
+        sat.pipeline.wakeup(MagicMock(), DetectionResult(wake_word_id=FIRST.id, slot=0))
 
-        assert sat._wake_word_phrase == "Alexa (OWW)"
+        assert sat.pipeline._wake_word_phrase == "Alexa (OWW)"
 
 
 class TestHandshake:

@@ -1,6 +1,6 @@
 # Audio Input Pipeline
 
-This document follows a microphone sample from the sound card to the Home Assistant (HA) connection. It describes what the code does today. The code is the source of truth: [`process_audio()`](../../linux_voice_assistant/__main__.py), [`_float_to_pcm16()`](../../linux_voice_assistant/__main__.py), [`webrtc.py`](../../linux_voice_assistant/webrtc.py), `VoiceSatelliteProtocol.handle_audio()` and `wakeup()` in [`satellite.py`](../../linux_voice_assistant/satellite.py), and `APIServer.send_messages()` in [`api_server.py`](../../linux_voice_assistant/api_server.py).
+This document follows a microphone sample from the sound card to the Home Assistant (HA) connection. It describes what the code does today. The code is the source of truth: [`process_audio()`](../../linux_voice_assistant/__main__.py), [`_float_to_pcm16()`](../../linux_voice_assistant/__main__.py), [`webrtc.py`](../../linux_voice_assistant/webrtc.py), `StandardPipeline.handle_audio()` and `wakeup()` in [`pipeline/standard.py`](../../linux_voice_assistant/pipeline/standard.py) (reached through `satellite.pipeline` of the satellite in [`satellite.py`](../../linux_voice_assistant/satellite.py)), and `APIServer.send_messages()` in [`api_server.py`](../../linux_voice_assistant/api_server.py).
 
 ## Overview
 
@@ -81,7 +81,7 @@ The same flow as plain text:
  _is_streaming_audio               | fired, not muted,            |
  and not muted?                    | refractory passed            v
         |yes                       v                       handle_detection()
-        v                   satellite.wakeup()
+        v                   satellite.pipeline.wakeup()
  VoiceAssistantAudio               |
  data  = audio_chunk               v
  data2 = unprocessed ch 0   VoiceAssistantRequest(start=True)
@@ -198,13 +198,13 @@ If nobody speaks, LVA keeps sending until HA's own speech timeout ends the run. 
 After `handle_audio()`, the processed `audio_chunk` feeds the detectors:
 
 1. `MicroWakeWordFeatures.process_streaming()` (and the openWakeWord equivalent) turns the PCM into feature windows.
-2. Each active wake word model evaluates the windows against its threshold of its slot (slot 0 uses `wake_word_1_threshold`, slot 1 `wake_word_2_threshold`). The models only run while no voice pipeline is active (`satellite.pipeline_active`). They are reset when detection resumes. See `linux_voice_assistant/wake_word/wake_word_detection.py`.
-3. If a model fires, the device is not muted and the optional refractory time (`state.refractory_seconds`, default 0 = off, counted from the last accepted detection) has passed, `satellite.wakeup(wake_word)` runs. A detection inside the refractory time is discarded and logged at debug level.
+2. Each active wake word model evaluates the windows against its threshold of its slot (slot 0 uses `wake_word_1_threshold`, slot 1 `wake_word_2_threshold`). The models only run while no voice pipeline is active (`satellite.pipeline.active`). They are reset when detection resumes. See `linux_voice_assistant/wake_word/wake_word_detection.py`.
+3. If a model fires, the device is not muted and the optional refractory time (`state.refractory_seconds`, default 0 = off, counted from the last accepted detection) has passed, `satellite.pipeline.wakeup(wake_word)` runs. A detection inside the refractory time is discarded and logged at debug level.
 4. The stop word model runs on every block to keep its state correct. It only acts if something has requested it in `state.stop_word_requests` (a reply, an announcement or a ringing timer) and the device is not muted. Then `StopWordRequests.handle_detection()` tells every requester, and each one stops what it requested the stop word for (the satellite cuts off the reply or announcement with `stop_listening()`, the timer alarm stops the ringing timers).
 
 `wakeup()` returns early when muted or when a pipeline is already active. Otherwise it ducks music, plays the wake sound and sends `VoiceAssistantRequest(start=True)`. With `listen_during_wake_sound` the request is sent right away; otherwise after the wake sound has finished. This is what turns streaming on in step 6.
 
-Every start request carries `audio_settings` with `noise_suppression_level = 0`, `auto_gain = 0` and `volume_multiplier = 1.0` (`_pipeline_start_request()` in [`satellite.py`](../../linux_voice_assistant/satellite.py)). Home Assistant applies these settings to the audio it receives: since home-assistant/core#190096 (first in 2026.12.0b0) it multiplies every sample by `volume_multiplier` when it is not 1.0. Without the field, protobuf delivers its default `0.0` and Home Assistant receives only silence. The values are fixed because LVA does its own processing (Mic Volume, WebRTC) and Home Assistant must not process the audio a second time.
+Every start request carries `audio_settings` with `noise_suppression_level = 0`, `auto_gain = 0` and `volume_multiplier = 1.0` (`_pipeline_start_request()` in [`pipeline/standard.py`](../../linux_voice_assistant/pipeline/standard.py)). Home Assistant applies these settings to the audio it receives: since home-assistant/core#190096 (first in 2026.12.0b0) it multiplies every sample by `volume_multiplier` when it is not 1.0. Without the field, protobuf delivers its default `0.0` and Home Assistant receives only silence. The values are fixed because LVA does its own processing (Mic Volume, WebRTC) and Home Assistant must not process the audio a second time.
 
 The wake word runs on the same audio as the stream. Attenuation from Mic Volume and the WebRTC result therefore also change detection.
 

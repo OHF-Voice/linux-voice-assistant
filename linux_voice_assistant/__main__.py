@@ -911,7 +911,8 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                     if not audio_chunk:
                         continue
 
-                satellite = state.satellite if hasattr(state.satellite, "_is_streaming_audio") else None
+                # A satellite still in its __init__ has no pipeline yet and is skipped
+                satellite = state.satellite if hasattr(state.satellite, "pipeline") else None
                 # Without Home Assistant only the stop word of a ringing timer is listened for
                 if satellite is None and not state.timer_alarm.ringing:
                     continue
@@ -977,13 +978,13 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                     # data=ch0 (after WebRTC gain/noise suppression), data2=ch0 before any WebRTC processing
                     audio_chunk_2 = audio_chunk_unprocessed
                     if satellite is not None:
-                        satellite.handle_audio(audio_chunk, audio_chunk_2)
+                        satellite.pipeline.handle_audio(audio_chunk, audio_chunk_2)
 
                     assert micro_features is not None
                     micro_inputs.clear()
                     micro_inputs.extend(micro_features.process_streaming(audio_chunk))
 
-                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or satellite.pipeline_active, wake_word_running)
+                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or satellite.pipeline.active, wake_word_running)
                     if wake_word_running and satellite is not None:
                         if has_oww:
                             assert oww_features is not None
@@ -993,7 +994,7 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                         now = time.monotonic()
                         detections, last_active = process_wake_words(state, wake_words, micro_inputs, oww_inputs, last_active, now)
                         for wake_word, detection in detections:
-                            satellite.wakeup(wake_word, detection)
+                            satellite.pipeline.wakeup(wake_word, detection)
 
                     stopped, stop_word_running = process_stop_word(state, micro_inputs, stop_word_running)
 
