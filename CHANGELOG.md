@@ -1,7 +1,7 @@
 <a id="v2.1.1"></a>
 # [v2.1.1](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.1) - 2026-12-07
 
-<!-- Release notes generated using configuration in .github/release.yml at main -->
+<!-- Release notes generated using configuration in .github/release.yml at v2.1.1 -->
 
 ## What's Changed
 ### Other Changes
@@ -17,6 +17,10 @@
 
 
 ## Breaking change migration
+
+#### [#717](https://github.com/OHF-Voice/linux-voice-assistant/issues/717) Bind the peripheral API to 127.0.0.1 by default
+
+The peripheral API now only accepts connections from the same machine by default. If a peripheral (or the peripheral web console) connects to LVA from another device, or from a container with its own Docker network instead of `network_mode: host`, start LVA with `--peripheral-host 0.0.0.0` (Docker: `PERIPHERAL_HOST="0.0.0.0"` in `.env`). The API has no authentication, so only do this in a trusted network.
 
 #### [#690](https://github.com/OHF-Voice/linux-voice-assistant/issues/690) Look for the Sendspin control socket in /run/sendspin-cli/socket
 

@@ -26,19 +26,35 @@ services:
   # from the image the first time. The image has no pip in its environment, so the pip of the image's Python installs
   # into it (--python). Packages without a wheel cannot be built here, the image has no compiler.
   # After a new image: docker volume rm <project>_venv, so that the environment is taken from the image again.
+  # The package version comes from the Git tags of the checkout (setuptools-scm runs git on the mounted .git, read-only)
+  # and is marked as a development build by script/dev_version, for example 2.1.2.dev26+g9d24569.development. In a git
+  # worktree .git is only a file pointing to a path of the host, so the version is 0+development there.
   venv:
     image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant-pr}:${LVA_IMAGE_TAG:-nightly}"
     entrypoint: []
     user: "0:0"
     working_dir: /app
-    command: "pip --python /app/.venv/bin/python install --no-cache-dir --disable-pip-version-check /app"
+    command:
+      - sh
+      - -c
+      - >-
+        pip install --quiet --no-cache-dir --disable-pip-version-check --target /tmp/setuptools-scm setuptools-scm==10.3.4 &&
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LINUX_VOICE_ASSISTANT="$$(PYTHONPATH=/tmp/setuptools-scm python /app/script/dev_version /app)" &&
+        export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LINUX_VOICE_ASSISTANT &&
+        echo "Package version: $$SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LINUX_VOICE_ASSISTANT" &&
+        pip --python /app/.venv/bin/python install --no-cache-dir --disable-pip-version-check /app
+    environment:
+      # The checkout belongs to another user than root, git only reads it when it is marked as safe
+      - GIT_CONFIG_COUNT=1
+      - GIT_CONFIG_KEY_0=safe.directory
+      - GIT_CONFIG_VALUE_0=/app
     volumes:
       - venv:/app/.venv
       - ./pyproject.toml:/app/pyproject.toml:ro
       - ./setup.cfg:/app/setup.cfg:ro
       - ./linux_voice_assistant:/app/linux_voice_assistant:ro
-      - ./version.txt:/app/version.txt:ro
-      - ./version_githash.txt:/app/version_githash.txt:ro
+      - ./.git:/app/.git:ro
+      - ./script/dev_version:/app/script/dev_version:ro
     restart: "no"
 
   # Linux Voice Assistant
@@ -83,8 +99,6 @@ services:
       - ./wakewords/internal:/app/wakewords/internal
       - ./docker-entrypoint.sh:/app/docker-entrypoint.sh
       - ./script:/app/script
-      - ./version.txt:/app/version.txt
-      - ./version_githash.txt:/app/version_githash.txt
     depends_on:
       fix-permissions:
         condition: service_completed_successfully

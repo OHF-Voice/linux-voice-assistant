@@ -22,10 +22,16 @@ ENV PIP_BUILD_CONSTRAINT=/tmp/constraints.txt
 
 WORKDIR /app
 
-COPY pyproject.toml setup.cfg version.txt version_githash.txt ./
+COPY pyproject.toml setup.cfg ./
 COPY linux_voice_assistant/ ./linux_voice_assistant/
 
+# Version of the package (see [tool.setuptools_scm] in pyproject.toml). The build context has no .git, so the
+# workflows pass the version derived from the Git tags. Without it the package gets the fallback version 0+unknown.
+# Only this package takes it (..._FOR_LINUX_VOICE_ASSISTANT), dependencies built from source keep their own version.
+ARG VERSION=""
+
 RUN python -m venv .venv && \
+    if [ -n "$VERSION" ]; then export SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LINUX_VOICE_ASSISTANT="$VERSION"; fi && \
     NO_BINARY="" && \
     if [ "$TARGETARCH" = "arm" ]; then NO_BINARY="--no-binary numpy"; fi && \
     .venv/bin/pip install --no-cache-dir $NO_BINARY .
@@ -79,6 +85,7 @@ LABEL \
 # - iproute2:           For ss command in entrypoint (port check)
 # - vim:                Editor for debugging inside the container
 # - procps:             For pgrep in healthcheck
+# - git:                Lets docker-compose.dev.yml derive the package version from the mounted .git of the checkout
 #
 # libmpv2 depends on libegl1/libgbm1, which pull in Mesa and LLVM (~170 MB).
 # LVA only plays audio, so these are purged without their dependents.
@@ -98,6 +105,7 @@ RUN apt-get update && \
     iproute2 \
     vim \
     procps \
+    git \
     $EXTRA_PACKAGES && \
     dpkg --purge --force-depends libllvm19 mesa-libgallium libgl1-mesa-dri libz3-4 && \
     apt-get clean && \
@@ -115,8 +123,6 @@ COPY sounds/ ./sounds/
 COPY wakewords/ ./wakewords/
 COPY linux_voice_assistant/ ./linux_voice_assistant/
 COPY docker-entrypoint.sh ./
-COPY version.txt ./
-COPY version_githash.txt ./
 
 RUN chmod +x docker-entrypoint.sh
 

@@ -37,7 +37,7 @@ class FakeWebSocket:
 def make_server(tmp_path, **state_overrides) -> PeripheralApiV2:
     server = PeripheralApiV2()
     satellite = MagicMock()
-    satellite.announcing = False
+    satellite.pipeline.announcing = False
     state = make_state(tmp_path, volume=0.5, **state_overrides)
     state.satellite = satellite
     clock = {"now": 1000.0}
@@ -45,6 +45,7 @@ def make_server(tmp_path, **state_overrides) -> PeripheralApiV2:
     server.clock = clock  # type: ignore[attr-defined]
     state.connected = True
     server.set_state(state)
+    server._lva_status = "connected"  # pylint: disable=protected-access
     return server
 
 
@@ -118,7 +119,7 @@ class TestHandleClient:
 
         await server.handle_client(ws)
 
-        server._state.satellite.start_listening.assert_called_once()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.start_listening.assert_called_once()  # pylint: disable=protected-access
 
 
 class TestEmitEvent:
@@ -176,6 +177,16 @@ class TestEmitEvent:
         assert ws.sent() == [{"event": "state", "data": {"state": "pipeline_error"}}, {"event": "state", "data": {"state": "idle"}}]
 
     @pytest.mark.asyncio
+    async def test_wake_word_rejected_is_sent_and_ends_in_idle(self, tmp_path):
+        server = make_server(tmp_path)
+        await server.emit_event(LVAEvent.LISTENING)
+        ws = connect(server)
+
+        await server.emit_event(LVAEvent.WAKE_WORD_REJECTED)
+
+        assert ws.sent() == [{"event": "state", "data": {"state": "wake_word_rejected"}}, {"event": "state", "data": {"state": "idle"}}]
+
+    @pytest.mark.asyncio
     async def test_pipeline_error_is_not_an_event_of_its_own(self, tmp_path):
         server = make_server(tmp_path)
         ws = connect(server)
@@ -185,13 +196,13 @@ class TestEmitEvent:
         assert "pipeline_error" not in [m["event"] for m in ws.sent()]
 
     @pytest.mark.asyncio
-    async def test_mute_volume_and_connection_are_read_from_the_state(self, tmp_path):
+    async def test_mute_volume_and_lva_status_are_reported_together(self, tmp_path):
         server = make_server(tmp_path)
         await server.refresh_status()
         ws = connect(server)
         server._state.muted = True  # pylint: disable=protected-access
         server._state.volume = 0.25  # pylint: disable=protected-access
-        server._state.connected = False  # pylint: disable=protected-access
+        server._lva_status = "disconnected"  # pylint: disable=protected-access
 
         await server.emit_event(LVAEvent.MUTED, {"muted": True})
 
@@ -329,7 +340,7 @@ class TestStatusFromState:
         entity.announcing = source == "entity"
         entity.state.name = "PLAYING"
         server._state.media_player_entity = entity  # pylint: disable=protected-access
-        server._state.satellite.announcing = source == "satellite"  # pylint: disable=protected-access
+        server._state.satellite.pipeline.announcing = source == "satellite"  # pylint: disable=protected-access
         ws = connect(server)
 
         await server.refresh_status()
@@ -439,7 +450,7 @@ class TestStartListeningAndStop:
         def stop_ringing():
             _stop_ringing(server)
 
-        server._state.satellite.start_listening.side_effect = stop_ringing  # pylint: disable=protected-access
+        server._state.satellite.pipeline.start_listening.side_effect = stop_ringing  # pylint: disable=protected-access
         await dispatch(server, "listening_start")
 
         assert {"event": "timer_status", "data": {"status": "idle", "auto_stopped": False}} in ws.sent()
@@ -448,14 +459,14 @@ class TestStartListeningAndStop:
     async def test_listening_start(self, tmp_path):
         server = make_server(tmp_path)
         await dispatch(server, "listening_start")
-        server._state.satellite.start_listening.assert_called_once()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.start_listening.assert_called_once()  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_listening_start_is_ignored_while_muted(self, tmp_path):
         server = make_server(tmp_path)
         server._state.muted = True  # pylint: disable=protected-access
         await dispatch(server, "listening_start")
-        server._state.satellite.start_listening.assert_not_called()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.start_listening.assert_not_called()  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_listening_start_without_satellite(self, tmp_path):
@@ -467,14 +478,14 @@ class TestStartListeningAndStop:
     async def test_listening_stop_stops_the_pipeline(self, tmp_path):
         server = make_server(tmp_path)
         await dispatch(server, "listening_stop")
-        server._state.satellite.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_listening_stop_stops_the_reply_and_leaves_a_ringing_timer_alone(self, tmp_path):
         server = make_server(tmp_path)
         _ring(server)
         await dispatch(server, "listening_stop")
-        server._state.satellite.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
         assert server._state.timer_alarm.ringing  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
@@ -486,7 +497,7 @@ class TestStartListeningAndStop:
         assert "unknown command 'stop'" in caplog.text
         assert "unknown command 'start_listening'" in caplog.text
         server._state.satellite.stop.assert_not_called()  # pylint: disable=protected-access
-        server._state.satellite.start_listening.assert_not_called()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.start_listening.assert_not_called()  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_timer_stop_stops_a_ringing_timer(self, tmp_path):

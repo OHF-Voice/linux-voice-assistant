@@ -4,6 +4,12 @@ What users have to change when updating. Entries are added automatically when a 
 
 ## Unreleased
 
+### #729 Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end
+
+The option `--start-listening-sound` (environment variable `START_LISTENING_SOUND`) is removed. LVA still starts with it, but ignores it and logs a warning. A conversation started by a peripheral button now plays the wake sound, like a wake word. To change that sound, set `--wakeup-sound` (`WAKEUP_SOUND`); it applies to the wake word and the button alike. You can remove `START_LISTENING_SOUND` from your `.env` or systemd unit.
+
+## v2.1.1 (2026-12-08)
+
 ### #717 Bind the peripheral API to 127.0.0.1 by default
 
 The peripheral API now only accepts connections from the same machine by default. If a peripheral (or the peripheral web console) connects to LVA from another device, or from a container with its own Docker network instead of `network_mode: host`, start LVA with `--peripheral-host 0.0.0.0` (Docker: `PERIPHERAL_HOST="0.0.0.0"` in `.env`). The API has no authentication, so only do this in a trusted network.

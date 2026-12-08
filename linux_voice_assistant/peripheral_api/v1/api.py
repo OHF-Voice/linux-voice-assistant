@@ -2,6 +2,8 @@
 
 This is the API as it was before versioning. It is frozen: it only gets bug fixes. New features go into a newer version.
 The event ``timer_auto_stopped`` was added as a bug fix: a timer that stopped ringing on its own was never reported.
+The status handshake (event ``lva_status``, command ``peripheral_status``) was added as the fix for issue #522: the fixed
+wait at startup could not make Home Assistant see the entities of a peripheral that registered late.
 
 Bridges LVA state to a separate peripheral container (LEDs, buttons, HAT boards).
 
@@ -58,6 +60,11 @@ Feedback events emitted by LVA
   volume_changed        data: {"volume": 0.0–1.0}
   volume_muted          data: {"muted": true/false}
   zeroconf              data: {"status": "getting_started" | "connected"}
+  lva_status            data: {"status": "starting" | "started" | "connected" | "disconnected"}
+              Status of LVA: ``starting`` while it starts, ``started`` once
+              Home Assistant can connect, ``connected`` while Home Assistant
+              is connected, ``disconnected`` after the last Home Assistant
+              connection was lost. Also sent as "lva_status" in the snapshot.
   light_command         data: {"object_id": str, "state": bool, "brightness": float,
                               "red": float, "green": float, "blue": float, "effect": str}
               Fires when HA changes a Light entity that a peripheral
@@ -80,12 +87,15 @@ Feedback events emitted by LVA
 Commands accepted from the peripheral container
 ------------------------------------------------
   start_listening
-  stop_pipeline     Same as the stop word: stops all ringing timers and ends the
-                    active voice pipeline (cuts off a spoken reply or announcement).
-                    Calls satellite.stop_listening(), which sends
-                    VoiceAssistantAnnounceFinished to HA, unducks the music and
-                    emits idle to peripherals. Without Home Assistant it only
-                    stops the ringing timers.
+  stop_pipeline     Stops all ringing timers and ends the active voice pipeline
+                    in any phase. Calls satellite.pipeline.stop_listening(): a spoken reply
+                    or announcement is cut off (VoiceAssistantAnnounceFinished is
+                    sent to HA); during the wake sound, while
+                    listening or thinking the run is aborted in HA
+                    (VoiceAssistantRequest with start=False) and the pipeline
+                    ended sound plays. Then the music is unducked and idle is
+                    emitted to peripherals. Without Home
+                    Assistant it only stops the ringing timers.
   mute_mic
   unmute_mic
   volume_up
@@ -116,6 +126,14 @@ Commands accepted from the peripheral container
               events to Home Assistant when the corresponding
               button_* commands are sent. Send once after connecting;
               duplicate registrations are ignored.
+  peripheral_status data: {"status": "starting" | "started" | "connected" | "disconnected"}
+              The peripheral reports its status. Send ``started`` right after
+              connecting, then the register_* commands, then ``connected``.
+              When the peripheral reports ``connected`` (or disconnects
+              without it) while Home Assistant is connected and misses
+              entities, LVA reconnects Home Assistant so it reads the entity
+              list again. A peripheral that never sends a status keeps the
+              old behavior: every late registration reconnects Home Assistant.
   register_button_lock
               The peripheral declares that it has on-board buttons whose
               behavior can be toggled from Home Assistant. LVA creates a
@@ -134,11 +152,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 
 from aioesphomeapi.api_pb2 import MediaPlayerStateResponse  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
+
+from .status import needs_home_assistant_reconnect, parse_status, unseen_entity_count
 
 if TYPE_CHECKING:
     from ...models import ServerState
@@ -155,6 +174,7 @@ class LVAEvent(str, Enum):
     """Events broadcast from LVA to peripheral clients."""
 
     WAKE_WORD_DETECTED = "wake_word_detected"
+    WAKE_WORD_REJECTED = "wake_word_rejected"
     LISTENING = "listening"
     SPEECH_DETECTED = "speech_detected"
     STT_TEXT = "stt_text"
@@ -174,6 +194,7 @@ class LVAEvent(str, Enum):
     VOLUME_CHANGED = "volume_changed"
     VOLUME_MUTED = "volume_muted"
     ZEROCONF = "zeroconf"
+    LVA_STATUS = "lva_status"
     LIGHT_COMMAND = "light_command"
     BUTTON_LOCK_CHANGED = "button_lock_changed"
 
@@ -199,6 +220,7 @@ class LVACommand(str, Enum):
     REGISTER_LIGHT = "register_light"
     REGISTER_BUTTON = "register_button"
     REGISTER_BUTTON_LOCK = "register_button_lock"
+    PERIPHERAL_STATUS = "peripheral_status"
 
 
 # ---------------------------------------------------------------------------
@@ -215,8 +237,6 @@ class PeripheralApiV1:
     """
 
     DEFAULT_VOLUME_STEP: float = 0.05
-    LATE_ENTITY_RECONNECT_DEBOUNCE_S: float = 1.5
-    LATE_ENTITY_RECONNECT_COOLDOWN_S: float = 60.0
 
     def __init__(self, volume_step: float = DEFAULT_VOLUME_STEP) -> None:
         self._volume_step = volume_step
@@ -237,9 +257,9 @@ class PeripheralApiV1:
         self._current_state: Optional[LVAEvent] = None
         self._current_state_data: Optional[Dict[str, Any]] = None
 
-        # Safeguarded HA reconnect trigger for late entity registrations.
-        self._pending_entity_reconnect_task: Optional[asyncio.Task] = None
-        self._last_ha_reconnect_at: float = 0.0
+        # Status handshake: status of LVA and of every client that reports one.
+        self._lva_status: str = "starting"
+        self._peripheral_status: Dict[Any, str] = {}
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -250,14 +270,11 @@ class PeripheralApiV1:
         self._state = state
 
     def set_loop(self, loop: asyncio.AbstractEventLoop) -> None:
-        """Attach the running event loop, used to schedule the late entity reconnect."""
+        """Attach the running event loop. Version 1 schedules nothing on it, it is kept for the handler protocol."""
         self._loop = loop
 
     async def stop(self) -> None:
-        """Cancel pending work. The server closes the client connections."""
-        if self._pending_entity_reconnect_task is not None:
-            self._pending_entity_reconnect_task.cancel()
-            self._pending_entity_reconnect_task = None
+        """Nothing to cancel: version 1 keeps no pending work. The server closes the client connections."""
 
     # ------------------------------------------------------------------
     # Client handling
@@ -273,12 +290,15 @@ class PeripheralApiV1:
 
         try:
             async for raw in websocket:
-                await self._dispatch_command(raw)
+                await self._dispatch_command(raw, websocket)
         except Exception as exc:  # pylint: disable=broad-except
             _LOGGER.debug("Peripheral client %s error: %s", addr, exc)
         finally:
             self._clients.discard(websocket)
             _LOGGER.info("Peripheral client disconnected: %s", addr)
+            if self._peripheral_status.pop(websocket, None) is not None:
+                # It may have registered entities without reporting connected, for example because it crashed
+                self._reconnect_home_assistant_for_missing_entities("disconnect of peripheral", str(addr))
 
     async def _send_snapshot(self, websocket: Any) -> None:
         """Push current LVA state to a newly connected peripheral client."""
@@ -294,6 +314,7 @@ class PeripheralApiV1:
                     "volume": round(state.volume, 3),
                     "volume_muted": state.volume == 0.0,
                     "ha_connected": state.connected,
+                    "lva_status": self._lva_status,
                     "button_controls_locked": state.button_controls_locked,
                     "last_stt_text": self._last_stt_text,
                     "last_tts_text": self._last_tts_text,
@@ -327,8 +348,12 @@ class PeripheralApiV1:
     # Command dispatch
     # ------------------------------------------------------------------
 
-    async def _dispatch_command(self, raw: str) -> None:
-        """Parse and execute a JSON command from the peripheral container."""
+    async def _dispatch_command(self, raw: str, client: Any = None) -> None:
+        """
+        Parse and execute a JSON command from the peripheral container.
+        :param raw: The JSON text of the command.
+        :param client: The WebSocket of the peripheral that sent it, None if unknown.
+        """
         try:
             msg: Dict[str, Any] = json.loads(raw)
         except json.JSONDecodeError:
@@ -354,13 +379,13 @@ class PeripheralApiV1:
                 # Without Home Assistant there is no pipeline to start, but a ringing timer is still stopped
                 state.timer_alarm.stop_ringing()
                 return
-            satellite.start_listening()  # plays sound, then starts pipeline
+            satellite.pipeline.start_listening()  # plays sound, then starts pipeline
 
         elif command == LVACommand.STOP_PIPELINE:
             # Same as the stop word: stops all ringing timers and ends the active pipeline
             state.timer_alarm.stop_ringing()
             if satellite is not None:
-                satellite.stop_listening()
+                satellite.pipeline.stop_listening()
 
         elif command == LVACommand.MUTE_MIC:
             if satellite is not None and not state.muted:
@@ -419,15 +444,18 @@ class PeripheralApiV1:
                     satellite.send_messages([state.button_event_sensor_entity._get_state_message()])  # pylint: disable=protected-access
 
         elif command == LVACommand.REGISTER_LIGHT:
-            self._register_light(msg.get("data") or {}, satellite)
+            self._register_light(msg.get("data") or {}, satellite, client)
 
         elif command == LVACommand.REGISTER_BUTTON:
-            self._register_button(satellite)
+            self._register_button(satellite, client)
 
         elif command == LVACommand.REGISTER_BUTTON_LOCK:
-            self._register_button_lock(satellite)
+            self._register_button_lock(satellite, client)
 
-    def _register_light(self, data: Dict[str, Any], satellite: Any) -> None:
+        elif command == LVACommand.PERIPHERAL_STATUS:
+            self._handle_peripheral_status(msg.get("data"), client)
+
+    def _register_light(self, data: Dict[str, Any], satellite: Any, client: Any = None) -> None:
         """Register a Light declared by a peripheral.
 
         Idempotent on object_id: repeat registrations (e.g. after a
@@ -465,9 +493,9 @@ class PeripheralApiV1:
         if satellite is not None:
             satellite.register_pending_lights()
 
-        self._schedule_ha_reconnect_for_late_entity("light", object_id)
+        self._late_entity_registered(client, "light", object_id)
 
-    def _register_button(self, satellite: Any) -> None:
+    def _register_button(self, satellite: Any, client: Any = None) -> None:
         """Register button press event support declared by a peripheral.
 
         Idempotent: repeat registrations from a reconnecting peripheral
@@ -476,9 +504,8 @@ class PeripheralApiV1:
 
         When the satellite is already running, the entity is materialised
         immediately so subsequent button_* commands route correctly.
-        HA only sees the new entity after the integration is reloaded, but
-        the same startup-wait window that applies to register_light applies
-        here too (see ``--peripheral-startup-wait``).
+        HA only sees the new entity after it read the entity list again,
+        like for register_light.
         """
         state = self._state
         if state is None:
@@ -494,9 +521,9 @@ class PeripheralApiV1:
         if satellite is not None:
             satellite.register_pending_button()
 
-        self._schedule_ha_reconnect_for_late_entity("button", "button_press_event")
+        self._late_entity_registered(client, "button", "button_press_event")
 
-    def _register_button_lock(self, satellite: Any) -> None:
+    def _register_button_lock(self, satellite: Any, client: Any = None) -> None:
         """Register the button-lock switch declared by a peripheral.
 
         Idempotent: repeat registrations from a reconnecting peripheral
@@ -505,9 +532,8 @@ class PeripheralApiV1:
 
         When the satellite is already running, the entity is materialised
         immediately so a subsequent switch toggle routes correctly. HA
-        only sees the new entity after the integration is reloaded, but
-        the same startup-wait window that applies to register_light
-        applies here too (see --peripheral-startup-wait).
+        only sees the new entity after it read the entity list again,
+        like for register_light.
         """
         state = self._state
         if state is None:
@@ -523,65 +549,98 @@ class PeripheralApiV1:
         if satellite is not None:
             satellite.register_pending_button_lock()
 
-        self._schedule_ha_reconnect_for_late_entity("button_lock", "disable_button_controls")
+        self._late_entity_registered(client, "button_lock", "disable_button_controls")
 
     # ------------------------------------------------------------------
     # Helpers
     # ------------------------------------------------------------------
 
-    def _schedule_ha_reconnect_for_late_entity(self, entity_kind: str, entity_id: str) -> None:
-        """Reconnect HA once for late peripheral entity registrations."""
-        state = self._state
-        if state is None or not state.connected or state.satellite is None:
-            return
-
-        if self._loop is None:
-            return
-
-        if self._pending_entity_reconnect_task is not None and not self._pending_entity_reconnect_task.done():
+    def _late_entity_registered(self, client: Any, entity_kind: str, entity_id: str) -> None:
+        """
+        Make sure Home Assistant gets to see a newly registered entity.
+        :param client: The WebSocket of the peripheral that registered it, None if unknown.
+        :param entity_kind: Kind of entity for the log (light, button, button_lock).
+        :param entity_id: Id of the entity for the log.
+        """
+        if client in self._peripheral_status:
             _LOGGER.debug(
-                "Coalescing late %s registration for '%s' into pending HA reconnect",
+                "%s '%s' registered by a peripheral with status '%s' (LVA status '%s'); waiting for its status 'connected'",
                 entity_kind,
                 entity_id,
+                self._peripheral_status[client],
+                self._lva_status,
             )
             return
+        self._reconnect_home_assistant_for_missing_entities(entity_kind, entity_id)
 
-        async def _trigger() -> None:
-            try:
-                await asyncio.sleep(self.LATE_ENTITY_RECONNECT_DEBOUNCE_S)
+    def _handle_peripheral_status(self, data: Any, client: Any) -> None:
+        """
+        Take the status a peripheral reported and reconnect Home Assistant if it misses entities of it.
+        :param data: The ``data`` of the ``peripheral_status`` command.
+        :param client: The WebSocket of the peripheral, None if unknown.
+        """
+        status = parse_status(data)
+        if status is None:
+            _LOGGER.warning("Peripheral: invalid status in peripheral_status command: %.200s", data)
+            return
 
-                state_now = self._state
-                if state_now is None or not state_now.connected:
-                    return
+        addr = getattr(client, "remote_address", "unknown")
+        if client is not None:
+            previous = self._peripheral_status.get(client)
+            self._peripheral_status[client] = status
+            if previous != status:
+                _LOGGER.info("Peripheral %s status: %s (LVA status: %s)", addr, status, self._lva_status)
 
-                satellite_now = state_now.satellite
-                if satellite_now is None:
-                    return
+        if status == "connected":
+            self._reconnect_home_assistant_for_missing_entities("entities of peripheral", str(addr))
 
-                now = time.monotonic()
-                if now - self._last_ha_reconnect_at < self.LATE_ENTITY_RECONNECT_COOLDOWN_S:
-                    _LOGGER.info(
-                        "Skipping HA reconnect after late %s '%s': cooldown active",
-                        entity_kind,
-                        entity_id,
-                    )
-                    return
+    def _reconnect_home_assistant_for_missing_entities(self, entity_kind: str, entity_id: str) -> None:
+        """
+        Reconnect Home Assistant at once if it misses entities, so it reads the entity list again.
+        :param entity_kind: What triggered it, for the log (light, button, button_lock, entities of peripheral, disconnect of peripheral).
+        :param entity_id: Id of the entity or address of the peripheral, for the log.
 
-                transport = getattr(satellite_now, "_transport", None)
-                if transport is None:
-                    return
+        Does nothing when Home Assistant is not connected or has read all entities, so calling it again after Home
+        Assistant reconnected does not reconnect it a second time.
+        """
+        state = self._state
+        if state is None or not self._home_assistant_misses_entities(entity_kind, entity_id):
+            return
 
-                self._last_ha_reconnect_at = now
-                _LOGGER.info(
-                    "Late %s '%s' registered after HA handshake; forcing one HA reconnect",
-                    entity_kind,
-                    entity_id,
-                )
-                transport.close()
-            except asyncio.CancelledError:
-                return
+        satellite = state.satellite
+        if satellite is None:
+            return
 
-        self._pending_entity_reconnect_task = self._loop.create_task(_trigger())
+        _LOGGER.warning(
+            "Home Assistant misses %d entities registered by peripherals (after %s '%s'): closing its connection so it reconnects and reads the entity list again",
+            unseen_entity_count(len(state.entities), state.entities_read_by_home_assistant),
+            entity_kind,
+            entity_id,
+        )
+        satellite.reconnect_home_assistant(delay_seconds=0)
+
+    def _home_assistant_misses_entities(self, entity_kind: str, entity_id: str) -> bool:
+        """
+        Whether Home Assistant is connected and has not read all entities yet, logged at debug level when not.
+        :param entity_kind: What triggered the check, for the log.
+        :param entity_id: Id of the entity or address of the peripheral, for the log.
+        """
+        state = self._state
+        if state is None:
+            return False
+        connected = state.connected and state.satellite is not None
+        unseen = unseen_entity_count(len(state.entities), state.entities_read_by_home_assistant)
+        if needs_home_assistant_reconnect(connected, unseen):
+            return True
+        _LOGGER.debug(
+            "No Home Assistant reconnect after %s '%s' (Home Assistant connected: %s, entities %d, read by Home Assistant %d)",
+            entity_kind,
+            entity_id,
+            connected,
+            len(state.entities),
+            state.entities_read_by_home_assistant,
+        )
+        return False
 
     async def _push_mute_switch(self, satellite: Any, *, muted: bool) -> None:
         """Reflect a peripheral-triggered mute change to Home Assistant."""
@@ -603,9 +662,11 @@ class PeripheralApiV1:
         event: LVAEvent,
         data: Optional[Dict[str, Any]] = None,
     ) -> None:
-        """Broadcast an event to all connected peripheral clients. ``speech_detected`` exists only in version 2 and is not sent."""
-        if event == LVAEvent.SPEECH_DETECTED:
+        """Broadcast an event to all connected peripheral clients. ``speech_detected`` and ``wake_word_rejected`` exist only in version 2 and are not sent."""
+        if event in (LVAEvent.SPEECH_DETECTED, LVAEvent.WAKE_WORD_REJECTED):
             return
+        if event == LVAEvent.LVA_STATUS and data:
+            self._lva_status = str(data.get("status", self._lva_status))
         # Cache the last conversation text so newly-connecting clients get it in the snapshot
         if event == LVAEvent.STT_TEXT and data:
             self._last_stt_text = data.get("text")

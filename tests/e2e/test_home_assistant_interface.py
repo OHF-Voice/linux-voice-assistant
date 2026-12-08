@@ -20,6 +20,8 @@ EXPECTED_ENTITIES = [
     "Mic Auto Gain",
     "Mic Noise Suppression",
     "Mic Volume",
+    "Voice pipeline",
+    "Active voice pipeline",
 ]
 
 

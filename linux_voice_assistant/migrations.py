@@ -71,7 +71,7 @@ class Migration591:
 class Migration644:
     """
     Pull request 644 (plain wake word phrases) renames the wake words in Home Assistant, for example from "Internal - MWW - Hey Jarvis" to "Hey Jarvis".
-    The stored wake words do not change. Home Assistant has to be made to restore its wake word selection, see wake_word/wake_word_reload.py.
+    The stored wake words do not change. Home Assistant has to be made to restore its wake word selection, see wake_word/reload.py.
     """
 
     id = 644

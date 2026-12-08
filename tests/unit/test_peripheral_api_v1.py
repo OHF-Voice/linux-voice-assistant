@@ -80,17 +80,6 @@ class TestSetState:
 
 class TestStop:
     @pytest.mark.asyncio
-    async def test_stop_cancels_pending_reconnect_task(self):
-        server = make_server()
-        pending_task = MagicMock()
-        server._pending_entity_reconnect_task = pending_task
-
-        await server.stop()
-
-        pending_task.cancel.assert_called_once()
-        assert server._pending_entity_reconnect_task is None
-
-    @pytest.mark.asyncio
     async def test_stop_without_pending_task_does_not_raise(self):
         server = make_server()
         await server.stop()
@@ -225,7 +214,7 @@ class TestDispatchStartListening:
 
         await dispatch(server, LVACommand.START_LISTENING.value)
 
-        satellite.start_listening.assert_called_once()
+        satellite.pipeline.start_listening.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_noop_when_muted(self, tmp_path):
@@ -236,7 +225,7 @@ class TestDispatchStartListening:
 
         await dispatch(server, LVACommand.START_LISTENING.value)
 
-        satellite.start_listening.assert_not_called()
+        satellite.pipeline.start_listening.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_noop_when_no_satellite(self, tmp_path):
@@ -257,7 +246,7 @@ class TestDispatchStopPipeline:
 
         await dispatch(server, LVACommand.STOP_PIPELINE.value)
 
-        satellite.stop_listening.assert_called_once_with()
+        satellite.pipeline.stop_listening.assert_called_once_with()
 
     @pytest.mark.asyncio
     async def test_stops_a_ringing_timer_and_ends_the_pipeline(self, tmp_path):
@@ -270,7 +259,7 @@ class TestDispatchStopPipeline:
         await dispatch(server, LVACommand.STOP_PIPELINE.value)
 
         assert not state.timer_alarm.ringing
-        satellite.stop_listening.assert_called_once_with()
+        satellite.pipeline.stop_listening.assert_called_once_with()
 
     @pytest.mark.asyncio
     async def test_noop_when_no_satellite(self, tmp_path):
@@ -842,6 +831,19 @@ class TestEmitEvent:
         ws.send.reset_mock()
 
         await server.emit_event(LVAEvent.SPEECH_DETECTED)
+
+        ws.send.assert_not_awaited()
+        assert server._current_state == LVAEvent.LISTENING  # pylint: disable=protected-access
+
+    @pytest.mark.asyncio
+    async def test_wake_word_rejected_is_not_sent_and_keeps_the_state(self):
+        server = make_server()
+        ws = AsyncMock()
+        server._clients = {ws}  # pylint: disable=protected-access
+        await server.emit_event(LVAEvent.LISTENING)
+        ws.send.reset_mock()
+
+        await server.emit_event(LVAEvent.WAKE_WORD_REJECTED)
 
         ws.send.assert_not_awaited()
         assert server._current_state == LVAEvent.LISTENING  # pylint: disable=protected-access
