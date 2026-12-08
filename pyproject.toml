@@ -65,6 +65,11 @@ include-package-data = true
 include = ["linux_voice_assistant", "linux_voice_assistant.*"]
 exclude = ["tests", "tests.*"]
 
+# The version comes from the Git tags (v2.1.1 -> 2.1.1, commits after it -> 2.1.2.devN+g<hash>).
+# Without Git (Docker build context) it comes from the build argument VERSION, see Dockerfile.
+[tool.setuptools_scm]
+fallback_version = "0+unknown"
+
 [tool.black]
 line-length = 200
 target-version = ['py312', 'py313']
