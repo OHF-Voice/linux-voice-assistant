@@ -386,6 +386,16 @@ The peripheral API is versioned. Choosing a version and what LVA does in each ve
 
 The peripheral API has no authentication. By default it is bound to `127.0.0.1` (`--peripheral-host`), so only peripherals on the same machine can connect, including containers with `network_mode: host`. A peripheral on another device, or in a container with its own network, needs `--peripheral-host 0.0.0.0` (or another address). When the API is bound to an address other than `127.0.0.1`, `::1` or `localhost`, LVA logs a warning at startup that every device on the network can reach it.
 
+**Entities of version 1 peripherals.** A version 1 peripheral can add a light, a button and a button lock to the device in Home Assistant (`register_*`). Home Assistant only sees an entity when it reads the entity list, which it does when it connects. LVA does not wait for peripherals at startup: it serves Home Assistant right away. LVA and the peripherals tell each other their status (`starting`, `started`, `connected`, `disconnected`, see [v1.md](peripheral_api/v1.md#status-handshake)):
+
+- A peripheral that reports `connected` (it has sent its `register_*` commands) before Home Assistant is connected needs nothing: Home Assistant reads its entities when it connects.
+- If it reports `connected` while Home Assistant is connected and misses entities, LVA closes the Home Assistant connection so Home Assistant connects again and reads the entity list. LVA counts how many entities were in the list Home Assistant read last; Home Assistant misses entities when LVA has more now. A peripheral that registers nothing new (for example after it reconnected) causes no reconnect.
+- LVA closes the connection at once and logs it as a warning with the number of missing entities. Once Home Assistant has read the entity list again, a further registration or status of the same entities causes no second reconnect.
+- There is no limit on how often this happens: every peripheral that adds entities while Home Assistant is connected gets its reconnect. (Before, a second reconnect within a minute was skipped, and so was the first one during the first minute after a boot of the machine, so late entities did not appear.)
+- When a peripheral that reported a status disconnects, LVA does the same check, so entities of a peripheral that crashed before it reported `connected` are not lost.
+- A peripheral that sends no status keeps the old behavior: every new registration while Home Assistant is connected leads to the same check and reconnect. Its `register_*` commands are no longer bundled: if one arrives after Home Assistant has read the entity list again, Home Assistant is reconnected once more.
+- `--peripheral-startup-wait` (`PERIPHERAL_STARTUP_WAIT`) is removed. It is still accepted and ignored with a warning.
+
 ---
 
 ## Connection to Home Assistant

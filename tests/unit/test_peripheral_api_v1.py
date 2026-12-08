@@ -80,17 +80,6 @@ class TestSetState:
 
 class TestStop:
     @pytest.mark.asyncio
-    async def test_stop_cancels_pending_reconnect_task(self):
-        server = make_server()
-        pending_task = MagicMock()
-        server._pending_entity_reconnect_task = pending_task
-
-        await server.stop()
-
-        pending_task.cancel.assert_called_once()
-        assert server._pending_entity_reconnect_task is None
-
-    @pytest.mark.asyncio
     async def test_stop_without_pending_task_does_not_raise(self):
         server = make_server()
         await server.stop()

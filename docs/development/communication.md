@@ -177,7 +177,7 @@ LVA is the WebSocket **server** on port `6055`, a peripheral connects as a clien
 - **Events** (LVA → peripheral) report what the assistant does: `wake_word_detected`, `listening`, `thinking`, `tts_speaking`, `idle`, timer and volume events. The latest state event is replayed as a `snapshot` when a peripheral connects.
 - **Commands** (peripheral → LVA) control it: `start_listening`, `stop_pipeline`, volume, mute, and `register_*` commands that add a light, button or button lock entity to Home Assistant.
 
-Because registered entities are announced to Home Assistant over the ESPHome API, LVA waits `--peripheral-startup-wait` seconds at startup before it serves port `6053`. Peripherals that register later still work, but LVA then closes the Home Assistant connection once so Home Assistant re-reads the entity list.
+Because registered entities are announced to Home Assistant over the ESPHome API, LVA and version 1 peripherals exchange their status (`lva_status` event, `peripheral_status` command). LVA does not wait for peripherals at startup. When a peripheral reports `connected` (all `register_*` sent) while Home Assistant is connected and misses new entities, LVA closes the Home Assistant connection once so Home Assistant re-reads the entity list. See [v1.md](../peripheral_api/v1.md#status-handshake).
 
 The full protocol, all event and command names and examples are in [peripheral_api/readme.md](../peripheral_api/readme.md).
 
@@ -188,8 +188,8 @@ The full protocol, all event and command names and examples are in [peripheral_a
 3. Test-create the satellite protocol once, so initialization errors stop the start immediately, then bind the ESPHome server on `--port` (retrying up to 15 times if the address is in use).
 4. Start the audio thread and the microphone watchdog, which ends the process when the audio thread waits too long for the microphone.
 5. Register the mDNS service (skipped with `--enable-zeroconf 0`).
-6. Start the peripheral API, send the `zeroconf` event (`getting_started`) and wait `--peripheral-startup-wait` seconds.
-7. Start serving the ESPHome API. From now on every client disconnect and a 30 s timer check the interface address (see above).
+6. Start the peripheral API and send the `zeroconf` event (`getting_started`) and `lva_status` (`starting`). The ESPHome server already accepts connections since step 3.
+7. Send `lva_status` (`started`) unless Home Assistant is already connected. From now on every client disconnect and a 30 s timer check the interface address (see above).
 
 ## Threads
 

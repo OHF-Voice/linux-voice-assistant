@@ -786,6 +786,8 @@ class VoiceSatelliteProtocol(APIServer):
                     self._emit(LVAEvent.MEDIA_PLAYER_PLAYING)
 
             if isinstance(msg, ListEntitiesRequest):
+                self.state.entities_read_by_home_assistant = len(self.state.entities)
+                _LOGGER.debug("Home Assistant read the entity list (%d entities)", len(self.state.entities))
                 yield ListEntitiesDoneResponse()
 
         elif isinstance(msg, VoiceAssistantConfigurationRequest):
@@ -1163,6 +1165,8 @@ class VoiceSatelliteProtocol(APIServer):
 
         # Notify peripheral container that HA is no longer reachable
         self._emit(LVAEvent.DISCONNECTED)
+        if not self.state.connections:
+            self._emit(LVAEvent.LVA_STATUS, {"status": "disconnected"})
 
         _LOGGER.info("Disconnected from Home Assistant; waiting for reconnection")
 
@@ -1189,6 +1193,7 @@ class VoiceSatelliteProtocol(APIServer):
 
             # Notify peripherals that Home Assistant is now connected
             self._emit(LVAEvent.ZEROCONF, {"status": "connected"})
+            self._emit(LVAEvent.LVA_STATUS, {"status": "connected"})
 
             if self._loop is not None and self._time_requests is None:
                 self._time_requests = self._loop.create_task(request_time_periodically(self.send_messages))

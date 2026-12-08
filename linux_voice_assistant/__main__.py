@@ -330,10 +330,9 @@ async def main() -> None:
     )
     parser.add_argument(
         "--peripheral-startup-wait",
-        type=float,
-        default=2.0,
+        default=None,
         metavar="SECONDS",
-        help="Seconds to wait for peripherals to connect and register their entities before HA enumerates the ESPHome API (default: %(default)s; set 0 to skip).",
+        help="Removed and ignored, LVA no longer waits for peripherals at startup",
     )
     # ------------------------------------------------------------------
     parser.add_argument(
@@ -467,7 +466,7 @@ async def main() -> None:
     # Resolve version
     version = get_version()
     _LOGGER.info("Version: %s", version)
-    warn_about_removed_options(args.wake_word_dir, args.download_dir)
+    warn_about_removed_options(args.wake_word_dir, args.download_dir, peripheral_startup_wait=args.peripheral_startup_wait)
 
     # Resolve esphome version
     esphome_version = get_esphome_version()
@@ -755,20 +754,9 @@ async def main() -> None:
     if peripheral_api is not None:
         await peripheral_api.start()
         await peripheral_api.emit_event(LVAEvent.ZEROCONF, {"status": "getting_started"})
-
-        # Give peripherals a window to connect and register their Light
-        # entities before HA enumerates over the ESPHome native API. The
-        # ESPHome server is bound but not yet serving (serve_forever runs
-        # below), so any HA connection sits queued in the kernel for the
-        # duration of this wait. Peripherals that register later still
-        # work, but the new entities only show up in HA after the
-        # integration reconnects.
-        if args.peripheral_startup_wait > 0:
-            _LOGGER.info(
-                "Waiting %.1fs for peripherals to register entities…",
-                args.peripheral_startup_wait,
-            )
-            await asyncio.sleep(args.peripheral_startup_wait)
+        if not state.connected:
+            # The ESPHome server already serves, so Home Assistant may have connected before the peripheral API started
+            await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "starting"})
 
     countdown = loop.create_task(state.timer_alarm.run_countdown())
     sendspin_stream_ducking = start_sendspin_bridge(state, sendspin_stream_ducker)
@@ -783,6 +771,8 @@ async def main() -> None:
 
     try:
         _LOGGER.info("Server started (host=%s, port=%s)", host_ip_address, args.port)
+        if peripheral_api is not None and not state.connected:
+            await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "started"})
         if network_interface and not args.host:
             await follow_interface_address(
                 interface=network_interface,
