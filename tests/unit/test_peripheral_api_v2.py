@@ -45,6 +45,7 @@ def make_server(tmp_path, **state_overrides) -> PeripheralApiV2:
     server.clock = clock  # type: ignore[attr-defined]
     state.connected = True
     server.set_state(state)
+    server._lva_status = "connected"  # pylint: disable=protected-access
     return server
 
 
@@ -185,13 +186,13 @@ class TestEmitEvent:
         assert "pipeline_error" not in [m["event"] for m in ws.sent()]
 
     @pytest.mark.asyncio
-    async def test_mute_volume_and_connection_are_read_from_the_state(self, tmp_path):
+    async def test_mute_volume_and_lva_status_are_reported_together(self, tmp_path):
         server = make_server(tmp_path)
         await server.refresh_status()
         ws = connect(server)
         server._state.muted = True  # pylint: disable=protected-access
         server._state.volume = 0.25  # pylint: disable=protected-access
-        server._state.connected = False  # pylint: disable=protected-access
+        server._lva_status = "disconnected"  # pylint: disable=protected-access
 
         await server.emit_event(LVAEvent.MUTED, {"muted": True})
 
