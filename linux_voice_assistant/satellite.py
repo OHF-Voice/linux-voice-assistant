@@ -414,6 +414,27 @@ class VoiceSatelliteProtocol(APIServer):
         """True while a voice announcement of Home Assistant plays."""
         return self._announce_ducking
 
+    def reconnect_home_assistant(self, *, delay_seconds: float) -> None:
+        """
+        Closes every client connection so Home Assistant reconnects and reads the device again (entity list, wake word list).
+        :param delay_seconds: Wait before closing the connections, 0 closes them at once.
+
+        Home Assistant reconnects at once, as after any unexpected disconnect. Music keeps playing; everything else is handled as on any disconnect.
+        """
+        if delay_seconds <= 0:
+            _LOGGER.debug("Closing %d connection(s) so Home Assistant reads the device again", len(self.state.connections))
+            self._close_connections_for_reconnect()
+            return
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            _LOGGER.warning("Home Assistant cannot be reconnected outside the event loop")
+            return
+
+        _LOGGER.debug("Closing %d connection(s) in %.1f s so Home Assistant reads the device again", len(self.state.connections), delay_seconds)
+        loop.call_later(delay_seconds, self._close_connections_for_reconnect)
+
     def register_pending_lights(self) -> None:
         """Materialise LightEntities for peripheral registered lights.
 
@@ -1114,7 +1135,7 @@ class VoiceSatelliteProtocol(APIServer):
         if not self.state.connections:
             # Stop any ongoing audio playback and wake/stop word processing.
             if self._keep_music_on_disconnect:
-                _LOGGER.debug("Music keeps playing: LVA closed the connection itself so Home Assistant reads the wake word list again")
+                _LOGGER.debug("Music keeps playing: LVA closed the connection itself so Home Assistant reads the device again")
             else:
                 try:
                     self.state.music_player.stop()
@@ -1261,7 +1282,7 @@ class VoiceSatelliteProtocol(APIServer):
         if downloaded:
             _LOGGER.info("Wake word names changed by the download, Home Assistant reconnects to read the wake word list again")
             self.state.wake_word_list_reload = WakeWordListReload.NAMES_CHANGED
-            self._reconnect_home_assistant()
+            self.reconnect_home_assistant(delay_seconds=RECONNECT_DELAY_SECONDS)
 
     def _activate_wake_words(self, requested_ids: List[str]) -> None:
         """
@@ -1358,20 +1379,9 @@ class VoiceSatelliteProtocol(APIServer):
             preferences.save(self.state.preferences_path)
 
         if action.reconnect:
-            self._reconnect_home_assistant()
+            self.reconnect_home_assistant(delay_seconds=RECONNECT_DELAY_SECONDS)
 
-    def _reconnect_home_assistant(self) -> None:
-        """Closes every client connection after a short delay, so Home Assistant reconnects and reads the wake word list again. Music keeps playing."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            _LOGGER.warning("Home Assistant cannot be reconnected outside the event loop")
-            return
-
-        _LOGGER.debug("Closing %d connection(s) in %.1f s so Home Assistant reads the wake word list again", len(self.state.connections), RECONNECT_DELAY_SECONDS)
-        loop.call_later(RECONNECT_DELAY_SECONDS, self._close_connections_for_reload)
-
-    def _close_connections_for_reload(self) -> None:
+    def _close_connections_for_reconnect(self) -> None:
         """Closes every client connection and keeps the music playing."""
         for connection in list(self.state.connections):
             connection._keep_music_on_disconnect = True  # pylint: disable=protected-access
