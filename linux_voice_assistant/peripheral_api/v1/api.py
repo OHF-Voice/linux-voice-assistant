@@ -88,7 +88,7 @@ Commands accepted from the peripheral container
 ------------------------------------------------
   start_listening
   stop_pipeline     Stops all ringing timers and ends the active voice pipeline
-                    in any phase. Calls satellite.stop_listening(): a spoken reply
+                    in any phase. Calls satellite.pipeline.stop_listening(): a spoken reply
                     or announcement is cut off (VoiceAssistantAnnounceFinished is
                     sent to HA); during the wake sound, while
                     listening or thinking the run is aborted in HA
@@ -378,13 +378,13 @@ class PeripheralApiV1:
                 # Without Home Assistant there is no pipeline to start, but a ringing timer is still stopped
                 state.timer_alarm.stop_ringing()
                 return
-            satellite.start_listening()  # plays sound, then starts pipeline
+            satellite.pipeline.start_listening()  # plays sound, then starts pipeline
 
         elif command == LVACommand.STOP_PIPELINE:
             # Same as the stop word: stops all ringing timers and ends the active pipeline
             state.timer_alarm.stop_ringing()
             if satellite is not None:
-                satellite.stop_listening()
+                satellite.pipeline.stop_listening()
 
         elif command == LVACommand.MUTE_MIC:
             if satellite is not None and not state.muted:

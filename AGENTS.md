@@ -38,6 +38,7 @@ LVA always means **Linux Voice Assistant**, this project.
 ### Key Components
 - `linux_voice_assistant/__main__.py` - Main entry point with CLI argument parsing
 - `linux_voice_assistant/satellite.py` - VoiceSatelliteProtocol implementation (ESPHome API)
+- `linux_voice_assistant/pipeline/` - Voice pipelines (conversation with Home Assistant), one complete module per variant
 - `linux_voice_assistant/wake_word/wake_word.py` - Wake word model loading and detection
 - `linux_voice_assistant/webrtc.py` - WebRTC noise gain/NS processing
 - `linux_voice_assistant/mpv_player.py` - MediaPlayer facade used by LVA (playlists, done callbacks), delegates to `player/libmpv.py`

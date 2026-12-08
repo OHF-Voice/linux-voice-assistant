@@ -189,14 +189,14 @@ class PeripheralApiV2:
         if command == "listening_start":
             if not state.muted:
                 if satellite is not None:
-                    satellite.start_listening()
+                    satellite.pipeline.start_listening()
                 else:
                     state.timer_alarm.stop_ringing()
                 # It ends a ringing timer without an event, so the status is worked out again right away
                 await self.refresh_status()
         elif command == "listening_stop":
             if satellite is not None:
-                satellite.stop_listening()
+                satellite.pipeline.stop_listening()
         elif command == "timer_stop":
             state.timer_alarm.stop_ringing()
         elif command in ("muted_on", "muted_off"):
@@ -329,7 +329,7 @@ class PeripheralApiV2:
 
         satellite = state.satellite
         entity = state.media_player_entity
-        announcing = bool((satellite is not None and satellite.announcing) or (entity is not None and entity.announcing))
+        announcing = bool((satellite is not None and satellite.pipeline.announcing) or (entity is not None and entity.announcing))
         media_state = _MEDIA_STATE_NAMES.get(entity.state.name, "idle") if entity is not None else "idle"
         inputs = StatusInputs(
             lva_status=self._lva_status,

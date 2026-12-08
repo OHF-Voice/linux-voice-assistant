@@ -1,4 +1,4 @@
-"""Stopping the voice pipeline in every phase (satellite.stop_listening(), used by stop_pipeline and listening_stop)."""
+"""Stopping the voice pipeline in every phase (satellite.pipeline.stop_listening(), used by stop_pipeline and listening_stop)."""
 
 import logging
 from unittest.mock import MagicMock, call
@@ -18,7 +18,7 @@ ENDED_SOUND = "/sounds/pipeline_ended_low.flac"
 @pytest.fixture(name="timer")
 def timer_fixture(monkeypatch):
     timer = MagicMock()
-    monkeypatch.setattr("linux_voice_assistant.satellite.threading.Timer", timer)
+    monkeypatch.setattr("linux_voice_assistant.pipeline.standard.threading.Timer", timer)
     return timer
 
 
@@ -53,14 +53,14 @@ def _satellite(tmp_path, **state_overrides):
     satellite = make_satellite(tmp_path, state_overrides)
     satellite.state.tts_player = _Player()
     satellite.send_messages = MagicMock()
-    satellite._emit = MagicMock()
+    satellite.pipeline._emit = MagicMock()
     satellite.state.wake_words = {"Internal - MWW - Hey Jarvis": MagicMock()}
     satellite.state.active_wake_words = {"Internal - MWW - Hey Jarvis"}
     return satellite
 
 
 def _start_by_button(satellite):
-    satellite.start_listening()
+    satellite.pipeline.start_listening()
     satellite.state.tts_player.finish()
     _reset(satellite)
 
@@ -68,7 +68,7 @@ def _start_by_button(satellite):
 def _reset(satellite):
     satellite.state.tts_player.played.clear()
     satellite.send_messages.reset_mock()
-    satellite._emit.reset_mock()
+    satellite.pipeline._emit.reset_mock()
 
 
 def _sent(satellite):
@@ -79,13 +79,13 @@ def _assert_ended_with_the_sound(satellite):
     """The stop plays the pipeline ended sound and goes idle when it has finished."""
     player = satellite.state.tts_player
     assert player.played == [ENDED_SOUND]
-    assert satellite.pipeline_active
-    satellite._emit.assert_not_called()
+    assert satellite.pipeline.active
+    satellite.pipeline._emit.assert_not_called()
 
     player.finish()
 
-    assert not satellite.pipeline_active
-    satellite._emit.assert_called_once_with(LVAEvent.IDLE)
+    assert not satellite.pipeline.active
+    satellite.pipeline._emit.assert_called_once_with(LVAEvent.IDLE)
     assert call.unduck(owner="conversation") in satellite.state.music_player.mock_calls
 
 
@@ -93,10 +93,10 @@ def test_stop_while_listening_aborts_the_run(tmp_path):
     satellite = _satellite(tmp_path)
     _start_by_button(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     assert _sent(satellite) == [ABORT]
-    assert not satellite._is_streaming_audio
+    assert not satellite.pipeline._is_streaming_audio
     _assert_ended_with_the_sound(satellite)
 
 
@@ -105,7 +105,7 @@ def test_stop_while_listening_logs_the_abort(tmp_path, caplog):
     _start_by_button(satellite)
 
     with caplog.at_level(logging.DEBUG):
-        satellite.stop_listening()
+        satellite.pipeline.stop_listening()
 
     assert "Aborting the run in Home Assistant (streaming audio: True)" in caplog.text
     assert "Playing pipeline ended sound after the stop" in caplog.text
@@ -116,37 +116,37 @@ def test_stop_without_pipeline_ended_sound_goes_idle_at_once(tmp_path):
     satellite = _satellite(tmp_path, pipeline_ended_sound="")
     _start_by_button(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     assert satellite.state.tts_player.played == []
-    assert not satellite.pipeline_active
-    satellite._emit.assert_called_once_with(LVAEvent.IDLE)
+    assert not satellite.pipeline.active
+    satellite.pipeline._emit.assert_called_once_with(LVAEvent.IDLE)
 
 
 def test_stop_while_thinking_aborts_the_run_and_ignores_its_reply(tmp_path):
     satellite = _satellite(tmp_path)
     _start_by_button(satellite)
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, {"url": "http://tts"})
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_STT_END, {"text": "hello"})
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_INTENT_START, {})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, {"url": "http://tts"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_STT_END, {"text": "hello"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_INTENT_START, {})
     _reset(satellite)
 
-    satellite.stop_listening()
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_TTS_END, {"url": "http://tts"})
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
+    satellite.pipeline.stop_listening()
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_TTS_END, {"url": "http://tts"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
 
     assert _sent(satellite) == [ABORT]
-    assert not satellite._run_aborted
+    assert not satellite.pipeline._run_aborted
     _assert_ended_with_the_sound(satellite)
 
 
 def test_events_of_the_stopped_run_are_logged_as_ignored(tmp_path, caplog):
     satellite = _satellite(tmp_path)
     _start_by_button(satellite)
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     with caplog.at_level(logging.DEBUG):
-        satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_TTS_END, {"url": "http://tts"})
+        satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_TTS_END, {"url": "http://tts"})
 
     assert "Ignoring voice event VOICE_ASSISTANT_TTS_END of the run that was stopped" in caplog.text
 
@@ -154,27 +154,27 @@ def test_events_of_the_stopped_run_are_logged_as_ignored(tmp_path, caplog):
 def test_next_run_is_handled_after_a_stopped_run(tmp_path):
     satellite = _satellite(tmp_path)
     _start_by_button(satellite)
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
     satellite.state.tts_player.finish()
     _reset(satellite)
 
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, {"url": "http://tts"})
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_TTS_END, {"url": "http://tts"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, {"url": "http://tts"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_TTS_END, {"url": "http://tts"})
 
-    assert not satellite._run_aborted
+    assert not satellite.pipeline._run_aborted
     assert satellite.state.tts_player.played == ["http://tts"]
 
 
 def test_stop_during_the_wake_sound_of_a_button_start_does_not_listen(tmp_path, caplog):
     satellite = _satellite(tmp_path)
-    satellite.start_listening()
+    satellite.pipeline.start_listening()
     _reset(satellite)
 
     with caplog.at_level(logging.DEBUG):
-        satellite.stop_listening()
+        satellite.pipeline.stop_listening()
 
     satellite.send_messages.assert_not_called()
-    assert not satellite._is_streaming_audio
+    assert not satellite.pipeline._is_streaming_audio
     assert "Skipping listening after the wakeup sound: the pipeline was stopped while it played" in caplog.text
     assert "Pipeline stopped manually (skip_listening)" in caplog.text
     _assert_ended_with_the_sound(satellite)
@@ -182,10 +182,10 @@ def test_stop_during_the_wake_sound_of_a_button_start_does_not_listen(tmp_path, 
 
 def test_stop_during_the_wake_sound_does_not_listen(tmp_path):
     satellite = _satellite(tmp_path)
-    satellite.wakeup(MagicMock(wake_word="Hey Jarvis"))
+    satellite.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
     _reset(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     satellite.send_messages.assert_not_called()
     _assert_ended_with_the_sound(satellite)
@@ -193,10 +193,10 @@ def test_stop_during_the_wake_sound_does_not_listen(tmp_path):
 
 def test_stop_during_the_wake_sound_while_listening_aborts_the_run(tmp_path):
     satellite = _satellite(tmp_path, listen_during_wake_sound=True)
-    satellite.wakeup(MagicMock(wake_word="Hey Jarvis"))
+    satellite.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
     _reset(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     assert _sent(satellite) == [ABORT]
     assert satellite.state.tts_player.stop_calls == 1
@@ -206,11 +206,11 @@ def test_stop_during_the_wake_sound_while_listening_aborts_the_run(tmp_path):
 def test_stop_during_the_reply_does_not_abort_the_run_nor_play_the_ended_sound(tmp_path):
     satellite = _satellite(tmp_path)
     _start_by_button(satellite)
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, {"url": "http://tts"})
-    satellite.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_INTENT_PROGRESS, {"tts_start_streaming": "1"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_START, {"url": "http://tts"})
+    satellite.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_INTENT_PROGRESS, {"tts_start_streaming": "1"})
     _reset(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     assert ABORT not in _sent(satellite)
     assert any(type(message).__name__ == "VoiceAssistantAnnounceFinished" for message in _sent(satellite))
@@ -219,11 +219,11 @@ def test_stop_during_the_reply_does_not_abort_the_run_nor_play_the_ended_sound(t
 
 def test_stop_before_a_follow_up_skips_it(tmp_path, timer):
     satellite = _satellite(tmp_path)
-    satellite._continue_conversation = True
-    satellite._tts_finished()
+    satellite.pipeline._continue_conversation = True
+    satellite.pipeline._tts_finished()
     _reset(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
     timer.call_args.args[1]()
 
     satellite.send_messages.assert_not_called()
@@ -232,9 +232,9 @@ def test_stop_before_a_follow_up_skips_it(tmp_path, timer):
 
 def test_follow_up_skipped_by_a_stop_is_logged(tmp_path, timer, caplog):
     satellite = _satellite(tmp_path)
-    satellite._continue_conversation = True
-    satellite._tts_finished()
-    satellite.stop_listening()
+    satellite.pipeline._continue_conversation = True
+    satellite.pipeline._tts_finished()
+    satellite.pipeline.stop_listening()
 
     with caplog.at_level(logging.DEBUG):
         timer.call_args.args[1]()
@@ -244,12 +244,12 @@ def test_follow_up_skipped_by_a_stop_is_logged(tmp_path, timer, caplog):
 
 def test_stop_during_the_follow_up_sound_does_not_listen(tmp_path, timer):
     satellite = _satellite(tmp_path, continue_conversation_sound="/sounds/continued.flac", continue_conversation_sound_enabled=True)
-    satellite._continue_conversation = True
-    satellite._tts_finished()
+    satellite.pipeline._continue_conversation = True
+    satellite.pipeline._tts_finished()
     timer.call_args.args[1]()
     _reset(satellite)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     satellite.send_messages.assert_not_called()
     _assert_ended_with_the_sound(satellite)
@@ -257,12 +257,12 @@ def test_stop_during_the_follow_up_sound_does_not_listen(tmp_path, timer):
 
 def test_stop_while_listening_for_a_follow_up_aborts_the_run(tmp_path, timer):
     satellite = _satellite(tmp_path)
-    satellite._continue_conversation = True
-    satellite._tts_finished()
+    satellite.pipeline._continue_conversation = True
+    satellite.pipeline._tts_finished()
     timer.call_args.args[1]()
     satellite.send_messages.reset_mock()
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     assert _sent(satellite) == [ABORT]
 
@@ -270,18 +270,18 @@ def test_stop_while_listening_for_a_follow_up_aborts_the_run(tmp_path, timer):
 def test_stop_when_idle_sends_nothing(tmp_path):
     satellite = _satellite(tmp_path)
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     satellite.send_messages.assert_not_called()
-    satellite._emit.assert_not_called()
+    satellite.pipeline._emit.assert_not_called()
     assert satellite.state.tts_player.played == []
 
 
 def test_stop_after_a_run_without_end_sends_nothing(tmp_path):
     satellite = _satellite(tmp_path)
-    satellite._run_requested = True
+    satellite.pipeline._run_requested = True
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
     satellite.send_messages.assert_not_called()
 
@@ -289,19 +289,19 @@ def test_stop_after_a_run_without_end_sends_nothing(tmp_path):
 def test_stop_during_the_ended_sound_goes_idle(tmp_path):
     satellite = _satellite(tmp_path)
     _start_by_button(satellite)
-    satellite.stop_listening()
-    satellite._emit.reset_mock()
+    satellite.pipeline.stop_listening()
+    satellite.pipeline._emit.reset_mock()
 
-    satellite.stop_listening()
+    satellite.pipeline.stop_listening()
 
-    assert not satellite.pipeline_active
-    satellite._emit.assert_called_once_with(LVAEvent.IDLE)
+    assert not satellite.pipeline.active
+    satellite.pipeline._emit.assert_called_once_with(LVAEvent.IDLE)
 
 
 def test_button_start_plays_the_wake_sound(tmp_path):
     satellite = _satellite(tmp_path)
 
-    satellite.start_listening()
+    satellite.pipeline.start_listening()
 
     assert satellite.state.tts_player.played == [satellite.state.wakeup_sound]
     satellite.send_messages.assert_not_called()
@@ -310,24 +310,24 @@ def test_button_start_plays_the_wake_sound(tmp_path):
 def test_button_start_listens_during_the_wake_sound_with_listen_during_wake_sound(tmp_path):
     satellite = _satellite(tmp_path, listen_during_wake_sound=True)
 
-    satellite.start_listening()
+    satellite.pipeline.start_listening()
 
     assert satellite.state.tts_player.played == [satellite.state.wakeup_sound]
     assert _sent(satellite)[0].start
     assert _sent(satellite)[0].wake_word_phrase == ""
-    assert satellite._is_streaming_audio
-    satellite._emit.assert_called_once_with(LVAEvent.LISTENING)
+    assert satellite.pipeline._is_streaming_audio
+    satellite.pipeline._emit.assert_called_once_with(LVAEvent.LISTENING)
 
 
 def test_disconnect_during_the_wake_sound_goes_idle_without_the_ended_sound(tmp_path):
     satellite = _satellite(tmp_path)
     satellite.state.connections.append(satellite)
-    satellite.wakeup(MagicMock(wake_word="Hey Jarvis"))
+    satellite.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
     _reset(satellite)
 
     satellite.connection_lost(None)
 
     satellite.send_messages.assert_not_called()
     assert satellite.state.tts_player.played == []
-    assert call(LVAEvent.IDLE) in satellite._emit.call_args_list
-    assert call(LVAEvent.LISTENING) not in satellite._emit.call_args_list
+    assert call(LVAEvent.IDLE) in satellite.pipeline._emit.call_args_list
+    assert call(LVAEvent.LISTENING) not in satellite.pipeline._emit.call_args_list
