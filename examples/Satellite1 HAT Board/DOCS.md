@@ -386,7 +386,7 @@ command:
 The controller connects to LVA's peripheral WebSocket API at `ws://<host>:6055`. The LVA container must have the peripheral API enabled (it is on by default) and port 6055 must be reachable.
 
 On startup the controller:
-1. Connects to LVA and registers a Light entity for the LED ring with Home Assistant
+1. Connects to LVA, reports its status `started`, registers a Light entity for the LED ring, a Button Press event and the Disable button controls switch with Home Assistant, then reports `connected` (status handshake, see [v1.md](../../docs/peripheral_api/v1.md#status-handshake)). If Home Assistant is already connected and misses these entities, LVA makes it reconnect once to read them.
 2. Receives a state snapshot (current mute state, volume, HA connection status, and light state)
 3. Sets the LED ring to the appropriate animation immediately
 4. Begins listening for events from LVA and button presses from the hardware
@@ -477,5 +477,5 @@ automation:
 ### LVA not reachable
 
 1. Confirm LVA is running and `--disable-peripheral-api` was not passed.
-2. With `network_mode: host`, `localhost` resolves to the Pi itself. If LVA is in a separate Docker network (not host mode), use its container IP or service name instead.
+2. With `network_mode: host`, `localhost` resolves to the Pi itself. If LVA is in a separate Docker network (not host mode), use its container IP or service name instead. LVA then has to be started with `--peripheral-host 0.0.0.0`, because the default `127.0.0.1` only accepts connections from the same machine.
 3. Check that port 6055 is not blocked: `nc -zv localhost 6055`.

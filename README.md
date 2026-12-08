@@ -29,6 +29,7 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Two wake words or languages active at the same time (two slots, selectable in Home Assistant)
   - Stop word independent of Home Assistant, only active during TTS, announcements and a ringing timer
   - Sensitivity of both wake words and the stop word adjustable at runtime
+  - Optional second wake word verification by Home Assistant (Voice support app): LVA sends the audio before a detected wake word, Home Assistant can reject false detections. Off by default, chosen with the select *Voice pipeline* or `--voice-pipeline second_verification`, see [Voice pipelines](./docs/behavior.md#voice-pipelines-different-ways-a-conversation-runs)
 - **Audio**
   - Separate players for music (own output device with `--music-output-device`) and voice
   - Music is ducked or paused while the assistant talks (`--mpv-player-duck-mode`)

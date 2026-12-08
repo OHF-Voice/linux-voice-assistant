@@ -1,3 +1,39 @@
+<a id="v2.1.1"></a>
+# [v2.1.1](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.1) - 2026-12-07
+
+<!-- Release notes generated using configuration in .github/release.yml at v2.1.1 -->
+
+## What's Changed
+### Other Changes
+* Move the note about the ESPHome actions option to the feature docs by [@florian-asche](https://github.com/florian-asche) in [#703](https://github.com/OHF-Voice/linux-voice-assistant/pull/703)
+* Ring timers on their own alarm player by [@omaramin-2000](https://github.com/omaramin-2000) in [#693](https://github.com/OHF-Voice/linux-voice-assistant/pull/693)
+* Remove the thinking sound from the stop word cases in behavior.md by [@florian-asche](https://github.com/florian-asche) in [#704](https://github.com/OHF-Voice/linux-voice-assistant/pull/704)
+* Move wake word modules into a wake_word folder by [@omaramin-2000](https://github.com/omaramin-2000) in [#689](https://github.com/OHF-Voice/linux-voice-assistant/pull/689)
+* Run the PR workflows without pull_request_target by [@florian-asche](https://github.com/florian-asche) in [#705](https://github.com/OHF-Voice/linux-voice-assistant/pull/705)
+* Add end-to-end tests for untested behavior and peripheral API v2 by [@florian-asche](https://github.com/florian-asche) in [#688](https://github.com/OHF-Voice/linux-voice-assistant/pull/688)
+
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.0...v2.1.1
+
+
+## Breaking change migration
+
+#### [#717](https://github.com/OHF-Voice/linux-voice-assistant/issues/717) Bind the peripheral API to 127.0.0.1 by default
+
+The peripheral API now only accepts connections from the same machine by default. If a peripheral (or the peripheral web console) connects to LVA from another device, or from a container with its own Docker network instead of `network_mode: host`, start LVA with `--peripheral-host 0.0.0.0` (Docker: `PERIPHERAL_HOST="0.0.0.0"` in `.env`). The API has no authentication, so only do this in a trusted network.
+
+#### [#690](https://github.com/OHF-Voice/linux-voice-assistant/issues/690) Look for the Sendspin control socket in /run/sendspin-cli/socket
+
+LVA now looks for the control socket of a Sendspin player in `/run/sendspin-cli/socket`. A player that creates its socket in `/run/sendspin-cli` is not found any more: update the player, or set `SENDSPIN_CONTROL_DIR="/run/sendspin-cli"`. If you use the Local Audio Compose project from `docs/docker/local-audio/`, start again from its new `.env.example`: `LOCAL_AUDIO_CONTROL_DIR` is now `LOCAL_AUDIO_SOCKET_DIR`, and `LOCAL_AUDIO_USER_ID`/`LOCAL_AUDIO_USER_GROUP` are now `SENDSPIN_USER_ID`/`SENDSPIN_USER_GROUP`.
+
+The same project: the data volume of the player is renamed from `data` to `local-audio-data`. The player starts with an empty volume, so it gets a new identity and shows up in Music Assistant as a new player: set up its settings and groups again. The old volume stays on the disk and is not used any more.
+
+All migration notes: [breaking_change.md](https://github.com/OHF-Voice/linux-voice-assistant/blob/v2.1.1/breaking_change.md)
+
+
+[Changes][v2.1.1]
+
+
 <a id="v2.1.0"></a>
 # [v2.1.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.0) - 2026-12-05
 
@@ -627,6 +663,7 @@ Initial release
 [Changes][v1.0.0]
 
 
+[v2.1.1]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.0...v2.1.1
 [v2.1.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
 [v2.0.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.18...v2.0.0
 [v1.1.18]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.17...v1.1.18

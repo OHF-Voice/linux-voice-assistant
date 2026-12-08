@@ -1,6 +1,6 @@
 # Communication and Process Overview
 
-This document explains who talks to whom in Linux Voice Assistant (LVA), over which interface, and in which order things happen during a voice request. It is the entry point; details live in the linked documents. The code is the source of truth: [`__main__.py`](../../linux_voice_assistant/__main__.py), [`api_server.py`](../../linux_voice_assistant/api_server.py), [`satellite.py`](../../linux_voice_assistant/satellite.py), [`peripheral_api.py`](../../linux_voice_assistant/peripheral_api.py), [`zeroconf.py`](../../linux_voice_assistant/zeroconf.py) and [`network.py`](../../linux_voice_assistant/network.py).
+This document explains who talks to whom in Linux Voice Assistant (LVA), over which interface, and in which order things happen during a voice request (described in [pipelines.md](pipelines.md)). It is the entry point; details live in the linked documents. The code is the source of truth: [`__main__.py`](../../linux_voice_assistant/__main__.py), [`api_server.py`](../../linux_voice_assistant/api_server.py), [`satellite.py`](../../linux_voice_assistant/satellite.py), [`pipeline/standard.py`](../../linux_voice_assistant/pipeline/standard.py), [`peripheral_api.py`](../../linux_voice_assistant/peripheral_api.py), [`zeroconf.py`](../../linux_voice_assistant/zeroconf.py) and [`network.py`](../../linux_voice_assistant/network.py).
 
 ## Interfaces at a glance
 
@@ -66,7 +66,7 @@ Notes:
 - The ESPHome API connection is opened by **Home Assistant**, so an inbound rule on the LVA host for `6053` is needed. LVA itself opens no outgoing connection for it.
 - The media URLs are chosen by Home Assistant (internal/external URL setting). LVA must be able to reach exactly that address, otherwise the connection works but replies and music stay silent. Music can also point to other servers, so the target port is not always the Home Assistant port.
 - Without mDNS (different VLAN, multicast blocked, or `--enable-zeroconf 0`), add the device manually in Home Assistant with the LVA host's IP address and port `6053`.
-- The peripheral API has no authentication. Restrict `6055` to trusted hosts, or bind it to localhost with `--peripheral-host 127.0.0.1` when the peripheral runs on the same host. Peripherals in Docker containers need to reach the host's port accordingly.
+- The peripheral API has no authentication. It is bound to `127.0.0.1` by default; with `--peripheral-host 0.0.0.0` (needed for peripherals on another host) restrict `6055` to trusted hosts. Peripherals in Docker containers need to reach the host's port accordingly.
 - Ports follow `--port` and `--peripheral-port`. In Docker the container usually uses host networking, so these are the ports on the host.
 
 ## Home Assistant: the ESPHome native API
@@ -110,65 +110,17 @@ LVA identifies a wake word in two ways, and Home Assistant uses them for differe
 | `id` | Id of the wake word: origin, engine and phrase (for example `Internal - MWW - Okay Nabu`). A wake word Home Assistant offers for download keeps the id it gets after the download | `VoiceAssistantConfigurationResponse` (`available_wake_words`, `active_wake_words`), `VoiceAssistantSetConfiguration` | Choosing which model is active in which slot |
 | `wake_word` (the phrase) | Name in Home Assistant: the phrase for microWakeWord (`Okay Nabu`), the phrase with ` (OWW)` for openWakeWord, `Download from HA - <phrase>` for a download | `VoiceAssistantConfigurationResponse` (`available_wake_words`) and `VoiceAssistantRequest(wake_word_phrase)` | Naming the word that started a run |
 
-- **Only the phrase starts a run.** LVA sends `wake_word_phrase` in `VoiceAssistantRequest`. It is the name of the wake word, for example `Okay Nabu`, the same text as in the wake word select. LVA does not send the optional `wake_word_audio` field.
-- **Devices that send `wake_word_audio` instead (for example Voice PE).** They report only a model `id`. Home Assistant looks it up in `available_wake_words` and uses its `wake_word` field as the phrase, with the raw `id` as fallback. This path is not used by LVA.
+- **The phrase starts a run.** LVA sends `wake_word_phrase` in `VoiceAssistantRequest`. It is the name of the wake word, for example `Okay Nabu`, the same text as in the wake word select.
+- **Wake word audio (verification).** LVA reports `VoiceAssistantFeature.WAKE_WORD_AUDIO`. While Home Assistant subscribes with `VoiceAssistantSubscriptionFlag.WAKE_WORD_AUDIO` (in `SubscribeVoiceAssistantRequest.flags`, kept per connection; Home Assistant unsubscribes and subscribes again whenever it changes its mind) and *Second-verification* is chosen in the select *Voice pipeline*, the satellite uses the wake word verification pipeline (see [pipelines.md](pipelines.md)), and a detection sends `VoiceAssistantRequest` with `wake_word_phrase`, `wake_word_id` (LVA's id, the same as `id` in `available_wake_words`), `wake_word_audio_bytes` / `wake_word_audio_bytes2` (size of the audio before the detection in `data` / `data2`), `wake_word_probability` and `wake_word_probability_cutoff`. The buffered audio follows at once, then the live audio, without waiting for the answer. Home Assistant answers with `WAKE_WORD_END` (accepted) or `WAKE_WORD_REJECTED`; without an answer within 2 s LVA sends `VoiceAssistantRequest(start=False)`. aioesphomeapi passes the audio fields to Home Assistant only if `wake_word_id` is set, so it is only set on such a run. ESPHome devices send the same fields; Home Assistant uses `wake_word_id` only to look up the phrase if `wake_word_phrase` is empty. See `linux_voice_assistant/wake_word_audio.py` and [behavior.md](../behavior.md#wake-word-verification-by-home-assistant).
 - **Pipeline selection.** Home Assistant compares the phrase with the state of each wake word select entity of the satellite and runs the pipeline of the first match. An empty phrase (button press, announcement) runs the first pipeline. A follow-up conversation sends the phrase of the original wake word again.
 - **Wake word verification by an app.** For a run with a phrase, Home Assistant passes it as `wake_word_phrase` in the `run-start` message to the Voice Support app. The app compares it with its own wake word ids after normalising both (lower case, `-` and spaces become `_`, other special characters are dropped). Its comparison is exact, so it recognises the plain microWakeWord phrases, but not an openWakeWord name with ` (OWW)`.
 - **Why the phrase is the name.** Home Assistant builds the wake word select from the `wake_word` field and chooses the pipeline by comparing the phrase with the select, so both have to be the same text, and it keeps only one option per name. So microWakeWord gets the plain phrase, openWakeWord the suffix ` (OWW)`, and within one engine only one wake word per phrase is offered (custom, downloaded, internal). Home Assistant reads the list only on connect, so after a rename LVA closes the connection (see [behavior.md](../behavior.md), *Reloading the wake word list in Home Assistant*).
 
 This description comes from reading the source of the Home Assistant `esphome` and `voice_support` integrations and of the Voice Support app. It was not tested against a running Voice Support app.
 
-## What happens during a voice request
+## Voice pipelines
 
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant A as Audio thread
-    participant L as LVA (event loop)
-    participant H as Home Assistant
-    participant P as Peripherals
-
-    U->>A: says the wake word
-    A->>L: wakeup() (blocked if muted or a pipeline is active)
-    L->>P: wake_word_detected
-    Note over L: duck music, play wake sound
-    L->>H: VoiceAssistantRequest(start=True)
-    L->>P: listening
-    loop while listening
-        A->>H: VoiceAssistantAudio
-    end
-    H->>L: RUN_START
-    H->>L: STT_VAD_END / STT_END (stop streaming)
-    L->>P: stt_text
-    H->>L: INTENT_START
-    L->>P: thinking
-    H->>L: INTENT_END (optional continue_conversation)
-    H->>L: TTS_START
-    L->>P: tts_text
-    H->>L: TTS_END (reply URL)
-    L->>P: tts_speaking
-    Note over L: fetch and play the URL
-    H->>L: RUN_END
-    Note over L: playback ends
-    L->>H: VoiceAssistantAnnounceFinished
-    L->>P: tts_finished
-    alt continue_conversation
-        Note over L: wait continue_conversation_delay
-        L->>H: VoiceAssistantRequest(start=True)
-    else
-        Note over L: unduck music
-        L->>P: idle
-    end
-```
-
-Notes on the flow:
-
-- **Who starts a run.** The wake word (audio thread), a button press (`start_listening` command from a peripheral), or a follow-up conversation after a reply. Home Assistant decides when speech ends (voice activity detection) and ends the streaming with `STT_VAD_END` or `STT_END`.
-- **Early speech.** With `INTENT_PROGRESS` carrying `tts_start_streaming`, LVA starts playing the reply before `TTS_END`. Playback of the same reply is only started once.
-- **No spoken reply.** If `RUN_END` arrives without any TTS playback, LVA finishes immediately and may play the pipeline ended sound.
-- **Wake word protection.** While a pipeline run is active, including the TTS playback, wake words are ignored so the speaker output cannot trigger a new run.
-- **Stop word.** The stop word is only active during TTS, announcements and a ringing timer, and stops playback locally without involving Home Assistant. See [behavior.md](../behavior.md#the-stop-word).
-- **Announcements and timers** do not start a pipeline run. Home Assistant pushes them with `VoiceAssistantAnnounceRequest` and `VoiceAssistantTimerEventResponse`, and LVA plays the sounds itself. See [behavior.md](../behavior.md#announcements) and [behavior.md](../behavior.md#timers).
+Which voice pipelines LVA has, when each one runs, how the satellite changes between them, and what happens during a voice request (the messages between LVA, Home Assistant and peripherals, with one diagram of all pipelines): see [pipelines.md](pipelines.md).
 
 ## Peripherals: the WebSocket API
 
@@ -177,7 +129,7 @@ LVA is the WebSocket **server** on port `6055`, a peripheral connects as a clien
 - **Events** (LVA → peripheral) report what the assistant does: `wake_word_detected`, `listening`, `thinking`, `tts_speaking`, `idle`, timer and volume events. The latest state event is replayed as a `snapshot` when a peripheral connects.
 - **Commands** (peripheral → LVA) control it: `start_listening`, `stop_pipeline`, volume, mute, and `register_*` commands that add a light, button or button lock entity to Home Assistant.
 
-Because registered entities are announced to Home Assistant over the ESPHome API, LVA waits `--peripheral-startup-wait` seconds at startup before it serves port `6053`. Peripherals that register later still work, but LVA then closes the Home Assistant connection once so Home Assistant re-reads the entity list.
+Because registered entities are announced to Home Assistant over the ESPHome API, LVA and version 1 peripherals exchange their status (`lva_status` event, `peripheral_status` command). LVA does not wait for peripherals at startup. When a peripheral reports `connected` (all `register_*` sent) while Home Assistant is connected and misses new entities, LVA closes the Home Assistant connection once so Home Assistant re-reads the entity list. See [v1.md](../peripheral_api/v1.md#status-handshake).
 
 The full protocol, all event and command names and examples are in [peripheral_api/readme.md](../peripheral_api/readme.md).
 
@@ -188,8 +140,8 @@ The full protocol, all event and command names and examples are in [peripheral_a
 3. Test-create the satellite protocol once, so initialization errors stop the start immediately, then bind the ESPHome server on `--port` (retrying up to 15 times if the address is in use).
 4. Start the audio thread and the microphone watchdog, which ends the process when the audio thread waits too long for the microphone.
 5. Register the mDNS service (skipped with `--enable-zeroconf 0`).
-6. Start the peripheral API, send the `zeroconf` event (`getting_started`) and wait `--peripheral-startup-wait` seconds.
-7. Start serving the ESPHome API. From now on every client disconnect and a 30 s timer check the interface address (see above).
+6. Start the peripheral API and send the `zeroconf` event (`getting_started`) and `lva_status` (`starting`). The ESPHome server already accepts connections since step 3.
+7. Send `lva_status` (`started`) unless Home Assistant is already connected. From now on every client disconnect and a 30 s timer check the interface address (see above).
 
 ## Threads
 
@@ -206,6 +158,7 @@ Messages from other threads are handed to the event loop, so the socket is only 
 | Document | Contents |
 |----------|----------|
 | [audio_pipeline.md](audio_pipeline.md) | Microphone to Home Assistant, in detail |
+| [pipelines.md](pipelines.md) | The voice pipelines: which ones exist, when each runs, how the satellite changes between them |
 | [behavior.md](../behavior.md) | What the user experiences in each situation |
 | [configuration.md](../configuration.md) | Entities on the Home Assistant device page |
 | [peripheral_api/readme.md](../peripheral_api/readme.md) | WebSocket protocol for peripheral authors |

@@ -165,6 +165,10 @@ if [ -n "${ENABLE_CONTINUE_CONVERSATION_SOUND}" ]; then
   EXTRA_ARGS+=( "--enable-continue-conversation-sound" "$ENABLE_CONTINUE_CONVERSATION_SOUND" )
 fi
 
+if [ -n "${VOICE_PIPELINE}" ]; then
+  EXTRA_ARGS+=( "--voice-pipeline" "$VOICE_PIPELINE" )
+fi
+
 if [ "$LISTEN_DURING_WAKE_SOUND" = "1" ]; then
   EXTRA_ARGS+=( "--listen-during-wake-sound" )
 fi

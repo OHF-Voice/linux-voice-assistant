@@ -58,7 +58,8 @@ services:
     # Uses the host network so "localhost" resolves to the Pi itself and
     # the LVA container's port 6055 is directly reachable.
     # If LVA is on a different host, change --host below to its IP address
-    # and remove network_mode: host.
+    # and remove network_mode: host. LVA must then be started with
+    # PERIPHERAL_HOST="0.0.0.0" (default 127.0.0.1 accepts local connections only).
     # -----------------------------------------------------------------------
     network_mode: host
 

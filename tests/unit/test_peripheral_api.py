@@ -15,7 +15,7 @@ from tests.unit.conftest import make_state
 class TestInit:
     def test_default_host_and_port(self):
         server = PeripheralAPIServer()
-        assert server._host == "0.0.0.0"
+        assert server._host == "127.0.0.1"
         assert server._port == 6055
 
     def test_custom_host_and_port(self):
@@ -53,7 +53,7 @@ class TestStartStop:
         server = PeripheralAPIServer()
         fake_server = MagicMock()
 
-        with patch("websockets.server.serve", AsyncMock(return_value=fake_server)) as mock_serve:
+        with patch("websockets.asyncio.server.serve", AsyncMock(return_value=fake_server)) as mock_serve:
             await server.start()
 
         mock_serve.assert_called_once()
@@ -63,7 +63,7 @@ class TestStartStop:
     async def test_start_uses_configured_host_and_port(self):
         server = PeripheralAPIServer(host="127.0.0.1", port=1234)
 
-        with patch("websockets.server.serve", AsyncMock(return_value=MagicMock())) as mock_serve:
+        with patch("websockets.asyncio.server.serve", AsyncMock(return_value=MagicMock())) as mock_serve:
             await server.start()
 
         _, args, _ = mock_serve.mock_calls[0]
@@ -73,7 +73,7 @@ class TestStartStop:
     async def test_start_refuses_unknown_versions_before_the_handshake(self):
         server = PeripheralAPIServer()
 
-        with patch("websockets.server.serve", AsyncMock(return_value=MagicMock())) as mock_serve:
+        with patch("websockets.asyncio.server.serve", AsyncMock(return_value=MagicMock())) as mock_serve:
             await server.start()
 
         assert mock_serve.mock_calls[0].kwargs["process_request"].__name__ == "_process_request"
@@ -82,11 +82,32 @@ class TestStartStop:
     async def test_start_sets_loop_for_every_version(self):
         server = PeripheralAPIServer()
 
-        with patch("websockets.server.serve", AsyncMock(return_value=MagicMock())):
+        with patch("websockets.asyncio.server.serve", AsyncMock(return_value=MagicMock())):
             await server.start()
 
         assert server._loop is asyncio.get_running_loop()
         assert server._versions["v1"]._loop is asyncio.get_running_loop()
+
+    @pytest.mark.asyncio
+    async def test_start_warns_on_non_loopback_host(self, caplog):
+        server = PeripheralAPIServer(host="0.0.0.0")
+
+        with patch("websockets.asyncio.server.serve", AsyncMock(return_value=MagicMock())):
+            with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.peripheral_api.server"):
+                await server.start()
+
+        assert any("no authentication" in record.message for record in caplog.records)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("host", ["127.0.0.1", "::1", "localhost"])
+    async def test_start_does_not_warn_on_loopback_host(self, caplog, host):
+        server = PeripheralAPIServer(host=host)
+
+        with patch("websockets.asyncio.server.serve", AsyncMock(return_value=MagicMock())):
+            with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.peripheral_api.server"):
+                await server.start()
+
+        assert not any("no authentication" in record.message for record in caplog.records)
 
     @pytest.mark.asyncio
     async def test_stop_closes_server(self):
@@ -123,7 +144,7 @@ class TestHandleClient:
         handler = MagicMock()
         handler.handle_client = AsyncMock()
         server._versions = {"v1": handler}
-        websocket = MagicMock(path="/")
+        websocket = MagicMock(request=MagicMock(path="/"))
 
         await server._handle_client(websocket)
 
@@ -135,7 +156,7 @@ class TestHandleClient:
         v1, v2 = MagicMock(), MagicMock()
         v1.handle_client, v2.handle_client = AsyncMock(), AsyncMock()
         server._versions = {"v1": v1, "v2": v2}
-        websocket = MagicMock(path="/v2")
+        websocket = MagicMock(request=MagicMock(path="/v2"))
 
         await server._handle_client(websocket)
 
@@ -149,28 +170,27 @@ class TestHandleClient:
         handler.handle_client = AsyncMock()
         server._versions = {"v1": handler}
 
-        await server._handle_client(MagicMock(path="/v9"))
+        await server._handle_client(MagicMock(request=MagicMock(path="/v9")))
 
         handler.handle_client.assert_not_awaited()
 
 
 class TestProcessRequest:
-    @pytest.mark.asyncio
     @pytest.mark.parametrize("path", ["/", "/v1"])
-    async def test_supported_path_continues_the_handshake(self, path):
-        assert await PeripheralAPIServer()._process_request(path, {}) is None
+    def test_supported_path_continues_the_handshake(self, path):
+        assert PeripheralAPIServer()._process_request(MagicMock(), MagicMock(path=path)) is None
 
-    @pytest.mark.asyncio
-    async def test_unknown_version_gets_404_and_a_warning(self, caplog):
+    def test_unknown_version_gets_404_and_a_warning(self, caplog):
         server = PeripheralAPIServer()
+        connection = MagicMock()
 
         with caplog.at_level(logging.WARNING):
-            response = await server._process_request("/v9", {})
+            response = server._process_request(connection, MagicMock(path="/v9"))
 
-        assert response is not None
-        status, _, body = response
+        assert response is connection.respond.return_value
+        status, body = connection.respond.call_args.args
         assert status == HTTPStatus.NOT_FOUND
-        assert b"v1" in body
+        assert "v1" in body
         assert "unsupported API version '/v9'" in caplog.text
         assert "supported: v1" in caplog.text
 
