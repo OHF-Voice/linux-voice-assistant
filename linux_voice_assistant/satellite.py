@@ -67,11 +67,11 @@ from .pipeline import StandardPipeline, VoicePipeline
 from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline, warn_if_placeholder
 from .pipeline.wake_word_verification import WakeWordVerificationPipeline
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
+from .wake_word.detection import stored_slot_sensitivities
+from .wake_word.download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
+from .wake_word.names import offered_wake_words
+from .wake_word.reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
 from .wake_word.wake_word import find_matching_wake_word_id, wake_word_ids_for_selections, wake_word_selections_for_ids
-from .wake_word.wake_word_detection import stored_slot_sensitivities
-from .wake_word.wake_word_download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
-from .wake_word.wake_word_names import offered_wake_words
-from .wake_word.wake_word_reload import RECONNECT_DELAY_SECONDS, HandshakeAction, WakeWordListReload, handshake_action, reported_active_wake_words
 from .wake_word_audio import is_wake_word_audio_requested
 
 _LOGGER = logging.getLogger(__name__)
@@ -1105,7 +1105,7 @@ class VoiceSatelliteProtocol(APIServer):
     # ------------------------------------------------------------------
 
     def _apply_handshake_action(self, action: HandshakeAction) -> None:
-        """Moves on to the next step of reloading the wake word list after a configuration handshake, see wake_word/wake_word_reload.py."""
+        """Moves on to the next step of reloading the wake word list after a configuration handshake, see wake_word/reload.py."""
         if action.next_step != self.state.wake_word_list_reload:
             _LOGGER.debug("Wake word list reload: %s -> %s", self.state.wake_word_list_reload.value, action.next_step.value)
         self.state.wake_word_list_reload = action.next_step
