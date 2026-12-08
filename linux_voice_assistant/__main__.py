@@ -46,9 +46,9 @@ from .util import (
     resolve_mac_address,
     warn_about_removed_options,
 )
-from .wake_word.wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .wake_word.detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, stored_slot_sensitivities, wake_words_need_refresh
 from .wake_word.names import replace_hidden_wake_words
+from .wake_word.wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
 from .webrtc import WebRTCProcessor
 from .zeroconf import start_discovery
 
