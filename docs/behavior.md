@@ -373,8 +373,9 @@ LVA logs its version at startup (`Version: <version>`) and reports it to Home As
 | `nightly` image (11 commits after `v2.1.1`) | `2.1.2.dev11+g572dec1` |
 | Image of pull request 319 | `2.1.2.dev3+gabc1234.pr319` |
 | Bare metal, installed with `./script/setup` | Version of the checkout when it was installed. Uncommitted changes add `.d<date>` (`2.1.2.dev11+g572dec1.d20261208`). |
-| `docker-compose.dev.yml` | Version of the checkout when the `venv` service installed the package (at every start), read from the `.git` of the checkout, which is mounted read-only. It always ends in `.d<date>`, because the container has only part of the files of the checkout. |
-| `docker-compose.dev.yml` in a git worktree, an image built without the build argument `VERSION`, a checkout without Git | `0+unknown` |
+| `docker-compose.dev.yml` | Version of the checkout when the `venv` service installed the package (at every start), read from the `.git` of the checkout, which is mounted read-only, and marked with `development` (`2.1.2.dev26+g9d24569.development`, on a tag `2.1.1+development`). Uncommitted changes add no date. |
+| `docker-compose.dev.yml` in a git worktree (its `.git` is only a file pointing to a path of the host) | `0+development` |
+| An image built without the build argument `VERSION`, a checkout without Git | `0+unknown` |
 | Package not installed (started from the source without installing it) | `unknown` |
 
 The version does not change when the checkout changes later: it is read from the package metadata, so a new commit only shows after the package is installed again.
