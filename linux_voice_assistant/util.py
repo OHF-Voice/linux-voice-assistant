@@ -4,7 +4,6 @@ import logging
 import re
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
 from typing import Optional
 
 # netifaces lib is from netifaces2
@@ -13,31 +12,25 @@ from getmac import get_mac_address  # type: ignore
 
 _LOGGER = logging.getLogger(__name__)
 
-# Cache for version to avoid repeated file reading
+# Cache for version to avoid repeated metadata lookups
 _version_cache: Optional[str] = None
 _esphome_version_cache: Optional[str] = None
 
 
 def get_version() -> str:
     """
-    Read the version from version.txt file.
-
-    This function reads the content safely without risk of code injection,
-    as it only reads raw text and performs no evaluation.
-    :return: The version from version.txt or 'unknown' if the file does not exist or cannot be read.
+    Return the version of the installed linux-voice-assistant package.
+    :return: The version from the package metadata, derived from the Git tags when the package was installed
+        (see [tool.setuptools_scm] in pyproject.toml), or 'unknown' if the package is not installed.
     """
     global _version_cache
 
     if _version_cache is not None:
         return _version_cache
 
-    version_file = Path(__file__).parent.parent / "version.txt"
-
     try:
-        # Sicher lesen: nur Rohtext, keine Evaluierung
-        file_version = version_file.read_text(encoding="utf-8").strip()
-        _version_cache = file_version if file_version else "unknown"
-    except (FileNotFoundError, PermissionError, OSError):
+        _version_cache = version("linux-voice-assistant")
+    except PackageNotFoundError:
         _version_cache = "unknown"
 
     return _version_cache
@@ -123,11 +116,13 @@ def resolve_mac_address(given: Optional[str], interface: Optional[str]) -> str:
     return str(mac_address)
 
 
-def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optional[str]) -> None:
+def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optional[str], *, peripheral_startup_wait: Optional[str] = None, start_listening_sound: Optional[str] = None) -> None:
     """
     Logs a warning for each removed option that is still given, so that an old configuration does not stop LVA from starting.
     :param wake_word_dir: Value of the removed --wake-word-dir option, or None if it is not given.
     :param download_dir: Value of the removed --download-dir option, or None if it is not given.
+    :param peripheral_startup_wait: Value of the removed --peripheral-startup-wait option, or None if it is not given.
+    :param start_listening_sound: Value of the removed --start-listening-sound option, or None if it is not given.
     """
     if wake_word_dir is not None:
         _LOGGER.warning(
@@ -137,3 +132,16 @@ def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optio
 
     if download_dir is not None:
         _LOGGER.warning("--download-dir '%s' is ignored. Downloaded wake words are stored in <wake word root>/downloaded", download_dir)
+
+    if peripheral_startup_wait is not None:
+        _LOGGER.warning(
+            "--peripheral-startup-wait (PERIPHERAL_STARTUP_WAIT) '%s' is ignored. LVA no longer waits for peripherals: "
+            "Home Assistant reads the entity list again when a peripheral reports its status 'connected' late",
+            peripheral_startup_wait,
+        )
+
+    if start_listening_sound is not None:
+        _LOGGER.warning(
+            "--start-listening-sound (START_LISTENING_SOUND) '%s' is ignored. A button start plays the wake sound (--wakeup-sound, WAKEUP_SOUND)",
+            start_listening_sound,
+        )

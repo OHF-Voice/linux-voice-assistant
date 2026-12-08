@@ -40,8 +40,6 @@ class LvaProcess:
             "127.0.0.1",
             "--peripheral-port",
             str(peripheral_port),
-            "--peripheral-startup-wait",
-            "0",
             "--audio-input-device",
             MIC_SOURCE,
             "--audio-output-device",

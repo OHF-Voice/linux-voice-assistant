@@ -12,7 +12,7 @@ timer_full_data_set, media_player_status.
 Commands from LVA: hardware_muted_on, hardware_muted_off.
 Commands from the peripheral: listening_start, listening_stop, muted_on, muted_off, volume_up, volume_down, volume_set, volume_silent, timer_stop,
 button_pressed.
-Events from the peripheral: hardware_mute_status, hardware_mute_type.
+Events from the peripheral: hardware_mute_status, hardware_mute_type, peripheral_status.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 from ...player.system_volume import apply_volume
 from ..versions import SUPPORTED_VERSIONS
-from .status import StatusInputs, V2Status, derive_status, pipeline_state_after, status_messages
+from .status import StatusInputs, V2Status, derive_status, lva_status_after, parse_peripheral_status, pipeline_state_after, status_messages
 from .timers import TimerSummary, has_running_timer, summarize_timers
 
 if TYPE_CHECKING:
@@ -61,6 +61,8 @@ class PeripheralApiV2:
         self._status: Optional[V2Status] = None
         self._ticker: Optional[asyncio.Task] = None
         self._timer_auto_stopped = False
+        self._lva_status = "starting"
+        self._peripheral_status: Dict[Any, str] = {}
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -95,11 +97,12 @@ class PeripheralApiV2:
             for message in status_messages(None, self._current_status()):
                 await websocket.send(json.dumps(message))
             async for raw in websocket:
-                await self._dispatch_command(raw)
+                await self._dispatch_command(raw, websocket)
         except Exception as exc:  # pylint: disable=broad-except
             _LOGGER.debug("Peripheral client %s error: %s", addr, exc)
         finally:
             self._clients.discard(websocket)
+            self._peripheral_status.pop(websocket, None)
             _LOGGER.info("Peripheral client disconnected (API v2): %s", addr)
 
     async def emit_event(self, event: "LVAEvent", data: Optional[Dict[str, Any]] = None) -> None:
@@ -109,11 +112,13 @@ class PeripheralApiV2:
         :param data: Data of the event.
         """
         self._pipeline_state = pipeline_state_after(event.value, self._pipeline_state)
+        self._lva_status = lva_status_after(event.value, data, self._lva_status)
         if event.value == "timer_auto_stopped":
             # Several timers can ring: only the one whose end left none ringing is reported as stopped on its own
             self._timer_auto_stopped = not self._ringing()
         await self.refresh_status()
-        if self._pipeline_state == "pipeline_error":
+        # Both are short signals, followed by idle at once
+        if self._pipeline_state in ("pipeline_error", "wake_word_rejected"):
             self._pipeline_state = "idle"
             await self.refresh_status()
 
@@ -156,8 +161,12 @@ class PeripheralApiV2:
     # Commands
     # ------------------------------------------------------------------
 
-    async def _dispatch_command(self, raw: str) -> None:
-        """Parse and execute a JSON message from the peripheral: a command to execute or an event that reports the hardware mute."""
+    async def _dispatch_command(self, raw: str, client: Any = None) -> None:
+        """
+        Parse and execute a JSON message from the peripheral: a command to execute or an event that reports something.
+        :param raw: The JSON text of the message.
+        :param client: The WebSocket of the peripheral that sent it, None if unknown.
+        """
         try:
             msg = json.loads(raw)
         except json.JSONDecodeError:
@@ -173,7 +182,7 @@ class PeripheralApiV2:
 
         if event:
             _LOGGER.debug("Peripheral (API v2) event received: %s", event)
-            self._handle_peripheral_event(state, event, data)
+            self._handle_peripheral_event(state, event, data, client)
             return
 
         _LOGGER.debug("Peripheral (API v2) command received: %s", command)
@@ -182,14 +191,14 @@ class PeripheralApiV2:
         if command == "listening_start":
             if not state.muted:
                 if satellite is not None:
-                    satellite.start_listening()
+                    satellite.pipeline.start_listening()
                 else:
                     state.timer_alarm.stop_ringing()
                 # It ends a ringing timer without an event, so the status is worked out again right away
                 await self.refresh_status()
         elif command == "listening_stop":
             if satellite is not None:
-                satellite.stop_listening()
+                satellite.pipeline.stop_listening()
         elif command == "timer_stop":
             state.timer_alarm.stop_ringing()
         elif command in ("muted_on", "muted_off"):
@@ -205,12 +214,14 @@ class PeripheralApiV2:
         else:
             _LOGGER.warning("Peripheral (API v2): unknown command '%s'", command)
 
-    def _handle_peripheral_event(self, state: "ServerState", event: str, data: Any) -> None:
-        """Keep what a peripheral reports about its hardware mute."""
+    def _handle_peripheral_event(self, state: "ServerState", event: str, data: Any, client: Any = None) -> None:
+        """Keep what a peripheral reports about its hardware mute and its status."""
         if event == "hardware_mute_status":
             self._set_hardware_muted(state, data)
         elif event == "hardware_mute_type":
             self._set_hardware_mute_type(state, data)
+        elif event == "peripheral_status":
+            self._set_peripheral_status(data, client)
         else:
             _LOGGER.warning("Peripheral (API v2): unknown event '%s'", event)
 
@@ -238,6 +249,22 @@ class PeripheralApiV2:
             return
         _LOGGER.debug("Hardware mute type reported: %s", mute_type)
         state.hardware_mute_type = mute_type
+
+    def _set_peripheral_status(self, data: Any, client: Any) -> None:
+        """
+        Keep the status a peripheral reported. LVA only logs it: version 2 creates no Home Assistant entities, so nothing waits for it.
+        :param data: The ``data`` of the ``peripheral_status`` event.
+        :param client: The WebSocket of the peripheral, None if unknown.
+        """
+        status = parse_peripheral_status(data)
+        if status is None:
+            _LOGGER.warning("Peripheral (API v2): invalid status in peripheral_status event: %.200s", data)
+            return
+        previous = self._peripheral_status.get(client)
+        if client is not None:
+            self._peripheral_status[client] = status
+        if previous != status:
+            _LOGGER.info("Peripheral %s status (API v2): %s (LVA status: %s)", getattr(client, "remote_address", "unknown"), status, self._lva_status)
 
     def _set_mic_muted(self, state: "ServerState", satellite: Any, muted: bool) -> None:
         """
@@ -298,14 +325,14 @@ class PeripheralApiV2:
         """Work out the status from the state of LVA."""
         state = self._state
         if state is None:
-            return derive_status(StatusInputs(False, False, 0.0, False, self._pipeline_state, "idle", TimerSummary("idle", 0, 0)), self._status)
+            return derive_status(StatusInputs(self._lva_status, False, 0.0, False, self._pipeline_state, "idle", TimerSummary("idle", 0, 0)), self._status)
 
         satellite = state.satellite
         entity = state.media_player_entity
-        announcing = bool((satellite is not None and satellite.announcing) or (entity is not None and entity.announcing))
+        announcing = bool((satellite is not None and satellite.pipeline.announcing) or (entity is not None and entity.announcing))
         media_state = _MEDIA_STATE_NAMES.get(entity.state.name, "idle") if entity is not None else "idle"
         inputs = StatusInputs(
-            connected=state.connected,
+            lva_status=self._lva_status,
             muted=state.muted,
             volume=state.volume,
             announcing=announcing,

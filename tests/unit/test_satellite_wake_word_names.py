@@ -13,7 +13,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: dis
 )
 
 from linux_voice_assistant.models import AvailableWakeWord, DetectionResult, Preferences, WakeWordType
-from linux_voice_assistant.wake_word.wake_word_reload import WakeWordListReload
+from linux_voice_assistant.wake_word.reload import WakeWordListReload
 from tests.unit.conftest import make_satellite, make_state
 from tests.unit.test_wake_word_download import make_offer
 
@@ -40,9 +40,9 @@ class TestDetectionPhrase:
     def test_detection_sends_the_name_of_the_wake_word(self, tmp_path):
         sat = _satellite(tmp_path)
 
-        sat.wakeup(MagicMock(), DetectionResult(wake_word_id=FIRST.id, slot=0))
+        sat.pipeline.wakeup(MagicMock(), DetectionResult(wake_word_id=FIRST.id, slot=0))
 
-        assert sat._wake_word_phrase == "Alexa (OWW)"
+        assert sat.pipeline._wake_word_phrase == "Alexa (OWW)"
 
 
 class TestHandshake:
@@ -60,7 +60,7 @@ class TestHandshake:
 
         assert list(response.active_wake_words) == [FIRST.id, SECOND.id]
         assert sat.state.wake_word_list_reload == WakeWordListReload.RESTORE_SELECTION
-        call_later.assert_called_once_with(1.0, sat._close_connections_for_reload)
+        call_later.assert_called_once_with(1.0, sat._close_connections_for_reconnect)
 
     def test_restore_reports_only_the_first_wake_word_and_clears_the_flag(self, tmp_path, caplog):
         sat = _satellite(tmp_path, WakeWordListReload.RESTORE_SELECTION)
@@ -114,19 +114,19 @@ class TestHandshake:
             third = _handshake(sat)
 
         assert [list(response.active_wake_words) for response in (first, second, third)] == [[FIRST.id], [FIRST.id], [FIRST.id]]
-        call_later.assert_called_once_with(1.0, sat._close_connections_for_reload)
+        call_later.assert_called_once_with(1.0, sat._close_connections_for_reconnect)
         assert sat.state.wake_word_list_reload == WakeWordListReload.NONE
         assert sat.state.preferences.default_wake_words_pending is False
 
 
 class TestReconnect:
-    def test_closing_for_reload_keeps_the_music_playing(self, tmp_path, caplog):
+    def test_closing_for_reconnect_keeps_the_music_playing(self, tmp_path, caplog):
         sat = _satellite(tmp_path)
         sat.close_connection = MagicMock(side_effect=lambda: sat.connection_lost(None))
         sat.state.connections = [sat]
 
         with caplog.at_level(logging.DEBUG):
-            sat._close_connections_for_reload()
+            sat._close_connections_for_reconnect()
 
         sat.close_connection.assert_called_once_with()
         sat.state.music_player.stop.assert_not_called()
@@ -157,5 +157,29 @@ class TestReconnect:
             await sat.state.wake_word_download
 
         assert sat.state.wake_word_list_reload == WakeWordListReload.NAMES_CHANGED
-        call_later.assert_called_once_with(1.0, sat._close_connections_for_reload)
+        call_later.assert_called_once_with(1.0, sat._close_connections_for_reconnect)
         assert "Wake word names changed by the download, Home Assistant reconnects" in caplog.text
+
+    def test_reconnect_without_delay_closes_at_once(self, tmp_path, caplog):
+        sat = _satellite(tmp_path)
+        sat.close_connection = MagicMock()
+        sat.state.connections = [sat]
+
+        with caplog.at_level(logging.DEBUG):
+            sat.reconnect_home_assistant(delay_seconds=0)
+
+        sat.close_connection.assert_called_once_with()
+        assert sat._keep_music_on_disconnect is True
+        assert "Closing 1 connection(s) so Home Assistant reads the device again" in caplog.text
+
+    async def test_reconnect_with_delay_closes_later(self, tmp_path, caplog):
+        sat = _satellite(tmp_path)
+        sat.close_connection = MagicMock()
+        sat.state.connections = [sat]
+
+        with caplog.at_level(logging.DEBUG), patch.object(asyncio.get_running_loop(), "call_later") as call_later:
+            sat.reconnect_home_assistant(delay_seconds=1.0)
+
+        sat.close_connection.assert_not_called()
+        call_later.assert_called_once_with(1.0, sat._close_connections_for_reconnect)
+        assert "Closing 1 connection(s) in 1.0 s so Home Assistant reads the device again" in caplog.text

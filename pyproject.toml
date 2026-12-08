@@ -33,7 +33,7 @@ dependencies = [
     "zeroconf<1",
     "getmac<1",
     "types-protobuf",
-    "websockets==12",
+    "websockets==17.4",
     "webrtc-noise-gain>=1,<2",
 ]
 dynamic = ["version"]
@@ -64,6 +64,11 @@ include-package-data = true
 [tool.setuptools.packages.find]
 include = ["linux_voice_assistant", "linux_voice_assistant.*"]
 exclude = ["tests", "tests.*"]
+
+# The version comes from the Git tags (v2.1.1 -> 2.1.1, commits after it -> 2.1.2.devN+g<hash>).
+# Without Git (Docker build context) it comes from the build argument VERSION, see Dockerfile.
+[tool.setuptools_scm]
+fallback_version = "0+unknown"
 
 [tool.black]
 line-length = 200
