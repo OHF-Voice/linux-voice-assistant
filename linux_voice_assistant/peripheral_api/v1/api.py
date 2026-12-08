@@ -33,7 +33,8 @@ Feedback events emitted by LVA
               Peripheral containers should show a brief red error animation
               (e.g. 3 red flashes then off) and then return to idle.
   disconnected
-              Emitted when the HA TCP connection is lost.
+              Emitted when the last HA TCP connection is lost (not while
+              another connection stays open).
               Connected leds with peripheral containers should
               show a red twinkle / "no connection" animation and keep retrying
               until they see a ``zeroconf`` event with status "connected".
