@@ -416,3 +416,56 @@ class TestDuckMusic:
         state.unduck_music(owner="conversation")
         state.sendspin_player.duck.assert_called_once_with(owner="conversation")
         state.sendspin_player.unduck.assert_called_once_with(owner="conversation")
+
+
+class TestDuckVolumeReduction:
+    def test_default_halves_the_volume_of_every_ducked_player(self, tmp_path):
+        state = make_server_state(tmp_path, sendspin_player=Mock())
+        assert state.duck_volume_reduction == 50
+        assert state.preferences.duck_volume_reduction == 50
+        state.music_player.set_duck_factor.assert_called_once_with(0.5)
+        state.alarm_player.set_duck_factor.assert_called_once_with(0.5)
+        state.sendspin_player.set_duck_factor.assert_called_once_with(0.5)
+
+    def test_tts_player_is_never_given_a_factor(self, tmp_path):
+        state = make_server_state(tmp_path)
+        state.persist_duck_volume_reduction(70)
+        state.tts_player.set_duck_factor.assert_not_called()
+
+    def test_value_at_startup_is_applied_to_the_players(self, tmp_path):
+        state = make_server_state(tmp_path, duck_volume_reduction=80)
+        assert state.music_player.set_duck_factor.call_args.args[0] == pytest.approx(0.2)
+
+    def test_persist_applies_and_saves(self, tmp_path, caplog):
+        state = make_server_state(tmp_path, sendspin_player=Mock())
+        with caplog.at_level(logging.INFO, logger="linux_voice_assistant.models"):
+            state.persist_duck_volume_reduction(75.0)
+
+        assert state.duck_volume_reduction == 75
+        assert state.preferences.duck_volume_reduction == 75
+        assert state.music_player.set_duck_factor.call_args.args[0] == pytest.approx(0.25)
+        assert state.alarm_player.set_duck_factor.call_args.args[0] == pytest.approx(0.25)
+        assert state.sendspin_player.set_duck_factor.call_args.args[0] == pytest.approx(0.25)
+        with open(state.preferences_path, encoding="utf-8") as f:
+            assert json.load(f)["duck_volume_reduction"] == 75
+        assert "Saving duck_volume_reduction 75" in caplog.text
+
+    def test_persist_clamps(self, tmp_path):
+        state = make_server_state(tmp_path)
+        state.persist_duck_volume_reduction(150.0)
+        assert state.duck_volume_reduction == 100
+        state.persist_duck_volume_reduction(-3.0)
+        assert state.duck_volume_reduction == 0
+
+    def test_persist_of_the_same_value_does_nothing(self, tmp_path):
+        state = make_server_state(tmp_path)
+        state.music_player.set_duck_factor.reset_mock()
+        state.persist_duck_volume_reduction(50.0)
+        state.music_player.set_duck_factor.assert_not_called()
+        assert not state.preferences_path.exists()
+
+    def test_logs_the_factor(self, tmp_path, caplog):
+        state = make_server_state(tmp_path)
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.models"):
+            state.persist_duck_volume_reduction(30.0)
+        assert "Duck volume reduction 30 %: ducked players keep 0.70 of their volume" in caplog.text

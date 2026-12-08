@@ -250,10 +250,39 @@ class TestVolume:
         player.set_volume(75.0)
         player._mock.set_volume.assert_called_once_with(75.0)
 
-    def test_duck_delegates_to_lib_player(self):
+    def test_duck_uses_the_factor_set_before(self):
         player = make_player()
-        player.duck(owner="conversation", factor=0.3)
+        player.set_duck_factor(0.3)
+        player.duck(owner="conversation")
         player._mock.duck.assert_called_once_with(0.3)
+
+    def test_running_ducking_keeps_its_factor_when_another_owner_ducks(self):
+        player = make_player()
+        player.duck(owner="conversation")
+        player.set_duck_factor(0.2)
+        player.duck(owner="timer")
+        player._mock.duck.assert_called_once_with(0.5)
+
+    def test_changed_factor_applies_to_the_next_ducking(self):
+        player = make_player()
+        player.duck(owner="conversation")
+        player.set_duck_factor(0.2)
+        player.unduck(owner="conversation")
+        player.duck(owner="conversation")
+        assert player._mock.duck.call_args_list[-1].args == (0.2,)
+
+    def test_second_owner_logs_that_the_volume_is_kept(self, caplog):
+        player = make_player()
+        player.duck(owner="conversation")
+        with caplog.at_level("DEBUG"):
+            player.duck(owner="timer")
+        assert "Already ducked, the running ducking keeps its volume" in caplog.text
+
+    def test_pause_mode_ignores_the_factor(self):
+        player = make_player(duck_mode="pause")
+        player.set_duck_factor(0.2)
+        player.duck(owner="conversation")
+        player._mock.duck.assert_not_called()
 
     def test_duck_default_factor(self):
         player = make_player()

@@ -49,6 +49,9 @@ class SendspinStatus:
 class StreamDucker(Protocol):
     """Lowers the sound stream of the player while ducking is requested (``pulse`` mode)."""
 
+    def set_factor(self, factor: float) -> None:
+        """Set the fraction of the volume that is left while ducked, used from the next ducking on."""
+
     def duck(self) -> None:
         """Lower the stream, also one that starts later."""
 
@@ -98,6 +101,8 @@ class SendspinPlayer:
         self._on_duck_changed: Optional[Callable[[Optional[int], Optional[int]], None]] = None
         self._recover: Optional[Tuple[int, int]] = None
         self._duck_owners: Set[str] = set()
+        # Fraction of the group volume left while ducked (``duck`` mode): the setting, and the one of the running ducking
+        self._duck_factor_setting = 0.5
         self._duck_factor = 0.5
         self._duck_mode = duck_mode
         # Whether the stream was asked to be ducked (``pulse`` mode)
@@ -213,17 +218,27 @@ class SendspinPlayer:
         """
         self._send("mute on" if muted else "mute off")
 
-    def duck(self, factor: float = 0.5, owner: str = "conversation") -> None:
+    def set_duck_factor(self, factor: float) -> None:
+        """
+        Set the fraction of the volume that is left while ducked: of the group volume in ``duck`` mode, of the sound stream in ``pulse`` mode. Not used in ``stop`` mode.
+        :param factor: 0.0 (silent) to 1.0 (unchanged).
+
+        It applies from the next ducking on: a ducking that is already running keeps its volume.
+        """
+        with self._lock:
+            self._duck_factor_setting = factor
+        if self._stream_ducker is not None:
+            self._stream_ducker.set_factor(factor)
+
+    def duck(self, owner: str = "conversation") -> None:
         """
         Request ducking. The request stays until :meth:`unduck`, so playback that starts later is ducked too.
-        :param factor: Fraction of the current group volume in ``duck`` mode, 0.0 to 1.0. Not used in the other modes.
         :param owner: Who asks. Ducking ends when every owner has called :meth:`unduck`.
 
-        Every mode acts only while the player plays.
+        Every mode acts only while the player plays. How far it is lowered is set with :meth:`set_duck_factor`.
         """
         with self._lock:
             self._duck_owners.add(owner)
-            self._duck_factor = factor
             _LOGGER.debug("Sendspin duck requested by %s (mode %s, owners: %s)", owner, self._duck_mode, sorted(self._duck_owners))
             if not self.is_connected:
                 _LOGGER.error(
@@ -343,9 +358,10 @@ class SendspinPlayer:
         if status.volume is None:
             return "the group volume is unknown"
 
+        self._duck_factor = self._duck_factor_setting
         ducked = max(0, min(100, int(status.volume * self._duck_factor)))
         if self._send(f"vol {ducked}"):
-            _LOGGER.debug("Sendspin group volume ducked from %d to %d (owners: %s)", status.volume, ducked, sorted(self._duck_owners))
+            _LOGGER.debug("Sendspin group volume ducked from %d to %d, factor %.2f (owners: %s)", status.volume, ducked, self._duck_factor, sorted(self._duck_owners))
             self._ducked_from = status.volume
             self._notify_duck(status.volume, ducked)
         return None

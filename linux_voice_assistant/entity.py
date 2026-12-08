@@ -1041,6 +1041,68 @@ class StopWordSensitivityNumberEntity(ESPHomeEntity):
             yield NumberStateResponse(key=self.key, state=self.value)
 
 
+class DuckVolumeReductionNumberEntity(ESPHomeEntity):
+    """Number *Duck volume reduction*: by how many percent ducking lowers the music and the alarm, see ``ducking.py``."""
+
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        get_value: Callable[[], int],
+        set_value: Callable[[float], None],
+    ) -> None:
+        """
+        :param server: The connection to Home Assistant.
+        :param key: Key of the entity.
+        :param name: Name shown in Home Assistant.
+        :param object_id: Object id of the entity.
+        :param get_value: Returns the reduction in effect, in percent.
+        :param set_value: Sets and stores a reduction chosen in Home Assistant, in percent.
+        """
+        ESPHomeEntity.__init__(self, server)
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self._get_value = get_value
+        self._set_value = set_value
+        self.value = get_value()
+        self._log = logging.getLogger(f"{self.__class__.__name__}[{self.key}]")
+
+    def update_get_value(self, get_value: Callable[[], int]) -> None:
+        self._get_value = get_value
+
+    def update_set_value(self, set_value: Callable[[float], None]) -> None:
+        self._set_value = set_value
+
+    def sync_with_state(self) -> None:
+        self.value = self._get_value()
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, NumberCommandRequest) and (msg.key == self.key):
+            self._log.debug("Duck volume reduction changed in Home Assistant: %s %% => %s %%", self.value, msg.state)
+            self._set_value(float(msg.state))
+            self.sync_with_state()
+            yield NumberStateResponse(key=self.key, state=float(self.value))
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesNumberResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                entity_category=EntityCategory.CONFIG,
+                icon="mdi:volume-low",
+                min_value=0.0,
+                max_value=100.0,
+                step=1.0,
+                unit_of_measurement="%",
+                mode=NumberMode.SLIDER,
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield NumberStateResponse(key=self.key, state=float(self.value))
+
+
 class LEDLightEntity(ESPHomeEntity):
     """RGB Light entity for peripheral LEDs.
 
@@ -1281,6 +1343,7 @@ __all__ = [
     "WakeWord1SensitivityNumberEntity",
     "WakeWord2SensitivityNumberEntity",
     "StopWordSensitivityNumberEntity",
+    "DuckVolumeReductionNumberEntity",
     # Old class names for backward compatibility
     "WakeWordSensitivityNumberEntity",
     "SecondWakeWordSensitivityNumberEntity",

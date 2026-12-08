@@ -9,6 +9,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
+from .ducking import clamp_duck_volume_reduction, duck_factor
 from .stop_word import StopWordRequests
 from .timers import TimerAlarm, TimerList, TimerSync
 from .wake_word.reload import WakeWordListReload, initial_step
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
         ActiveVoicePipelineSensorEntity,
         ButtonEventSensorEntity,
         ButtonLockEntity,
+        DuckVolumeReductionNumberEntity,
         ESPHomeEntity,
         LEDLightEntity,
         MediaPlayerEntity,
@@ -131,6 +133,7 @@ class Preferences:
     mic_auto_gain: int = 0
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
+    duck_volume_reduction: int = 50  # percent by which ducking lowers the music, see ducking.py
     applied_migrations: List[int] = field(default_factory=list)  # numbers of the one-time migrations that already ran
     # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word/reload.py.
     wake_word_names_changed: bool = False
@@ -254,6 +257,7 @@ class ServerState:
     mic_gain_entity: "Optional[MicSettingEntity]" = None
     mic_noise_suppression_entity: "Optional[MicSettingEntity]" = None
     mic_volume_entity: "Optional[MicSettingEntity]" = None
+    duck_volume_reduction_entity: "Optional[DuckVolumeReductionNumberEntity]" = None
     wake_words_changed: bool = False
     refractory_seconds: float = 0.0
     thinking_sound_enabled: bool = False
@@ -280,6 +284,8 @@ class ServerState:
     mic_auto_gain: int = 0
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
+    # Percent by which ducking lowers the music and the alarm, see ducking.py. Applied to the players in __post_init__ and when it changes.
+    duck_volume_reduction: int = 50
     audio_input_channels: int = 1  # number of mic channels to capture
     timer_max_ring_seconds: float = 900.0
     # The timer list. It outlives the connection to Home Assistant and is stored in the preferences.
@@ -302,6 +308,7 @@ class ServerState:
 
     def __post_init__(self) -> None:
         self.timer_alarm = TimerAlarm(self)
+        self._apply_duck_volume_reduction()
         self.wake_word_list_reload = initial_step(
             wake_word_names_changed=self.preferences.wake_word_names_changed,
             default_wake_words_pending=self.preferences.default_wake_words_pending,
@@ -403,10 +410,34 @@ class ServerState:
         _LOGGER.info("Saving mic_volume %s to %s", volume_int, self.preferences_path)
         self.preferences.save(self.preferences_path)
 
+    def persist_duck_volume_reduction(self, reduction: float) -> None:
+        """
+        Set and store how much ducking lowers the music and the alarm. It applies from the next ducking on.
+        :param reduction: Reduction in percent, clamped to 0 to 100.
+        """
+        reduction_int = clamp_duck_volume_reduction(reduction)
+        if self.duck_volume_reduction == reduction_int and self.preferences.duck_volume_reduction == reduction_int:
+            return
+
+        self.duck_volume_reduction = reduction_int
+        self.preferences.duck_volume_reduction = reduction_int
+        self._apply_duck_volume_reduction()
+        _LOGGER.info("Saving duck_volume_reduction %s to %s", reduction_int, self.preferences_path)
+        self.preferences.save(self.preferences_path)
+
     def persist_timers(self) -> None:
         """Store the timer list in the preferences file."""
         self.preferences.timers = self.timers.to_dicts()
         self.preferences.save(self.preferences_path)
+
+    def _apply_duck_volume_reduction(self) -> None:
+        """Give the music player, the alarm player and a Sendspin player the fraction of the volume that is left while ducked."""
+        factor = duck_factor(self.duck_volume_reduction)
+        _LOGGER.debug("Duck volume reduction %d %%: ducked players keep %.2f of their volume", self.duck_volume_reduction, factor)
+        self.music_player.set_duck_factor(factor)
+        self.alarm_player.set_duck_factor(factor)
+        if self.sendspin_player is not None:
+            self.sendspin_player.set_duck_factor(factor)
 
 
 def initial_stop_word_threshold(saved_sensitivity: Optional[float], model_cutoff: float) -> float:

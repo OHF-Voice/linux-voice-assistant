@@ -35,6 +35,7 @@ class MpvMediaPlayer:
         self._duck_owners: Set[str] = set()
         self._duck_mode = duck_mode
         self._paused_by_duck = False
+        self._duck_factor = 0.5
 
         self._log.debug("MpvMediaPlayer initialized (device=%s, duck mode=%s)", device, duck_mode)
 
@@ -141,24 +142,36 @@ class MpvMediaPlayer:
         """
         self._player.set_volume(volume)
 
-    def duck(self, owner: str, factor: float = 0.5) -> None:
+    def set_duck_factor(self, factor: float) -> None:
         """
-        Temporarily reduce volume, or pause playback in ``pause`` mode.
+        Set the fraction of the volume that is left while ducked, not used in ``pause`` mode.
+        :param factor: 0.0 (silent) to 1.0 (unchanged).
+
+        It applies from the next ducking on: a ducking that is already running keeps its volume.
+        """
+        with self._duck_lock:
+            self._duck_factor = factor
+
+    def duck(self, owner: str) -> None:
+        """
+        Temporarily reduce volume (see :meth:`set_duck_factor`), or pause playback in ``pause`` mode.
         :param owner: Who asks: ``conversation``, ``timer``, ``announce`` or ``media_announcement``. The volume is restored when every owner has called :meth:`unduck`.
-        :param factor: Volume multiplier (0.0-1.0), not used in ``pause`` mode.
         :raises ValueError: If the owner is not a known one.
         """
         self._check_duck_owner(owner)
         with self._duck_lock:
+            already_ducked = bool(self._duck_owners)
             self._duck_owners.add(owner)
-            self._log.debug("Duck requested by %s, factor %.2f (owners: %s)", owner, factor, sorted(self._duck_owners))
+            self._log.debug("Duck requested by %s, factor %.2f (owners: %s)", owner, self._duck_factor, sorted(self._duck_owners))
             if self._duck_mode == "pause":
                 if self._player.state() == PlayerState.PLAYING and not self._paused_by_duck:
                     self._log.debug("Pausing instead of ducking")
                     self._paused_by_duck = True
                     self._player.pause()
+            elif already_ducked:
+                self._log.debug("Already ducked, the running ducking keeps its volume")
             else:
-                self._player.duck(factor)
+                self._player.duck(self._duck_factor)
 
     def unduck(self, owner: str) -> None:
         """

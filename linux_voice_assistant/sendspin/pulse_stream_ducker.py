@@ -109,14 +109,14 @@ class PulseStreamDucker:
     stream of the application nothing happens.
     """
 
-    def __init__(self, application_name: str, factor: float = 0.5, saved: Optional[StreamDuck] = None) -> None:
+    def __init__(self, application_name: str, saved: Optional[StreamDuck] = None) -> None:
         """
         :param application_name: Name of the application whose streams are ducked, see :func:`is_application_stream`.
-        :param factor: Fraction of the volume while ducked, 0.0 to 1.0.
         :param saved: A ducking that an earlier run did not restore, None if there is none.
         """
         self._application_name = application_name
-        self._factor = factor
+        # Fraction of the volume while ducked, see set_factor
+        self._factor = 0.5
         self._duck = saved
         self._on_duck_changed: Optional[Callable[[Optional[StreamDuck]], None]] = None
         self._lock = threading.Lock()
@@ -137,6 +137,17 @@ class PulseStreamDucker:
     def application_name(self) -> str:
         """Name of the application whose streams are ducked."""
         return self._application_name
+
+    def set_factor(self, factor: float) -> None:
+        """
+        Set the fraction of the volume that is left while ducked. Thread-safe.
+        :param factor: 0.0 (silent) to 1.0 (unchanged).
+
+        It applies from the next ducking on: a ducking that is already running, or still to be restored, keeps its volume.
+        """
+        with self._lock:
+            self._factor = factor
+        _LOGGER.debug("Ducking factor of the streams of %s set to %.2f", self._application_name, factor)
 
     def duck(self) -> None:
         """Lower the streams of the application, also one that starts later, until :meth:`unduck`."""
@@ -196,6 +207,7 @@ class PulseStreamDucker:
     async def _apply(self, pulse: Any) -> None:
         with self._lock:
             wanted = self._wanted
+            factor = self._factor
 
         all_inputs = await pulse.sink_input_list()
         _LOGGER.debug(
@@ -207,7 +219,7 @@ class PulseStreamDucker:
         )
         sink_inputs = {item.index: item for item in all_inputs if is_application_stream(item.proplist, self._application_name)}
         streams = [StreamVolume(index=index, volume=item.volume.value_flat) for index, item in sink_inputs.items()]
-        plan = plan_stream_volumes(streams, self._duck, wanted, self._factor)
+        plan = plan_stream_volumes(streams, self._duck, wanted, factor)
         _LOGGER.debug(
             "Streams of %s: %s, remembered ducking: %s, changes: %s",
             self._application_name,

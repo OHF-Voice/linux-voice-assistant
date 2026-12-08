@@ -123,6 +123,35 @@ def test_duck_mode_lowers_and_restores_group_volume(tmp_path, fake):
     assert not player.is_ducking
 
 
+def test_duck_mode_lowers_the_group_volume_by_the_factor_set(tmp_path, fake, caplog):
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    player.set_duck_factor(0.25)
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
+        player.duck(owner="conversation")
+    player.unduck(owner="conversation")
+
+    assert fake.commands() == ["vol 20", "vol 80"]
+    assert "Sendspin group volume ducked from 80 to 20, factor 0.25" in caplog.text
+
+
+def test_duck_mode_keeps_the_factor_of_a_running_ducking(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    player.duck(owner="conversation")
+    player.set_duck_factor(0.25)
+    player.set_volume(60)
+    player.unduck(owner="conversation")
+    player.duck(owner="conversation")
+
+    assert fake.commands() == ["vol 40", "vol 30", "vol 60", "vol 20"]
+
+
+def test_duck_factor_is_passed_on_to_the_stream_ducker(tmp_path):
+    stream_ducker = MagicMock()
+    player = SendspinPlayer(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker)
+    player.set_duck_factor(0.3)
+    stream_ducker.set_factor.assert_called_once_with(0.3)
+
+
 def test_duck_mode_skips_player_that_does_not_play(tmp_path, fake):
     fake.state = "paused"
     player = connected_player(tmp_path / "control.sock", duck_mode="duck")
