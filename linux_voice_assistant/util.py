@@ -1,11 +1,17 @@
 """Utility methods."""
 
+import logging
+import re
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 from typing import Optional
 
 # netifaces lib is from netifaces2
 import netifaces
+from getmac import get_mac_address  # type: ignore
+
+_LOGGER = logging.getLogger(__name__)
 
 # Cache for version to avoid repeated file reading
 _version_cache: Optional[str] = None
@@ -14,23 +20,24 @@ _esphome_version_cache: Optional[str] = None
 
 def get_version() -> str:
     """
-    Read the version from dist-info metadata.
+    Read the version from version.txt file.
 
     This function reads the content safely without risk of code injection,
     as it only reads raw text and performs no evaluation.
-
-    Returns:
-        str:    The version from dist-info metadata or 'unknown' if no version
-                metadata can be found.
+    :return: The version from version.txt or 'unknown' if the file does not exist or cannot be read.
     """
     global _version_cache
 
     if _version_cache is not None:
         return _version_cache
 
+    version_file = Path(__file__).parent.parent / "version.txt"
+
     try:
-        _version_cache = version("linux_voice_assistant")
-    except PackageNotFoundError:
+        # Sicher lesen: nur Rohtext, keine Evaluierung
+        file_version = version_file.read_text(encoding="utf-8").strip()
+        _version_cache = file_version if file_version else "unknown"
+    except (FileNotFoundError, PermissionError, OSError):
         _version_cache = "unknown"
 
     return _version_cache
@@ -43,10 +50,7 @@ def get_esphome_version() -> str:
     This function uses importlib.metadata to safely retrieve the version
     of an installed Python package without executing any code from the
     package itself.
-
-    Returns:
-        str:    The version of aioesphomeapi (e.g., '42.7.0'), or 'unknown'
-                if the package is not installed or the version cannot be read.
+    :return: The version of aioesphomeapi (e.g., '42.7.0'), or 'unknown' if the package is not installed or the version cannot be read.
     """
     global _esphome_version_cache
 
@@ -97,3 +101,39 @@ def get_default_ipv4(interface: str):
         return None
 
     return ipv4_info[0]["addr"]
+
+
+_MAC_ADDRESS = re.compile(r"[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}")
+
+
+def resolve_mac_address(given: Optional[str], interface: Optional[str]) -> str:
+    """
+    The MAC address the device is known by: the one given (--mac-address), or the network
+    interface's.
+    :param given: MAC address from --mac-address (colon separated), or None to use the interface's.
+    :param interface: Network interface to take the MAC address from when none is given.
+    :raises ValueError: if the given one is not a MAC address, or the interface has none.
+    """
+    if given:
+        if not _MAC_ADDRESS.fullmatch(given):
+            raise ValueError(f"Invalid MAC address: {given} (expected for example 02:00:00:00:00:01)")
+        return given.lower()
+    if not (mac_address := get_mac_address(interface=interface)):
+        raise ValueError("No Mac address was found")
+    return str(mac_address)
+
+
+def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optional[str]) -> None:
+    """
+    Logs a warning for each removed option that is still given, so that an old configuration does not stop LVA from starting.
+    :param wake_word_dir: Value of the removed --wake-word-dir option, or None if it is not given.
+    :param download_dir: Value of the removed --download-dir option, or None if it is not given.
+    """
+    if wake_word_dir is not None:
+        _LOGGER.warning(
+            "--wake-word-dir (WAKE_WORD_DIR) '%s' is ignored. Use --wake-word-root-dir (WAKE_WORD_ROOT_DIR) and put own wake words into <root>/custom/microwakeword or <root>/custom/openwakeword",
+            wake_word_dir,
+        )
+
+    if download_dir is not None:
+        _LOGGER.warning("--download-dir '%s' is ignored. Downloaded wake words are stored in <wake word root>/downloaded", download_dir)
