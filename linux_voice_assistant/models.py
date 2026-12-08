@@ -256,6 +256,8 @@ class ServerState:
     # --enable-remote-unmute: Home Assistant may mute and unmute. If False, only a peripheral can unmute.
     remote_unmute_enabled: bool = True
     connected: bool = False
+    # Number of entities in the entity list Home Assistant read last, to see whether peripherals added entities it misses
+    entities_read_by_home_assistant: int = 0
     volume: float = 1.0
     oww_probability_cutoff: float = 0.7  # Dynamic threshold for OpenWakeWord
     oww_second_probability_cutoff: float = 0.7  # Dynamic threshold for second OpenWakeWord

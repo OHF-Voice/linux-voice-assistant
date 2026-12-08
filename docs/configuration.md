@@ -98,7 +98,6 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API. The default accepts connections from this machine only; `0.0.0.0` accepts them from every device on the network (no authentication) | 127.0.0.1 |
 | `--peripheral-port` | `PERIPHERAL_PORT` | Port for the peripheral WebSocket API | 6055 |
 | `--peripheral-volume-step` | `PERIPHERAL_VOLUME_STEP` | Volume change per button press, 0.0–1.0 | 0.05 |
-| `--peripheral-startup-wait` | `PERIPHERAL_STARTUP_WAIT` | Seconds to wait for peripherals to register entities before Home Assistant enumerates them (0 to skip) | 2.0 |
 | `--enable-remote-unmute` | `ENABLE_REMOTE_UNMUTE` | `1`: Home Assistant can mute and unmute the microphone, like a peripheral. `0`: only a peripheral can unmute; Home Assistant has no Mute switch and only shows the mute state | 1 |
 | `--disable-peripheral-api` | `DISABLE_PERIPHERAL_API` | Disable the peripheral WebSocket API entirely | False |
 

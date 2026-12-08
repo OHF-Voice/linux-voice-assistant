@@ -301,3 +301,11 @@ class TestWarnAboutRemovedOptions:
             warn_about_removed_options(None, "/app/local")
         assert "--download-dir '/app/local' is ignored" in caplog.text
         assert "--wake-word-dir" not in caplog.text
+
+    def test_warns_about_peripheral_startup_wait(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options(None, None, peripheral_startup_wait="2.0")
+        assert "--peripheral-startup-wait (PERIPHERAL_STARTUP_WAIT) '2.0' is ignored. LVA no longer waits for peripherals" in caplog.text
+        assert "--download-dir" not in caplog.text

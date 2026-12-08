@@ -123,11 +123,12 @@ def resolve_mac_address(given: Optional[str], interface: Optional[str]) -> str:
     return str(mac_address)
 
 
-def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optional[str]) -> None:
+def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optional[str], *, peripheral_startup_wait: Optional[str] = None) -> None:
     """
     Logs a warning for each removed option that is still given, so that an old configuration does not stop LVA from starting.
     :param wake_word_dir: Value of the removed --wake-word-dir option, or None if it is not given.
     :param download_dir: Value of the removed --download-dir option, or None if it is not given.
+    :param peripheral_startup_wait: Value of the removed --peripheral-startup-wait option, or None if it is not given.
     """
     if wake_word_dir is not None:
         _LOGGER.warning(
@@ -137,3 +138,10 @@ def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optio
 
     if download_dir is not None:
         _LOGGER.warning("--download-dir '%s' is ignored. Downloaded wake words are stored in <wake word root>/downloaded", download_dir)
+
+    if peripheral_startup_wait is not None:
+        _LOGGER.warning(
+            "--peripheral-startup-wait (PERIPHERAL_STARTUP_WAIT) '%s' is ignored. LVA no longer waits for peripherals: "
+            "Home Assistant reads the entity list again when a peripheral reports its status 'connected' late",
+            peripheral_startup_wait,
+        )
