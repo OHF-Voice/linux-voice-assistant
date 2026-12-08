@@ -477,5 +477,5 @@ automation:
 ### LVA not reachable
 
 1. Confirm LVA is running and `--disable-peripheral-api` was not passed.
-2. With `network_mode: host`, `localhost` resolves to the Pi itself. If LVA is in a separate Docker network (not host mode), use its container IP or service name instead.
+2. With `network_mode: host`, `localhost` resolves to the Pi itself. If LVA is in a separate Docker network (not host mode), use its container IP or service name instead. LVA then has to be started with `--peripheral-host 0.0.0.0`, because the default `127.0.0.1` only accepts connections from the same machine.
 3. Check that port 6055 is not blocked: `nc -zv localhost 6055`.

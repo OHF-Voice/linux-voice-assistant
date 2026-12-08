@@ -1,0 +1,60 @@
+name: PR Label Apply
+
+# Sets the label of the type that "PR Labels" checked in the description of a pull request. Runs from the default
+# branch with the right to write labels, but never runs code of the pull request: it only reads the type from an
+# artifact, accepts it when it is one of the known types and checks the pull request number against the pull request.
+# The environment `pr-label` can ask a maintainer for approval before the label is set.
+on:
+  workflow_run:
+    workflows: ["PR Labels"]
+    types: [completed]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  apply_label:
+    name: Apply
+    runs-on: ubuntu-latest
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    environment:
+      name: pr-label
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download the checked type
+        uses: actions/download-artifact@v8
+        with:
+          name: pr-type
+          path: ${{ runner.temp }}/pr-type
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Set the label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          type="$(python3 .github/scripts/breaking_change.py read-type "$RUNNER_TEMP/pr-type/type")"
+          number="$(tr -d '[:space:]' < "$RUNNER_TEMP/pr-type/pr-number")"
+          if ! [[ "$number" =~ ^[0-9]+$ ]]; then
+            echo "::error::The artifact has no valid pull request number."
+            exit 1
+          fi
+          current_head="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${number}" --jq .head.sha)"
+          if [ "$current_head" != "$HEAD_SHA" ]; then
+            echo "::notice::Pull request #${number} has moved on, this check of ${HEAD_SHA} is outdated and sets no label."
+            exit 0
+          fi
+          for known in breaking-change bugfix refactor new-feature enhancement maintenance ci dependencies documentation; do
+            if [ "$known" != "$type" ]; then
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/${number}/labels/${known}" > /dev/null 2>&1 || true
+            fi
+          done
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${number}/labels" -f "labels[]=${type}" > /dev/null
+          echo "Label '${type}' set on #${number}."
