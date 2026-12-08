@@ -612,6 +612,7 @@ class ThinkingSoundEntity(ESPHomeEntity):
             self.sync_with_state()
             yield SwitchStateResponse(key=self.key, state=self._switch_state)
 
+
 class TimerRingingSwitchEntity(ESPHomeEntity):
     def __init__(
         self,
