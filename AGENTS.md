@@ -56,26 +56,25 @@ LVA always means **Linux Voice Assistant**, this project.
 
 ### Linting
 ```bash
-./script/lint           # Run all linting checks
-./script/lint_black     # Black formatting check (add --auto to fix)
-./script/lint_isort     # isort import sorting check (add --auto to fix)
-./script/lint_flake8    # flake8 style checks
+./script/lint           # Run all linting checks (Ruff fixes and formats in place, then mypy)
+./script/lint_ruff      # Ruff lint + format, fixes in place (add --no-auto to only check, as CI does)
 ./script/lint_mypy      # mypy type checking
-./script/lint_pylint    # pylint code quality checks
+prek run lint --all-files  # Same as ./script/lint, through the git hook runner (inside the dev venv)
 ```
 
 ### Testing
 ```bash
 ./script/tests          # Run pytest unit tests
+prek run tests --all-files  # Same as ./script/tests, through the git hook runner (inside the dev venv)
 ```
 
 ## Code Quality Standards
 
 - **Python**: 3.11, 3.12, 3.13 supported
-- **Formatting**: Black (200 char line length, py312/py313 target)
-- **Import Sorting**: isort with black profile
+- **Formatting**: Ruff formatter (200 char line length, py311 target)
+- **Import Sorting**: Ruff (`I` rules)
 - **Type Checking**: mypy (non-strict, configured in `mypy.ini`, targets Python 3.11)
-- **Linting**: pylint (many checks disabled in pyproject.toml for practical reasons)
+- **Linting**: Ruff with the pycodestyle, Pyflakes, Pylint and bugbear rule sets (several checks disabled in pyproject.toml for practical reasons)
 
 ## Testing Strategy
 
@@ -98,9 +97,10 @@ LVA always means **Linux Voice Assistant**, this project.
 
 When making code changes, run these commands in order:
 
-1. **Format code**: `./script/lint_black --auto` and `./script/lint_isort --auto`
-2. **Run linting**: `./script/lint`
-3. **Run tests**: `./script/tests`
+1. **Format code and lint**: `./script/lint`
+2. **Run tests**: `./script/tests`
+
+`./script/setup --dev` installs git hooks with prek: `./script/lint` runs on every commit, `./script/tests` on every push.
 
 ## Code Style
 

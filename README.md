@@ -167,11 +167,10 @@ VS Code development uses a local Python virtual environment (`.venv/`):
 
 The project uses the following tools to ensure code quality:
 
-- **Black**: Code formatting (200 characters per line)
-- **isort**: Import sorting compatible with Black
-- **flake8**: Style and syntax checks
-- **pylint**: Code quality checks
+- **Ruff**: Formatting (200 characters per line), import sorting and lint checks
 - **mypy**: Static type analysis
+
+`./script/setup --dev` installs git hooks with [prek](https://github.com/j178/prek): the lint checks run on every commit, the tests on every push.
 
 Docstrings are mandatory in Sphinx style with `:param:` (and `:raises:` where relevant). Google-style (`Args:`) and bullet-style docstrings are not accepted:
 
@@ -201,10 +200,12 @@ source .venv/bin/activate
 <details>
 <summary><b>Linting Commands</b></summary>
 
+The `prek` commands have to be run inside the dev virtual environment.
+
 #### Run all linting checks
 
 ```sh
-./script/lint...
+prek run lint --all-files
 ```
 
 #### Individual linting commands (with auto-fix support)
@@ -212,25 +213,15 @@ source .venv/bin/activate
 
 | Script                 | Description                              | Auto-fix Available?   |
 | ------------------------ | ------------------------------------------ | ----------------------- |
-| `./script/lint_black`  | Checks Python code formatting with Black | Yes, use`--auto` flag |
-| `./script/lint_flake8` | Runs style and syntax checks with flake8 | No                    |
-| `./script/lint_isort`  | Checks import sorting with isort         | Yes, use`--auto` flag |
+| `./script/lint_ruff`   | Ruff lint and format, fixes in place     | Yes, by default (`--no-auto` only checks) |
 | `./script/lint_mypy`   | Runs static type analysis with mypy      | No                    |
-| `./script/lint_pylint` | Runs code quality checks with pylint     | Yes, use`--auto` flag |
 
 #### Examples
 
 Run a specific lint check:
 
 ```sh
-./script/lint_black
-```
-
-Auto-fix formatting issues (Black + isort):
-
-```sh
-./script/lint_black --auto
-./script/lint_isort --auto
+./script/lint_ruff
 ```
 
 </details>
@@ -238,9 +229,11 @@ Auto-fix formatting issues (Black + isort):
 <details>
 <summary><b>Testing</b></summary>
 
+The `prek` commands have to be run inside the dev virtual environment.
+
 Run the test suite:
 ``` sh
-./script/tests
+prek run tests --all-files
 ```
 
 </details>

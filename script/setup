@@ -80,3 +80,11 @@ if args.dev:
         pip + ["install", "-e", f"{_PROGRAM_DIR}[dev]"],
         env={**dict(os.environ), **env}
     )
+
+    # Install git hooks (lint on commit, tests on push) via prek
+    # Skipped with a warning outside a git checkout (e.g. a source archive)
+    prek = str(_VENV_DIR / "bin" / "prek")
+    for hook_args in (["install"], ["install", "--hook-type", "pre-push"]):
+        if subprocess.call([prek] + hook_args, cwd=str(_PROGRAM_DIR)) != 0:
+            print("Warning: could not install the git hooks with prek, run 'prek install' by hand", file=sys.stderr)
+            break
