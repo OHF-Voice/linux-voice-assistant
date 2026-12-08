@@ -126,6 +126,10 @@ Send commands to LVA by clicking buttons:
 - **Single press**, **Double press**, **Triple press**, **Long press** - Simulate physical button inputs
 - Useful for testing button-based interactions if LVA is connected to hardware buttons
 
+### Status handshake
+
+On connect the console reports its status `started` to LVA, sends its `register_*` commands and then reports `connected` (command `peripheral_status`, see [v1.md](../../docs/peripheral_api/v1.md#status-handshake)). Both are shown in the log. The **LVA Status** field shows the status LVA reports (`starting`, `started`, `connected` while Home Assistant is connected, `disconnected`), from the `snapshot` and the `lva_status` events.
+
 ### Button Lock Testing
 
 The console registers a **Disable button controls** switch with LVA

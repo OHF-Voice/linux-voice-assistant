@@ -1157,6 +1157,8 @@ class LVAClient:
         self._state = state
         self._leds = leds
         self._queue = command_queue
+        self._status = "starting"
+        self._lva_status = None
 
     async def run_forever(self) -> None:
         while True:
@@ -1172,12 +1174,17 @@ class LVAClient:
                     assist_state=AssistState.NOT_READY,
                 )
                 self._leds.set_animation(LEDRing.ANIM_TWINKLE)
+                self._set_status("disconnected")
                 await asyncio.sleep(RECONNECT_DELAY_S)
 
     async def _connect(self) -> None:
         _LOGGER.info("Connecting to LVA at %s …", self._uri)
         async with websockets.connect(self._uri) as ws:
             _LOGGER.info("Connected to LVA peripheral API")
+            # Status handshake: report started, register the entities, then report
+            # connected, so LVA knows when everything is registered and only then
+            # makes Home Assistant read the entity list again if it misses some.
+            await self._report_status(ws, "started")
             # Register the LED Light entity with LVA so HA can control it.
             # LVA treats repeat registrations for the same object_id as a
             # no-op, so it's safe to send this on every connect.
@@ -1197,6 +1204,7 @@ class LVAClient:
             # Idempotent: safe to send on every reconnect.
             await ws.send(json.dumps({"command": "register_button"}))
             await ws.send(json.dumps({"command": "register_button_lock"}))
+            await self._report_status(ws, "connected")
             recv_task = asyncio.create_task(self._recv_loop(ws))
             send_task = asyncio.create_task(self._send_loop(ws))
             done, pending = await asyncio.wait(
@@ -1209,6 +1217,23 @@ class LVAClient:
             for task in done:
                 if not task.cancelled() and task.exception():
                     raise task.exception()
+
+    def _set_status(self, status: str) -> None:
+        """Remember the status of this peripheral (starting, started, connected, disconnected) and log a change."""
+        if status != self._status:
+            _LOGGER.info("Peripheral status: %s -> %s", self._status, status)
+            self._status = status
+
+    async def _report_status(self, ws, status: str) -> None:
+        """Set the status of this peripheral and report it to LVA (status handshake, see docs/peripheral_api/v1.md)."""
+        self._set_status(status)
+        await ws.send(json.dumps({"command": "peripheral_status", "data": {"status": status}}))
+
+    def _track_lva_status(self, status) -> None:
+        """Remember the status LVA reported (starting, started, connected, disconnected) and log a change."""
+        if status and status != self._lva_status:
+            _LOGGER.info("LVA status: %s", status)
+            self._lva_status = status
 
     async def _recv_loop(self, ws) -> None:
         async for raw in ws:
@@ -1247,7 +1272,12 @@ class LVAClient:
         _LOGGER.debug("Event: %s  data=%s", event, data)
 
         # --- Snapshot (sent on connect) ------------------------------------
+        if event == "lva_status":
+            self._track_lva_status(data.get("status"))
+            return
+
         if event == "snapshot":
+            self._track_lva_status(data.get("lva_status"))
             self._state.update(
                 muted=data.get("muted", False),
                 volume=data.get("volume", 1.0),
