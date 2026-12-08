@@ -2,6 +2,12 @@
 
 What users have to change when updating. Entries are added automatically when a pull request labelled `breaking-change` is merged, newest first, and grouped under the release that shipped them.
 
+## Unreleased
+
+### #729 Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end
+
+The option `--start-listening-sound` (environment variable `START_LISTENING_SOUND`) is removed. LVA still starts with it, but ignores it and logs a warning. A conversation started by a peripheral button now plays the wake sound, like a wake word. To change that sound, set `--wakeup-sound` (`WAKEUP_SOUND`); it applies to the wake word and the button alike. You can remove `START_LISTENING_SOUND` from your `.env` or systemd unit.
+
 ## v2.1.1 (2026-12-08)
 
 ### #717 Bind the peripheral API to 127.0.0.1 by default
