@@ -293,11 +293,8 @@ class TestTimerRingingSwitch:
         sat = make_satellite(tmp_path)
         entity = sat.state.timer_ringing_entity
         count = len(sat.state.entities)
-        with (
-            patch("linux_voice_assistant.satellite.WakeWord1SensitivityNumberEntity", MagicMock()),
-            patch("linux_voice_assistant.satellite.WakeWord2SensitivityNumberEntity", MagicMock()),
-            patch("linux_voice_assistant.satellite.StopWordSensitivityNumberEntity", MagicMock()),
-        ):
+        sensitivity_entities = ("WakeWord1SensitivityNumberEntity", "WakeWord2SensitivityNumberEntity", "StopWordSensitivityNumberEntity")
+        with patch.multiple("linux_voice_assistant.satellite", **{name: MagicMock() for name in sensitivity_entities}):
             from linux_voice_assistant.satellite import VoiceSatelliteProtocol
 
             second = VoiceSatelliteProtocol(sat.state)
