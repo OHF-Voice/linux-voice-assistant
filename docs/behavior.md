@@ -406,6 +406,8 @@ How the reconnect works, step by step. The ESPHome protocol has no message that 
 
 Music of LVA's music player keeps playing during this reconnect, also if Home Assistant does not come back (before, it stopped). Everything else behaves as on any disconnect (see [Connection to Home Assistant](#connection-to-home-assistant)): assistant playback stops, ducking ends, a ringing timer keeps ringing.
 
+**Status of version 2 peripherals.** Version 2 has the same status handshake (see [v2.md](peripheral_api/v2.md#status-handshake)): its `lva_status` has the same four values (`starting`, `started`, `connected`, `disconnected`; before, it was only `connected` or `disconnected`, so a version 2 peripheral now sees `starting` or `started` instead of `disconnected` before Home Assistant connected the first time), and the peripheral reports its own status with the event `peripheral_status`. LVA logs it; nothing else depends on it, because LVA creates no Home Assistant entities for a version 2 peripheral.
+
 ---
 
 ## Connection to Home Assistant
