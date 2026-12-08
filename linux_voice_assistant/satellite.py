@@ -644,6 +644,7 @@ class VoiceSatelliteProtocol(APIServer):
         else:
             _LOGGER.debug("Timer ringing switch turned off, stopping the alarm")
             self.state.timer_alarm.stop_ringing()
+
     def _get_voice_pipeline_name(self) -> str:
         """Name of the chosen voice pipeline, as the select shows it."""
         return PipelineChoice(self.state.voice_pipeline).display_name
