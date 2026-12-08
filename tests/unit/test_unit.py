@@ -309,3 +309,11 @@ class TestWarnAboutRemovedOptions:
             warn_about_removed_options(None, None, peripheral_startup_wait="2.0")
         assert "--peripheral-startup-wait (PERIPHERAL_STARTUP_WAIT) '2.0' is ignored. LVA no longer waits for peripherals" in caplog.text
         assert "--download-dir" not in caplog.text
+
+    def test_warns_about_start_listening_sound(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options(None, None, start_listening_sound="sounds/start_listening_button.flac")
+        assert "--start-listening-sound (START_LISTENING_SOUND) 'sounds/start_listening_button.flac' is ignored. A button start plays the wake sound" in caplog.text
+        assert "--peripheral-startup-wait" not in caplog.text
