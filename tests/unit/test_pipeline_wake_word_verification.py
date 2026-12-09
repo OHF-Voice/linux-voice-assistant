@@ -212,6 +212,19 @@ class TestVerifiedStart:
         pipeline.state.tts_player.play.assert_called_once()
         pipeline.duck.assert_called_once_with()
 
+    def test_button_start_waits_for_the_wake_sound_with_listen_during_wake_sound(self, tmp_path):
+        pipeline = make_pipeline(tmp_path)
+        pipeline.state.listen_during_wake_sound = True
+
+        with patch("linux_voice_assistant.pipeline.wake_word_verification.has_active_wake_word", return_value=True):
+            pipeline.start_listening()
+
+        assert not sent(pipeline)
+        pipeline.state.tts_player.play.call_args.kwargs["done_callback"]()
+
+        assert sent(pipeline)[0].start
+        assert sent(pipeline)[0].wake_word_phrase == ""
+
     def test_start_is_logged(self, tmp_path, caplog):
         pipeline = make_pipeline(tmp_path)
 

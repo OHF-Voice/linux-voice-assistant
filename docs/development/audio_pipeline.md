@@ -29,7 +29,7 @@ flowchart TD
     end
 ```
 
-Nothing is buffered before the wake word: audio is only sent from the moment `_is_streaming_audio` is set (right after the wake word, or after the wake sound unless `listen_during_wake_sound` is enabled). HA events such as `STT_VAD_END` arrive on the event loop and clear the flag again.
+Nothing is buffered before streaming starts: audio is only sent from the moment `_is_streaming_audio` is set (right after a wake word when `listen_during_wake_sound` is enabled, or after the wake sound otherwise, including peripheral `start_listening` commands). HA events such as `STT_VAD_END` arrive on the event loop and clear the flag again.
 
 The same flow as plain text:
 
