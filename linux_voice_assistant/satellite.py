@@ -405,7 +405,7 @@ class VoiceSatelliteProtocol(APIServer):
                 key=len(state.entities),
                 name="Timer ringing",
                 object_id="timer_ringing",
-                get_ringing=lambda: self.state.timer_alarm.ringing,
+                get_ringing=lambda: self.timer_ringing,
                 set_ringing=self._set_timer_ringing,
             )
             self.state.entities.append(timer_ringing_switch)
@@ -414,7 +414,7 @@ class VoiceSatelliteProtocol(APIServer):
             self.state.entities.append(timer_ringing_switch)
 
         timer_ringing_switch.server = self
-        timer_ringing_switch.update_get_ringing(lambda: self.state.timer_alarm.ringing)
+        timer_ringing_switch.update_get_ringing(lambda: self.timer_ringing)
         timer_ringing_switch.update_set_ringing(self._set_timer_ringing)
         timer_ringing_switch.sync_with_state()
 
