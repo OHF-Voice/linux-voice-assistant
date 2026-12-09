@@ -192,6 +192,10 @@ Existing env quirk: `REFACTORY_SECONDS` is misspelled on purpose (it's the publi
 
 Set the default of a CLI option as a literal in its `parser.add_argument(default=...)` in `__main__.py`, not in a module constant that `__main__.py` imports. Everyone who looks for the default finds it next to the option, its help text and `%(default)s`.
 
+## Writing `docs/behavior.md`
+
+Keep the texts in `docs/behavior.md` short. One bullet states one fact or rule in a few sentences; details go into sub-bullets, a numbered list or a table. A paragraph or bullet that grows long is split: into sub-bullets, or into its own `###` section when it is a topic of its own (as *Ducking*, *Wake words*, *Microphone and monitor sources*). Describe the current behavior only, not how it was before (that belongs in the PR). When a heading changes, update the anchors that link to it (`grep -rn "behavior.md#" docs README.md`).
+
 ## Documentation map
 
 | Doc | Contents |

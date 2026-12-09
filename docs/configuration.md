@@ -37,13 +37,13 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-three-audio-channels) | Default input at startup |
+| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#microphone-and-monitor-sources) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
 | `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm | `pulse` |
 | `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device) | `--audio-output-device` |
 | `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume by `--duck-volume-reduction`, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
-| `--duck-volume-reduction` | `DUCK_VOLUME_REDUCTION` | Percent by which ducking lowers the volume, 0 to 100: `0` leaves it unchanged, `50` halves it, `100` silences it. Applies to LVA's music (`--mpv-player-duck-mode duck`), the timer alarm while the assistant speaks and a Sendspin player (`pulse` and `duck` mode), for every reason to duck. Sets the number *Duck volume reduction* and stores it on every start, so a value set in Home Assistant lasts only until the next start. Leave it unset or empty to keep the stored value. See [behavior.md](behavior.md#basics-three-audio-channels) | stored value, else 50 |
+| `--duck-volume-reduction` | `DUCK_VOLUME_REDUCTION` | Percent by which ducking lowers the volume, 0 to 100: `0` leaves it unchanged, `50` halves it, `100` silences it. Applies to LVA's music (`--mpv-player-duck-mode duck`), the timer alarm while the assistant speaks and a Sendspin player (`pulse` and `duck` mode), for every reason to duck. Sets the number *Duck volume reduction* and stores it on every start, so a value set in Home Assistant lasts only until the next start. Leave it unset or empty to keep the stored value. See [behavior.md](behavior.md#ducking) | stored value, else 50 |
 | `--enable-volume-hardware-sync` | `ENABLE_VOLUME_HARDWARE_SYNC` | `1` sets LVA's volume on the sink of `--audio-output-device` (and `--music-output-device`) in PulseAudio/PipeWire instead of in its own players, and takes over changes of that sink volume (for example from the volume buttons of a USB speaker). The players then stay at 100 % and the sink volume also changes everything else that plays on it; volume and mute are then not synced with a Sendspin group. `0` sets the volume in the players. See [behavior.md](behavior.md#volume) | `0` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
 | `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
@@ -51,7 +51,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--mic-volume` | `MIC_VOLUME` | Microphone volume 0 to 100, overrides the stored Mic Volume on every start. Leave it unset or empty to keep the stored value | stored value, else 100 |
 | `--mic-auto-gain` | `MIC_AUTO_GAIN` | Add WebRTC Gain to Mic | 0 |
 | `--mic-noise-suppression` | `MIC_NOISE_SUPPRESSION` | Add WebRTC Noise Suppression to Mic | 0 |
-| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode. The microphone is optional: without one, LVA logs a warning and runs without recording (no wake word, no stop word), see [behavior.md](behavior.md#basics-three-audio-channels) | False |
+| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode. The microphone is optional: without one, LVA logs a warning and runs without recording (no wake word, no stop word), see [behavior.md](behavior.md#microphone-and-monitor-sources) | False |
 
 </details>
 
@@ -253,7 +253,7 @@ While the assistant talks, an announcement plays or a timer rings, LVA lowers (*
 - the sound of a ringing timer while the assistant speaks or an announcement plays,
 - a Sendspin player in the duck modes `pulse` and `duck` (not in `stop`).
 
-The value is stored; if none is stored yet, 50 is stored at startup. A change applies from the next ducking on, music that is ducked right now keeps its volume until the ducking ends. If `--duck-volume-reduction` or `DUCK_VOLUME_REDUCTION` is set, it sets the value at every start, see [behavior.md](behavior.md#basics-three-audio-channels).
+The value is stored; if none is stored yet, 50 is stored at startup. A change applies from the next ducking on, music that is ducked right now keeps its volume until the ducking ends. If `--duck-volume-reduction` or `DUCK_VOLUME_REDUCTION` is set, it sets the value at every start, see [behavior.md](behavior.md#ducking).
 
 </details>
 
