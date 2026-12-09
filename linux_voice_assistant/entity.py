@@ -42,6 +42,7 @@ from google.protobuf import message
 
 from .api_server import APIServer
 from .mpv_player import MpvMediaPlayer
+from .player.system_volume import SystemVolume, apply_volume
 from .sendspin.player import SendspinPlayer, SendspinStatus
 from .util import call_all
 
@@ -85,6 +86,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         initial_volume: float = 1.0,
         on_volume_changed: Optional[Callable[[float], None]] = None,
         sendspin_player: Optional[SendspinPlayer] = None,
+        system_volume: Optional[SystemVolume] = None,
     ) -> None:
         ESPHomeEntity.__init__(self, server)
 
@@ -99,6 +101,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self.announce_player = announce_player
         self.alarm_player = alarm_player
         self.sendspin_player = sendspin_player
+        self.system_volume = system_volume
         self._sendspin_state = "idle"
         self._sendspin_volume_guard_until = 0.0
         self._sendspin_ignore_until = 0.0
@@ -186,6 +189,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         """
         Set the volume of the players, save it and send it to a Sendspin player as its group volume. Also used for peripheral commands.
         :param volume: Volume 0.0 to 1.0.
+
+        With a system volume (``--enable-volume-hardware-sync 1``) nothing is sent to the Sendspin player, see :meth:`_syncs_sendspin_volume`.
         """
         self._apply_volume(volume, persist=True)
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
@@ -193,9 +198,21 @@ class MediaPlayerEntity(ESPHomeEntity):
             self.server.state.persist_volume(self.volume)
         else:
             self._log.warning("Cannot persist volume - server.state not available")
-        if self.sendspin_player is not None:
+        if self._syncs_sendspin_volume():
+            assert self.sendspin_player is not None
             self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
             self.sendspin_player.set_volume(int(round(self.volume * 100)))
+
+    def on_system_volume_changed(self, volume: float) -> None:
+        """
+        Take over the volume of the sink that someone else changed (``--enable-volume-hardware-sync 1``), like a volume set in Home Assistant.
+        Ends a mute. Called on the event loop.
+        :param volume: Volume 0.0 to 1.0.
+        """
+        self._log.debug("Taking over sink volume %.3f (was %.3f, muted: %s)", volume, self.volume, self.muted)
+        self.muted = False
+        self.set_volume(volume)
+        self._broadcast_state([self._get_state_message()])
 
     def on_sendspin_status(self, status: Optional[SendspinStatus]) -> None:
         """
@@ -219,7 +236,7 @@ class MediaPlayerEntity(ESPHomeEntity):
             new_state = MediaPlayerState.PLAYING if self._sendspin_state == "playing" else MediaPlayerState.IDLE
             changed = self._set_sendspin_playback_state(new_state)
 
-        if status is not None and self._sync_volume_from_sendspin(status):
+        if status is not None and self._syncs_sendspin_volume() and self._sync_volume_from_sendspin(status):
             changed = True
 
         if changed:
@@ -328,11 +345,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         remember: bool = True,
     ) -> None:
         normalized = max(0.0, min(1.0, float(volume)))
-        volume_percent = int(round(normalized * 100))
-
-        self.music_player.set_volume(volume_percent)
-        self.announce_player.set_volume(volume_percent)
-        self.alarm_player.set_volume(volume_percent)
+        self._set_output_volume(normalized)
 
         self.volume = normalized
 
@@ -341,6 +354,18 @@ class MediaPlayerEntity(ESPHomeEntity):
 
         if self._on_volume_changed and persist:
             self._on_volume_changed(normalized)
+
+    def _syncs_sendspin_volume(self) -> bool:
+        """
+        Whether volume and mute are kept in step with the group of a Sendspin player. Not with a system volume: the player plays on the
+        sink whose volume is LVA's volume, so its group volume would lower it a second time.
+        """
+        if self.sendspin_player is None:
+            return False
+        return self.system_volume is None
+
+    def _set_output_volume(self, volume: float) -> None:
+        apply_volume(volume, (self.music_player, self.announce_player, self.alarm_player), self.system_volume)
 
     def _begin_announcement(self, done_callback: Optional[Callable[[], None]]) -> Callable[[], None]:
         """
@@ -388,7 +413,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         :param muted: True to mute.
         :param forward: Also mute a Sendspin player. False when the change came from the Sendspin player.
         """
-        if forward and self.sendspin_player is not None:
+        if forward and self._syncs_sendspin_volume():
+            assert self.sendspin_player is not None
             self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
             self.sendspin_player.set_muted(muted)
 
@@ -398,14 +424,9 @@ class MediaPlayerEntity(ESPHomeEntity):
         if muted:
             self.previous_volume = self.volume
             self.volume = 0
-            self.music_player.set_volume(0)
-            self.announce_player.set_volume(0)
-            self.alarm_player.set_volume(0)
         else:
             self.volume = self.previous_volume
-            self.music_player.set_volume(int(self.volume * 100))
-            self.announce_player.set_volume(int(self.volume * 100))
-            self.alarm_player.set_volume(int(self.volume * 100))
+        self._set_output_volume(self.volume)
         self.muted = muted
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
             self.server.state.persist_volume(self.volume)
@@ -459,7 +480,7 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
         """
-        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it.
+        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it. Not called with a system volume, see :meth:`_syncs_sendspin_volume`.
         :param status: Status of the Sendspin player.
         :return: True if the entity changed.
         """
