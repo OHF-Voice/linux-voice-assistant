@@ -37,9 +37,12 @@ def make_server():
 
 
 def make_media_player(server=None, key=1, initial_volume=1.0):
+    from linux_voice_assistant.ducking import Ducking
     from linux_voice_assistant.entity import MediaPlayerEntity
 
     server = server or make_server()
+    ducking = MagicMock(spec=Ducking)
+    ducking.is_sendspin_ducking = False
     return MediaPlayerEntity(
         server=server,
         key=key,
@@ -48,6 +51,7 @@ def make_media_player(server=None, key=1, initial_volume=1.0):
         music_player=MagicMock(),
         announce_player=MagicMock(),
         alarm_player=MagicMock(),
+        ducking=ducking,
         initial_volume=initial_volume,
     )
 
@@ -363,12 +367,12 @@ class TestMediaPlayerEntityAnnouncement:
         entity.music_player.is_playing = True
 
         _, done_callback = self._announce(entity)
-        entity.music_player.duck.assert_called_once_with(owner="media_announcement")
+        entity._ducking.duck.assert_called_once_with(owner="media_announcement")  # pylint: disable=protected-access
         entity.music_player.pause.assert_not_called()
-        entity.music_player.unduck.assert_not_called()
+        entity._ducking.unduck.assert_not_called()  # pylint: disable=protected-access
 
         done_callback()
-        entity.music_player.unduck.assert_called_once_with(owner="media_announcement")
+        entity._ducking.unduck.assert_called_once_with(owner="media_announcement")  # pylint: disable=protected-access
         entity.music_player.resume.assert_not_called()
         assert entity.state == MediaPlayerState.PLAYING
 
@@ -393,8 +397,6 @@ class TestMediaPlayerEntityAnnouncement:
         assert msgs[0].state == MediaPlayerState.ANNOUNCING
         done_callback()
 
-        entity.music_player.duck.assert_not_called()
-        entity.music_player.unduck.assert_not_called()
         entity.music_player.pause.assert_not_called()
         entity.music_player.resume.assert_not_called()
         assert entity.state == MediaPlayerState.PAUSED
@@ -408,7 +410,6 @@ class TestMediaPlayerEntityAnnouncement:
         assert msgs[0].state == MediaPlayerState.ANNOUNCING
         done_callback()
 
-        entity.music_player.duck.assert_not_called()
         entity.music_player.resume.assert_not_called()
         assert entity.state == MediaPlayerState.IDLE
 
@@ -433,42 +434,7 @@ class TestMediaPlayerEntityAnnouncement:
         done_callback()
         done_callback()
 
-        entity.music_player.unduck.assert_called_once_with(owner="media_announcement")
-
-    def test_alarm_is_ducked_and_restored_around_an_announcement(self):
-        entity = make_media_player()
-        entity.music_player.is_paused = False
-        entity.music_player.is_playing = False
-
-        _, done_callback = self._announce(entity)
-        entity.alarm_player.duck.assert_called_once_with(owner="media_announcement")
-        entity.alarm_player.unduck.assert_not_called()
-
-        done_callback()
-        entity.alarm_player.unduck.assert_called_once_with(owner="media_announcement")
-
-    def test_alarm_is_ducked_even_when_the_music_is_paused(self):
-        entity = make_media_player()
-        entity.music_player.is_paused = True
-        entity.music_player.is_playing = True
-
-        _, done_callback = self._announce(entity)
-        done_callback()
-
-        entity.alarm_player.duck.assert_called_once_with(owner="media_announcement")
-        entity.alarm_player.unduck.assert_called_once_with(owner="media_announcement")
-
-    def test_second_announcement_unducks_the_alarm_once(self):
-        entity = make_media_player()
-        entity.music_player.is_paused = False
-        entity.music_player.is_playing = True
-
-        self._announce(entity)
-        _, done_callback = self._announce(entity)
-        done_callback()
-        done_callback()
-
-        entity.alarm_player.unduck.assert_called_once_with(owner="media_announcement")
+        entity._ducking.unduck.assert_called_once_with(owner="media_announcement")  # pylint: disable=protected-access
 
     def test_announcement_does_not_change_music_state_message_of_music_playback(self):
         entity = make_media_player()
@@ -549,7 +515,6 @@ class TestMediaPlayerEntitySendspin:
 
         entity = make_media_player(key=1, initial_volume=volume)
         entity.sendspin_player = MagicMock(spec=SendspinPlayer)
-        entity.sendspin_player.is_ducking = False
         entity.music_player.is_playing = False
         entity.music_player.is_paused = False
         entity._sendspin_state = sendspin_state  # pylint: disable=protected-access
@@ -632,11 +597,11 @@ class TestMediaPlayerEntitySendspin:
 
     def test_volume_is_not_taken_over_while_ducked_or_just_set(self):
         entity = self._make(volume=1.0)
-        entity.sendspin_player.is_ducking = True
+        entity._ducking.is_sendspin_ducking = True  # pylint: disable=protected-access
         entity.on_sendspin_status(self._status("playing", volume=50))
         assert entity.volume == 1.0
 
-        entity.sendspin_player.is_ducking = False
+        entity._ducking.is_sendspin_ducking = False  # pylint: disable=protected-access
         list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_volume=True, volume=0.8)))
         entity.on_sendspin_status(self._status("playing", volume=50))
         assert entity.volume == pytest.approx(0.8)
@@ -750,7 +715,7 @@ class TestMediaPlayerEntitySendspinAnnouncement:
         entity = self._make("playing")
 
         msgs, done_callback = self._announce(entity)
-        entity.sendspin_player.duck.assert_called_once_with(owner="media_announcement")
+        entity._ducking.duck.assert_called_once_with(owner="media_announcement")  # pylint: disable=protected-access
         assert msgs[-1].state == MediaPlayerState.ANNOUNCING
         entity.sendspin_player.stop.assert_not_called()
 
@@ -758,7 +723,7 @@ class TestMediaPlayerEntitySendspinAnnouncement:
         assert entity.state == MediaPlayerState.ANNOUNCING
 
         done_callback()
-        entity.sendspin_player.unduck.assert_called_once_with(owner="media_announcement")
+        entity._ducking.unduck.assert_called_once_with(owner="media_announcement")  # pylint: disable=protected-access
         assert entity.state == MediaPlayerState.PLAYING
 
     def test_announcement_over_stopped_sendspin_ends_idle(self):

@@ -635,10 +635,11 @@ async def main() -> None:
         wake_words=wake_models,
         active_wake_words=set(wake_word_slots),
         stop_word=stop_model,
-        music_player=MpvMediaPlayer(device=args.music_output_device or args.audio_output_device, name="music", duck_mode=args.mpv_player_duck_mode),
+        music_player=MpvMediaPlayer(device=args.music_output_device or args.audio_output_device, name="music"),
         tts_player=MpvMediaPlayer(device=args.audio_output_device, name="tts"),
         alarm_player=MpvMediaPlayer(device=args.audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
+        sendspin_stream_ducker=sendspin_stream_ducker,
         system_volume=create_system_volume(args.enable_volume_hardware_sync == 1, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
         wakeup_sound=args.wakeup_sound,
         timer_finished_sound=args.timer_finished_sound,
@@ -665,6 +666,8 @@ async def main() -> None:
         muted=initial_muted,
         voice_pipeline=preferences.voice_pipeline,
         duck_volume_reduction=preferences.duck_volume_reduction,
+        music_duck_mode=args.mpv_player_duck_mode,
+        sendspin_duck_mode=args.sendspin_player_duck_mode,
         remote_unmute_enabled=args.enable_remote_unmute == 1,
         mic_volume=preferences.mic_volume,
         mic_auto_gain=preferences.mic_auto_gain,
@@ -683,7 +686,15 @@ async def main() -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.voice_pipeline is not None or args.duck_volume_reduction is not None or not duck_volume_reduction_stored or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if (
+        args.enable_thinking_sound
+        or args.voice_pipeline is not None
+        or args.duck_volume_reduction is not None
+        or not duck_volume_reduction_stored
+        or args.mic_volume is not None
+        or args.mic_auto_gain
+        or args.mic_noise_suppression
+    ):
         state.preferences.save(state.preferences_path)
 
     apply_startup_volume(initial_volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
@@ -794,7 +805,7 @@ async def main() -> None:
             await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "starting"})
 
     countdown = loop.create_task(state.timer_alarm.run_countdown())
-    sendspin_stream_ducking = start_sendspin_bridge(state, sendspin_stream_ducker)
+    sendspin_stream_ducking = start_sendspin_bridge(state)
     system_volume_following = start_system_volume(state)
 
     endpoint = EsphomeEndpoint(

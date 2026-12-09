@@ -15,8 +15,7 @@ from .conftest import make_state
 
 def _pipeline(tmp_path, **state_overrides):
     state = make_state(tmp_path, **state_overrides)
-    state.duck_music = MagicMock()
-    state.unduck_music = MagicMock()
+    state.ducking = MagicMock()
     connection = MagicMock()
     return StandardPipeline(state, connection), connection
 
@@ -51,7 +50,7 @@ def test_announcement_ducks_and_plays(tmp_path):
     pipeline.announce(VoiceAssistantAnnounceRequest(media_id="http://tts", preannounce_media_id="http://chime", text="Hello"))
 
     assert pipeline.announcing is True
-    pipeline.state.duck_music.assert_called_once_with(owner="announce")
+    pipeline.state.ducking.duck.assert_called_once_with(owner="announce")
     pipeline.state.tts_player.play.assert_called_once()
     assert pipeline.state.tts_player.play.call_args.args[0] == ["http://chime", "http://tts"]
 
@@ -97,7 +96,7 @@ def test_end_after_last_disconnect_releases_every_owner_and_stops_playback(tmp_p
 
     pipeline.end_after_last_disconnect(timer_ringing=False)
 
-    assert pipeline.state.unduck_music.call_args_list == [call(owner="conversation"), call(owner="timer"), call(owner="announce")]
+    assert pipeline.state.ducking.unduck.call_args_list == [call(owner="conversation"), call(owner="timer"), call(owner="announce")]
     pipeline.state.tts_player.stop.assert_called_once_with()
 
 
@@ -106,7 +105,7 @@ def test_end_after_last_disconnect_keeps_the_ducking_of_a_ringing_timer(tmp_path
 
     pipeline.end_after_last_disconnect(timer_ringing=True)
 
-    assert pipeline.state.unduck_music.call_args_list == [call(owner="conversation"), call(owner="announce")]
+    assert pipeline.state.ducking.unduck.call_args_list == [call(owner="conversation"), call(owner="announce")]
 
 
 def test_end_after_last_disconnect_logs_a_failing_player(tmp_path, caplog):

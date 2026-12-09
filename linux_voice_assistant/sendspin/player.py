@@ -2,14 +2,14 @@
 Client for the control socket of a Sendspin player (``sendspin-cli``, for example the Music Assistant Local Audio add-on).
 
 The player runs outside LVA, so LVA cannot duck it through mpv. This module talks to it through its control socket:
-it reads the status for the media player entity, sends play, pause, stop, volume and mute, and ducks it while the
-assistant talks, an announcement plays or a timer rings. How it ducks depends on the duck mode: ``pulse`` lowers only
-the sound stream of the player in PulseAudio/PipeWire (see ``pulse_stream_ducker.py``), ``stop`` stops the player and starts it again afterwards, ``duck`` lowers the volume of the
-whole Sendspin group.
+it reads the status for the media player entity, sends play, pause, stop, volume and mute, and carries out the ducking
+commands of the switch in ``ducking.py``: stop the player and start it again (``stop`` mode), lower the volume of the whole
+Sendspin group and restore it (``duck`` mode). The switch decides when and how the player is ducked; in ``pulse`` mode it
+lowers the sound stream through ``pulse_stream_ducker.py`` instead.
 
 A status loop in its own thread checks the socket and is the only place that decides whether it is connected. The
-commands look at that state first: while the socket is not connected they log an error and do not try it. What is still
-wanted when the loop sees the socket again (a requested ducking, the end of a ducking) is applied by the loop.
+commands look at that state first: while the socket is not connected they log an error and do not try it. While it is
+connected, the loop lets the switch catch up on what is still wanted (a requested ducking, the end of a ducking).
 """
 
 import logging
@@ -18,7 +18,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Protocol, Set, Tuple, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 from .connection import ConnectionChange, SendspinConnection, poll_interval, update_connection
 
@@ -44,19 +44,6 @@ class SendspinStatus:
     state: str
     volume: Optional[int]
     muted: bool
-
-
-class StreamDucker(Protocol):
-    """Lowers the sound stream of the player while ducking is requested (``pulse`` mode)."""
-
-    def set_factor(self, factor: float) -> None:
-        """Set the fraction of the volume that is left while ducked, used from the next ducking on."""
-
-    def duck(self) -> None:
-        """Lower the stream, also one that starts later."""
-
-    def unduck(self) -> None:
-        """Restore the stream."""
 
 
 def parse_status(lines: List[str]) -> SendspinStatus:
@@ -87,11 +74,9 @@ class SendspinPlayer:
     connected is decided by :meth:`status`, which the status loop of :meth:`start_polling` calls.
     """
 
-    def __init__(self, socket_path: Union[str, Path], duck_mode: str = DUCK_MODE_PULSE, stream_ducker: Optional[StreamDucker] = None) -> None:
+    def __init__(self, socket_path: Union[str, Path]) -> None:
         """
         :param socket_path: Path of the control socket of the player (``--control-socket`` of ``sendspin-cli``).
-        :param duck_mode: ``pulse`` lowers the sound stream of the player through ``stream_ducker``, ``stop`` stops the player while ducked and starts it afterwards, ``duck`` lowers the group volume.
-        :param stream_ducker: Lowers the sound stream in ``pulse`` mode. Not used in the other modes.
         """
         self._socket_path = str(socket_path)
         self._lock = threading.Lock()
@@ -100,14 +85,8 @@ class SendspinPlayer:
         self._connection = SendspinConnection()
         self._on_duck_changed: Optional[Callable[[Optional[int], Optional[int]], None]] = None
         self._recover: Optional[Tuple[int, int]] = None
-        self._duck_owners: Set[str] = set()
-        # Fraction of the group volume left while ducked (``duck`` mode): the setting, and the one of the running ducking
-        self._duck_factor_setting = 0.5
-        self._duck_factor = 0.5
-        self._duck_mode = duck_mode
-        # Whether the stream was asked to be ducked (``pulse`` mode)
-        self._stream_ducked = False
-        self._stream_ducker = stream_ducker
+        # Fraction of the group volume left by the running ducking (``duck`` mode)
+        self._duck_factor = 1.0
         self._stopped_by_duck = False
 
     def set_duck_persistence(self, on_duck_changed: Callable[[Optional[int], Optional[int]], None], saved: Tuple[Optional[int], Optional[int]]) -> None:
@@ -121,26 +100,23 @@ class SendspinPlayer:
             self._recover = (saved[0], saved[1])
 
     @property
-    def is_ducking(self) -> bool:
-        """
-        Whether ducking is requested or LVA's ducking is still in effect, in every mode. The group volume of the player is then not the real
-        volume: LVA lowered it (``duck``), stopped the player (``stop``), or the player passed the lowered stream on to its group (``pulse``).
-        """
-        with self._lock:
-            return bool(self._duck_owners) or self._ducked_from is not None or self._stopped_by_duck
-
-    @property
     def is_connected(self) -> bool:
         """Whether the last check of the status loop reached the control socket. False before the first check."""
         return self._connection.connected is True
 
-    def start_polling(self, callback: Callable[[Optional[SendspinStatus]], None]) -> None:
+    @property
+    def socket_path(self) -> str:
+        """Path of the control socket, for log messages."""
+        return self._socket_path
+
+    def start_polling(self, callback: Callable[[Optional[SendspinStatus]], None], refresh_ducking: Callable[[], None]) -> None:
         """
         Check the control socket at once and then once a second (less often while it is unreachable) from a daemon thread,
-        and report the status of the player. While the socket is connected, the loop also applies what is still wanted:
-        a ducking left behind by an earlier run is ended, a ducking whose owners are gone is ended and a requested ducking
-        is applied when the player plays.
+        and report the status of the player. While the socket is connected, the loop also ends a ducking left behind by an
+        earlier run and calls ``refresh_ducking``.
         :param callback: Called with the status, or None while the player is unreachable.
+        :param refresh_ducking: Lets the switch catch up on ducking (``Ducking.refresh_sendspin()`` in ``ducking.py``): duck the
+            player that started playing while ducking is requested, end a ducking whose owners left while the socket was not connected.
         """
         if self._poll_thread is not None:
             return
@@ -151,8 +127,7 @@ class SendspinPlayer:
                 try:
                     if self.is_connected:
                         self._recover_duck()
-                        self._restore_if_released()
-                        self._duck_if_requested()
+                        refresh_ducking()
                     status = self.status()
                     if status != last:
                         _LOGGER.debug("Sendspin status: %s", status)
@@ -203,7 +178,7 @@ class SendspinPlayer:
         percent = max(0, min(100, percent))
         with self._lock:
             if self._ducked_from is not None:
-                ducked = max(0, min(100, int(percent * self._duck_factor)))
+                ducked = _ducked_volume(percent, self._duck_factor)
                 if self._send(f"vol {ducked}"):
                     self._ducked_from = percent
                     self._notify_duck(percent, ducked)
@@ -218,52 +193,59 @@ class SendspinPlayer:
         """
         self._send("mute on" if muted else "mute off")
 
-    def set_duck_factor(self, factor: float) -> None:
+    def current_status(self) -> Optional[SendspinStatus]:
         """
-        Set the fraction of the volume that is left while ducked: of the group volume in ``duck`` mode, of the sound stream in ``pulse`` mode. Not used in ``stop`` mode.
-        :param factor: 0.0 (silent) to 1.0 (unchanged).
-
-        It applies from the next ducking on: a ducking that is already running keeps its volume.
+        Read the status for a ducking decision. Does not change whether the socket counts as connected.
+        :return: The status, None if the player is unreachable or refused the request.
         """
         with self._lock:
-            self._duck_factor_setting = factor
-        if self._stream_ducker is not None:
-            self._stream_ducker.set_factor(factor)
+            return self._status()
 
-    def duck(self, owner: str = "conversation") -> None:
+    def stop_for_duck(self) -> bool:
         """
-        Request ducking. The request stays until :meth:`unduck`, so playback that starts later is ducked too.
-        :param owner: Who asks. Ducking ends when every owner has called :meth:`unduck`.
-
-        Every mode acts only while the player plays. How far it is lowered is set with :meth:`set_duck_factor`.
+        Stop the player for a ducking (``stop`` mode), to be started again with :meth:`start_after_duck`.
+        :return: True if the player accepted the command.
         """
         with self._lock:
-            self._duck_owners.add(owner)
-            _LOGGER.debug("Sendspin duck requested by %s (mode %s, owners: %s)", owner, self._duck_mode, sorted(self._duck_owners))
-            if not self.is_connected:
-                _LOGGER.error(
-                    "Sendspin not ducked now: the control socket %s is not connected. It is ducked if it connects and plays while ducking is still requested",
-                    self._socket_path,
-                )
-                return
-            skipped = self._apply_duck()
-            if skipped is not None:
-                _LOGGER.debug("Sendspin not ducked now: %s", skipped)
+            if not self._send("stop"):
+                return False
+            self._stopped_by_duck = True
+            return True
 
-    def unduck(self, owner: str = "conversation") -> None:
+    def start_after_duck(self) -> None:
+        """Start the player again that :meth:`stop_for_duck` stopped."""
+        with self._lock:
+            if not self._stopped_by_duck:
+                return
+            self._stopped_by_duck = False
+            self._send("play")
+
+    def lower_group_volume(self, volume: int, factor: float) -> bool:
         """
-        End a ducking request. When no owner is left, the stream or the group volume is restored, or the player is started again in ``stop`` mode.
-        :param owner: The owner that called :meth:`duck`.
+        Lower the group volume for a ducking (``duck`` mode), to be restored with :meth:`restore_group_volume`. The volumes are kept for a restart.
+        :param volume: The group volume now, restored afterwards.
+        :param factor: Fraction of the volume that is left, 0.0 to 1.0. Also used for a volume set with :meth:`set_volume` while ducked.
+        :return: True if the player accepted the command.
         """
         with self._lock:
-            if owner not in self._duck_owners:
-                return
-            self._duck_owners.discard(owner)
-            _LOGGER.debug("Sendspin duck released by %s (mode %s, owners left: %s)", owner, self._duck_mode, sorted(self._duck_owners))
-            if self._duck_owners:
-                return
+            ducked = _ducked_volume(volume, factor)
+            if not self._send(f"vol {ducked}"):
+                return False
+            _LOGGER.debug("Sendspin group volume ducked from %d to %d, factor %.2f", volume, ducked, factor)
+            self._duck_factor = factor
+            self._ducked_from = volume
+            self._notify_duck(volume, ducked)
+            return True
 
-            self._restore()
+    def restore_group_volume(self) -> None:
+        """Set the group volume back that :meth:`lower_group_volume` lowered."""
+        with self._lock:
+            if self._ducked_from is None:
+                return
+            volume, self._ducked_from = self._ducked_from, None
+            _LOGGER.debug("Sendspin group volume restored to %d", volume)
+            self._send(f"vol {volume}")
+            self._notify_duck(None, None)
 
     def _poll_interval(self) -> float:
         """Seconds to wait before the next check: the longer the socket is unreachable, the less often it is tried."""
@@ -283,94 +265,12 @@ class SendspinPlayer:
         elif change == ConnectionChange.STILL_LOST:
             _LOGGER.debug("Sendspin control socket %s is still not reachable (%s)", self._socket_path, error)
 
-    def _restore(self) -> None:
-        """
-        End the ducking after its last owner: restore the stream, start the player again or restore the group volume. Expects the lock to be held.
-
-        Restoring the stream needs no control socket. The other two wait while the socket is not connected, the status loop ends them once it is.
-        """
-        if self._stream_ducked:
-            _LOGGER.debug("Asking the sound server to restore the stream of the Sendspin player")
-            self._stream_ducked = False
-            if self._stream_ducker is not None:
-                self._stream_ducker.unduck()
-            return
-
-        if not self._stopped_by_duck and self._ducked_from is None:
-            return
-
-        if not self.is_connected:
-            _LOGGER.error("Sendspin ducking not ended yet: the control socket %s is not connected. It is ended once it is connected again", self._socket_path)
-            return
-
-        if self._stopped_by_duck:
-            self._stopped_by_duck = False
-            _LOGGER.debug("Sendspin started again after ducking")
-            self._send("play")
-            return
-
-        volume, self._ducked_from = self._ducked_from, None
-        _LOGGER.debug("Sendspin group volume restored to %d", volume)
-        self._send(f"vol {volume}")
-        self._notify_duck(None, None)
-
-    def _restore_if_released(self) -> None:
-        """End a ducking whose last owner left while the control socket was not connected."""
-        with self._lock:
-            if not self._duck_owners:
-                self._restore()
-
     def _status(self) -> Optional[SendspinStatus]:
         """Read the status. Expects the lock to be held."""
         reply = self._request("status-kv")
         if reply is None:
             return None
         return parse_status(reply[1:])
-
-    def _apply_duck(self) -> Optional[str]:
-        """
-        Lower the stream (``pulse`` mode), stop the player (``stop`` mode) or lower the group volume (``duck`` mode) if it plays. Expects the lock to be held.
-        :return: Why nothing was done, None if it was done or tried.
-        """
-        if self._ducked_from is not None or self._stopped_by_duck or self._stream_ducked:
-            return "already ducked"
-
-        status = self._status()
-        if status is None:
-            return "the status could not be read, so it is unknown whether the player plays"
-        if status.state != "playing":
-            return "the player does not play"
-
-        if self._duck_mode == DUCK_MODE_PULSE:
-            if self._stream_ducker is None:
-                return "no stream ducker"
-            _LOGGER.debug("Sendspin plays, asking the sound server to duck its stream (owners: %s)", sorted(self._duck_owners))
-            self._stream_ducked = True
-            self._stream_ducker.duck()
-            return None
-
-        if self._duck_mode == DUCK_MODE_STOP:
-            if self._send("stop"):
-                _LOGGER.debug("Sendspin stopped for ducking (owners: %s)", sorted(self._duck_owners))
-                self._stopped_by_duck = True
-            return None
-
-        if status.volume is None:
-            return "the group volume is unknown"
-
-        self._duck_factor = self._duck_factor_setting
-        ducked = max(0, min(100, int(status.volume * self._duck_factor)))
-        if self._send(f"vol {ducked}"):
-            _LOGGER.debug("Sendspin group volume ducked from %d to %d, factor %.2f (owners: %s)", status.volume, ducked, self._duck_factor, sorted(self._duck_owners))
-            self._ducked_from = status.volume
-            self._notify_duck(status.volume, ducked)
-        return None
-
-    def _duck_if_requested(self) -> None:
-        """Duck playback that started while ducking was requested."""
-        with self._lock:
-            if self._duck_owners:
-                self._apply_duck()
 
     def _notify_duck(self, volume_from: Optional[int], volume_to: Optional[int]) -> None:
         if self._on_duck_changed is not None:
@@ -443,3 +343,8 @@ class SendspinPlayer:
                 chunks.append(chunk)
 
         return b"".join(chunks).decode("utf-8", errors="replace").splitlines()
+
+
+def _ducked_volume(volume: int, factor: float) -> int:
+    """The group volume while ducked: ``volume`` times ``factor``, within 0 to 100."""
+    return max(0, min(100, int(volume * factor)))

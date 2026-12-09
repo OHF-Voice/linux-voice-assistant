@@ -41,6 +41,7 @@ from aioesphomeapi.model import (
 from google.protobuf import message
 
 from .api_server import APIServer
+from .ducking import Ducking
 from .mpv_player import MpvMediaPlayer
 from .player.system_volume import SystemVolume, apply_volume
 from .sendspin.player import SendspinPlayer, SendspinStatus
@@ -83,6 +84,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         music_player: MpvMediaPlayer,
         announce_player: MpvMediaPlayer,
         alarm_player: MpvMediaPlayer,
+        ducking: Ducking,
         initial_volume: float = 1.0,
         on_volume_changed: Optional[Callable[[float], None]] = None,
         sendspin_player: Optional[SendspinPlayer] = None,
@@ -100,14 +102,13 @@ class MediaPlayerEntity(ESPHomeEntity):
         self.music_player = music_player
         self.announce_player = announce_player
         self.alarm_player = alarm_player
+        self._ducking = ducking
         self.sendspin_player = sendspin_player
         self.system_volume = system_volume
         self._sendspin_state = "idle"
         self._sendspin_volume_guard_until = 0.0
         self._sendspin_ignore_until = 0.0
         self._announcing = False
-        self._ducked_music = False
-        self._ducked_sendspin = False
         self._on_volume_changed = on_volume_changed
         self.apply_volume_from_state(initial_volume)
         self._log = logging.getLogger(f"{self.__class__.__name__}[{self.key}]")
@@ -374,14 +375,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         :return: The callback, extended to restore the volume and the state when the announcement is over.
         """
         self._announcing = True
-        self._ducked_music = self.music_player.is_playing and not self.music_player.is_paused
         self._log.debug("Announcement starts (music playing: %s, paused: %s, Sendspin: %s)", self.music_player.is_playing, self.music_player.is_paused, self._sendspin_state)
-        if self._ducked_music:
-            self.music_player.duck(owner="media_announcement")
-        self.alarm_player.duck(owner="media_announcement")
-        if self.sendspin_player is not None:
-            self.sendspin_player.duck(owner="media_announcement")
-            self._ducked_sendspin = True
+        self._ducking.duck(owner="media_announcement")
 
         return lambda: call_all(self._announcement_finished, done_callback)
 
@@ -390,14 +385,8 @@ class MediaPlayerEntity(ESPHomeEntity):
             return
 
         self._announcing = False
-        self._log.debug("Announcement over, restoring (ducked music: %s, ducked Sendspin: %s)", self._ducked_music, self._ducked_sendspin)
-        if self._ducked_music:
-            self._ducked_music = False
-            self.music_player.unduck(owner="media_announcement")
-        self.alarm_player.unduck(owner="media_announcement")
-        if self._ducked_sendspin and self.sendspin_player is not None:
-            self._ducked_sendspin = False
-            self.sendspin_player.unduck(owner="media_announcement")
+        self._log.debug("Announcement over, ending its ducking")
+        self._ducking.unduck(owner="media_announcement")
 
         if self.music_player.is_paused:
             new_state = MediaPlayerState.PAUSED
@@ -485,7 +474,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         :return: True if the entity changed.
         """
         player = self.sendspin_player
-        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
+        if player is None or self._ducking.is_sendspin_ducking or time.monotonic() < self._sendspin_volume_guard_until:
             return False
 
         changed = False

@@ -37,14 +37,13 @@ def create_sendspin_player(enabled: bool, control_dir: str, duck_mode: str, pref
         stream_ducker = PulseStreamDucker(SENDSPIN_APPLICATION_NAME, saved=_saved_stream_duck(preferences))
 
     _LOGGER.debug("Sendspin bridge is on, control socket: %s, duck mode: %s", socket_path, duck_mode)
-    return SendspinPlayer(socket_path, duck_mode=duck_mode, stream_ducker=stream_ducker), stream_ducker
+    return SendspinPlayer(socket_path), stream_ducker
 
 
-def start_sendspin_bridge(state: "ServerState", stream_ducker: Optional[PulseStreamDucker]) -> Optional["asyncio.Task[None]"]:
+def start_sendspin_bridge(state: "ServerState") -> Optional["asyncio.Task[None]"]:
     """
     Start polling the Sendspin player and, in ``pulse`` mode, ducking its sound stream. Must be called on the event loop.
-    :param state: The server state, its ``sendspin_player`` is the client from :func:`create_sendspin_player`.
-    :param stream_ducker: The ducker of the sound stream, None outside ``pulse`` mode.
+    :param state: The server state, its ``sendspin_player`` and ``sendspin_stream_ducker`` are those from :func:`create_sendspin_player`.
     :return: The task of the stream ducker, to be cancelled on shutdown, None if there is none.
     """
     player = state.sendspin_player
@@ -57,8 +56,9 @@ def start_sendspin_bridge(state: "ServerState", stream_ducker: Optional[PulseStr
         state.preferences.save(state.preferences_path)
 
     player.set_duck_persistence(save_group_duck, (state.preferences.sendspin_ducked_from, state.preferences.sendspin_ducked_to))
-    player.start_polling(lambda status: state.media_player_entity.on_sendspin_status(status) if state.media_player_entity else None)
+    player.start_polling(lambda status: state.media_player_entity.on_sendspin_status(status) if state.media_player_entity else None, state.ducking.refresh_sendspin)
 
+    stream_ducker = state.sendspin_stream_ducker
     if stream_ducker is None:
         return None
 

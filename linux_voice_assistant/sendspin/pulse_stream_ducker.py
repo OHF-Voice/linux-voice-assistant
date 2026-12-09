@@ -115,8 +115,8 @@ class PulseStreamDucker:
         :param saved: A ducking that an earlier run did not restore, None if there is none.
         """
         self._application_name = application_name
-        # Fraction of the volume while ducked, see set_factor
-        self._factor = 0.5
+        # Fraction of the volume while ducked, given by duck()
+        self._factor = 1.0
         self._duck = saved
         self._on_duck_changed: Optional[Callable[[Optional[StreamDuck]], None]] = None
         self._lock = threading.Lock()
@@ -138,19 +138,13 @@ class PulseStreamDucker:
         """Name of the application whose streams are ducked."""
         return self._application_name
 
-    def set_factor(self, factor: float) -> None:
+    def duck(self, factor: float) -> None:
         """
-        Set the fraction of the volume that is left while ducked. Thread-safe.
-        :param factor: 0.0 (silent) to 1.0 (unchanged).
-
-        It applies from the next ducking on: a ducking that is already running, or still to be restored, keeps its volume.
+        Lower the streams of the application, also one that starts later, until :meth:`unduck`. Thread-safe.
+        :param factor: Fraction of the volume that is left, 0.0 (silent) to 1.0 (unchanged). A ducking that is still to be restored keeps its volume.
         """
         with self._lock:
             self._factor = factor
-        _LOGGER.debug("Ducking factor of the streams of %s set to %.2f", self._application_name, factor)
-
-    def duck(self) -> None:
-        """Lower the streams of the application, also one that starts later, until :meth:`unduck`."""
         self._request(True)
 
     def unduck(self) -> None:

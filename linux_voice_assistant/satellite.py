@@ -127,6 +127,7 @@ class VoiceSatelliteProtocol(APIServer):
                 music_player=state.music_player,
                 announce_player=state.tts_player,
                 alarm_player=state.alarm_player,
+                ducking=state.ducking,
                 initial_volume=state.volume,
                 sendspin_player=state.sendspin_player,
                 system_volume=state.system_volume,
