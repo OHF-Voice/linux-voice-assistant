@@ -392,12 +392,6 @@ class VoiceSatelliteProtocol(APIServer):
         self.register_pending_button_lock()
 
         # Add/update the Timer ringing switch (like ESPHome Voice PE). It comes after the entities of the peripherals so their keys stay as they were.
-        existing_timer_ringing_switches = [entity for entity in self.state.entities if isinstance(entity, TimerRingingSwitchEntity)]
-        if existing_timer_ringing_switches:
-            self.state.timer_ringing_entity = existing_timer_ringing_switches[0]
-            for extra_timer_ringing in existing_timer_ringing_switches[1:]:
-                self.state.entities.remove(extra_timer_ringing)
-
         timer_ringing_switch = self.state.timer_ringing_entity
         if timer_ringing_switch is None:
             timer_ringing_switch = TimerRingingSwitchEntity(
