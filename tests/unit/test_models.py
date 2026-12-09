@@ -422,7 +422,7 @@ class TestDuckVolumeReduction:
     def test_default_halves_the_volume_of_every_ducked_player(self, tmp_path):
         state = make_server_state(tmp_path, sendspin_player=Mock())
         assert state.duck_volume_reduction == 50
-        assert state.preferences.duck_volume_reduction == 50
+        assert state.preferences.duck_volume_reduction is None  # main() stores the first value, see startup_duck_volume_reduction()
         state.music_player.set_duck_factor.assert_called_once_with(0.5)
         state.alarm_player.set_duck_factor.assert_called_once_with(0.5)
         state.sendspin_player.set_duck_factor.assert_called_once_with(0.5)
@@ -459,6 +459,7 @@ class TestDuckVolumeReduction:
 
     def test_persist_of_the_same_value_does_nothing(self, tmp_path):
         state = make_server_state(tmp_path)
+        state.preferences.duck_volume_reduction = 50
         state.music_player.set_duck_factor.reset_mock()
         state.persist_duck_volume_reduction(50.0)
         state.music_player.set_duck_factor.assert_not_called()

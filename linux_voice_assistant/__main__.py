@@ -566,6 +566,7 @@ async def main() -> None:
         preferences.thinking_sound = 1
 
     preferences.voice_pipeline = stored_pipeline_choice(preferences.voice_pipeline, args.voice_pipeline).value
+    duck_volume_reduction_stored = preferences.duck_volume_reduction is not None
     preferences.duck_volume_reduction = startup_duck_volume_reduction(preferences.duck_volume_reduction, args.duck_volume_reduction)
 
     if args.mic_auto_gain or args.mic_noise_suppression:
@@ -682,7 +683,7 @@ async def main() -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.voice_pipeline is not None or args.duck_volume_reduction is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if args.enable_thinking_sound or args.voice_pipeline is not None or args.duck_volume_reduction is not None or not duck_volume_reduction_stored or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
         state.preferences.save(state.preferences_path)
 
     apply_startup_volume(initial_volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)

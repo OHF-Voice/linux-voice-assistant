@@ -253,7 +253,7 @@ While the assistant talks, an announcement plays or a timer rings, LVA lowers (*
 - the sound of a ringing timer while the assistant speaks or an announcement plays,
 - a Sendspin player in the duck modes `pulse` and `duck` (not in `stop`).
 
-The value is stored. A change applies from the next ducking on, music that is ducked right now keeps its volume until the ducking ends. If `--duck-volume-reduction` or `DUCK_VOLUME_REDUCTION` is set, it sets the value at every start, see [behavior.md](behavior.md#basics-three-audio-channels).
+The value is stored; if none is stored yet, 50 is stored at startup. A change applies from the next ducking on, music that is ducked right now keeps its volume until the ducking ends. If `--duck-volume-reduction` or `DUCK_VOLUME_REDUCTION` is set, it sets the value at every start, see [behavior.md](behavior.md#basics-three-audio-channels).
 
 </details>
 

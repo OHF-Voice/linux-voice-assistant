@@ -37,3 +37,13 @@ def test_stored_value_out_of_range_is_clamped_with_a_warning(caplog):
     with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.ducking"):
         assert startup_duck_volume_reduction(stored=250, option=None) == 100
     assert "Duck volume reduction 250 % in the preferences is out of range, using 100 %" in caplog.text
+
+
+def test_without_option_and_stored_value_the_default_is_used(caplog):
+    with caplog.at_level(logging.INFO, logger="linux_voice_assistant.ducking"):
+        assert startup_duck_volume_reduction(stored=None, option=None) == 50
+    assert "No duck volume reduction stored yet, using and storing 50 %" in caplog.text
+
+
+def test_option_wins_over_a_missing_stored_value():
+    assert startup_duck_volume_reduction(stored=None, option=20) == 20

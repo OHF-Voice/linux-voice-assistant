@@ -133,7 +133,8 @@ class Preferences:
     mic_auto_gain: int = 0
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
-    duck_volume_reduction: int = 50  # percent by which ducking lowers the music, see ducking.py
+    # Percent by which ducking lowers the music, see ducking.py. None until main() stores the first value.
+    duck_volume_reduction: Optional[int] = None
     applied_migrations: List[int] = field(default_factory=list)  # numbers of the one-time migrations that already ran
     # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word/reload.py.
     wake_word_names_changed: bool = False
