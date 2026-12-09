@@ -418,7 +418,6 @@ class TestWakeWordPhraseLogging:
     def test_streaming_after_wake_sound_logs_phrase(self, tmp_path, caplog):
         sat = make_satellite(tmp_path)
         sat.send_messages = MagicMock()
-        sat._pipeline_active = True
 
         with caplog.at_level("DEBUG"):
             sat._on_wakeup_sound_finished("Hey Jarvis")

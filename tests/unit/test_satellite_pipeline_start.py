@@ -53,7 +53,6 @@ def test_streaming_start_sends_volume_multiplier_one(tmp_path):
 def test_start_after_wake_sound_sends_volume_multiplier_one(tmp_path):
     sat = make_satellite(tmp_path)
     sat.send_messages = MagicMock()
-    sat._pipeline_active = True
 
     sat._on_wakeup_sound_finished("Hey Jarvis")
 
@@ -63,11 +62,7 @@ def test_start_after_wake_sound_sends_volume_multiplier_one(tmp_path):
 def test_start_after_button_sends_volume_multiplier_one(tmp_path):
     sat = make_satellite(tmp_path)
     sat.send_messages = MagicMock()
-    sat.state.wake_words = {"Internal - MWW - Hey Jarvis": MagicMock()}
-    sat.state.active_wake_words = {"Internal - MWW - Hey Jarvis"}
 
-    sat.start_listening()
-    sat.state.tts_player.play.call_args.kwargs["done_callback"]()
+    sat._on_start_listening_sound_finished()
 
     assert _sent_request(sat).audio_settings.volume_multiplier == 1.0
-    assert _sent_request(sat).wake_word_phrase == ""

@@ -66,7 +66,7 @@ def test_no_sound_when_muted(tmp_path, timer):
     assert not satellite._is_streaming_audio
 
 
-def test_stop_during_the_sound_ends_the_conversation_with_the_pipeline_ended_sound(tmp_path, timer, caplog):
+def test_stop_during_the_sound_ends_the_conversation(tmp_path, timer, caplog):
     satellite = _continue_conversation(tmp_path, timer)
     satellite.state.tts_player.stop.side_effect = lambda: _finish_sound(satellite)
 
@@ -75,8 +75,8 @@ def test_stop_during_the_sound_ends_the_conversation_with_the_pipeline_ended_sou
 
     satellite.send_messages.assert_not_called()
     assert not satellite._is_streaming_audio
-    assert satellite.state.tts_player.play.call_args.args == (satellite.state.pipeline_ended_sound,)
-    assert "Skipping listening after the continued conversation sound: the pipeline was stopped while it played" in caplog.text
+    assert not satellite.pipeline_active
+    assert "Skipping continued conversation after the continued conversation sound" in caplog.text
 
 
 def test_disconnect_during_the_sound_does_not_listen(tmp_path, timer):
