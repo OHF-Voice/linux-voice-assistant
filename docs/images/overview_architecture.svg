@@ -35,6 +35,7 @@
   </g>
   <circle r="4" fill="#18bcf2"><animateMotion dur="1.6s" begin="0s" repeatCount="indefinite" path="M450 175 V108" /></circle>
   <circle r="4" fill="#18bcf2"><animateMotion dur="1.6s" begin="0.8s" repeatCount="indefinite" path="M450 108 V175" /></circle>
+  <circle r="4" fill="#fbbf24"><animateMotion dur="2.4s" begin="0s" repeatCount="indefinite" path="M785 150 V80 H585"/></circle>
   <circle r="4" fill="#22e06b"><animateMotion dur="1.1s" begin="0s" repeatCount="indefinite" path="M585 270 H690" /></circle>
   <circle r="4" fill="#fbbf24"><animateMotion dur="1.1s" begin="0.55s" repeatCount="indefinite" path="M690 270 H585" /></circle>
   <circle r="4" fill="#c084fc"><animateMotion dur="1.6s" begin="0s" repeatCount="indefinite" path="M450 365 V420" /></circle>
@@ -48,7 +49,8 @@
     <text x="637" y="256" text-anchor="middle" fill="#8b95a5">WebSocket 6055</text>
     <text x="462" y="388">Sendspin control socket</text>
     <text x="462" y="403" fill="#8b95a5">duck, pause, volume</text>
-    <text x="690" y="72" fill="#8b95a5">LPC is its own ESPHome device</text>
+    <text x="690" y="58" fill="#c9d1db">LPC is its own ESPHome device</text>
+    <text x="690" y="72" fill="#8b95a5">sensor data, buttons, LEDs</text>
   </g>
 
   <!-- Home Assistant -->
@@ -62,7 +64,7 @@
   <!-- LVA -->
   <g>
     <rect x="315" y="175" width="270" height="190" rx="16" fill="#1b1f25" stroke="#fbbf24" stroke-width="2.5"/>
-    <g transform="translate(352 215) scale(1.1) translate(-18 -22)" stroke-linecap="round" stroke-linejoin="round">
+    <g transform="translate(450 206) scale(1.1) translate(-18 -22)" stroke-linecap="round" stroke-linejoin="round">
       <ellipse cx="18" cy="24" rx="13" ry="12" fill="#0f172a" stroke="#475569" stroke-width=".8"/>
       <ellipse cx="18" cy="27" rx="8" ry="7" fill="#fff"/>
       <circle cx="13.5" cy="21" r="2.6" fill="#fff"/><circle cx="22.5" cy="21" r="2.6" fill="#fff"/>
@@ -70,20 +72,20 @@
       <path d="M4 22a14 14 0 0 1 28 0" fill="none" stroke="#fbbf24" stroke-width="2.2"/>
       <rect x="2" y="20" width="4" height="8" rx="2" fill="#fbbf24"/><rect x="30" y="20" width="4" height="8" rx="2" fill="#fbbf24"/>
     </g>
-    <text x="385" y="212" font-size="16" font-weight="700" fill="#fff">Linux Voice Assistant</text>
-    <text x="385" y="229" font-size="11" fill="#c9d1db">LVA, the voice satellite</text>
-    <g font-size="11.5" fill="#e5e9f0">
-      <text x="338" y="268">&#9679; Wake word and stop word (local)</text>
-      <text x="338" y="289">&#9679; Mic in, speaker out, ducking</text>
-      <text x="338" y="310">&#9679; Timers, announcements, media player</text>
-      <text x="338" y="331">&#9679; Mute, sensitivity, volume entities</text>
+    <text x="450" y="242" font-size="16" font-weight="700" fill="#fff" text-anchor="middle">Linux Voice Assistant</text>
+    <text x="450" y="258" font-size="11" fill="#c9d1db" text-anchor="middle">LVA, the voice satellite</text>
+    <g font-size="11.5" fill="#e5e9f0" text-anchor="middle">
+      <text x="450" y="282">Wake word and stop word (local)</text>
+      <text x="450" y="300">Mic in, speaker out, ducking</text>
+      <text x="450" y="318">Timers, announcements, media player</text>
+      <text x="450" y="336">Mute, sensitivity, volume entities</text>
     </g>
-    <text x="338" y="354" font-size="10.5" fill="#fbbf24">Mic &amp; speaker via PulseAudio / PipeWire</text>
+    <text x="450" y="355" font-size="10.5" fill="#fbbf24" text-anchor="middle">Mic &amp; speaker via PulseAudio / PipeWire</text>
   </g>
 
   <!-- LPC with LED board -->
   <g>
-    <rect x="690" y="150" width="190" height="260" rx="16" fill="#1b1f25" stroke="#22e06b" stroke-width="2.5"/>
+    <rect x="690" y="150" width="190" height="300" rx="16" fill="#1b1f25" stroke="#22e06b" stroke-width="2.5"/>
     <text x="785" y="175" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Linux Peripheral</text>
     <text x="785" y="191" font-size="13.5" font-weight="700" fill="#fff" text-anchor="middle">Controller (LPC)</text>
     <!-- board -->
@@ -106,8 +108,12 @@
       <circle class="led" style="animation-delay:1.65s" cx="-17.0" cy="-29.4" r="5.2"/>
       <circle r="10" fill="#14201a" stroke="#33423a"/>
     </g>
-    <text x="785" y="375" font-size="10.5" fill="#c9d1db" text-anchor="middle">LED ring shows what LVA does</text>
-    <text x="785" y="392" font-size="10.5" fill="#8b95a5" text-anchor="middle">buttons, sensors, child lock</text>
+    <path d="M785 354 V364" stroke="#14804f" stroke-width="2"/>
+    <rect x="720" y="364" width="130" height="28" rx="7" fill="#14201a" stroke="#fbbf24" stroke-width="1.6"/>
+    <g fill="none" stroke="#fbbf24" stroke-width="1.6" stroke-linecap="round"><path d="M733 372 V380"/><circle cx="733" cy="383" r="2.6" fill="#fbbf24"/></g>
+    <text x="743" y="382" font-size="10" fill="#fff">21.5 &#176;C  45 %  320 lx</text>
+    <text x="785" y="414" font-size="10.5" fill="#c9d1db" text-anchor="middle">LED ring shows what LVA does</text>
+    <text x="785" y="431" font-size="10" fill="#8b95a5" text-anchor="middle">sensor data goes to HA directly</text>
   </g>
 
   <!-- Local Audio -->
