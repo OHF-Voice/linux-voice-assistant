@@ -16,6 +16,14 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
 
 [![A project from the Open Home Foundation](https://www.openhomefoundation.org/badges/ohf-project.png)](https://www.openhomefoundation.org/)
 
+## Overview
+
+![LVA talks to Home Assistant over the ESPHome API, to the Linux Peripheral Controller (LED ring, buttons) over the peripheral WebSocket API and to the Local Audio add-on over the Sendspin control socket](docs/images/overview_architecture.svg)
+
+- **Home Assistant:** LVA is an ESPHome device for it and streams the voice to Assist ([Communication](./docs/development/communication.md)).
+- **[Linux Peripheral Controller](https://github.com/OHF-Voice/linux-peripherals-controller) (LPC):** shows the state of LVA on LEDs (for example a ring that lights up while LVA listens) and passes button presses to LVA ([peripheral API](./docs/peripheral_api/readme.md)). LPC is also its own ESPHome device in Home Assistant.
+- **[Local Audio add-on](https://github.com/music-assistant/local-audio-addon):** plays Music Assistant audio on the same machine. LVA lowers or pauses it while it talks ([Sendspin](./docs/docker/README.md)).
+
 ## Features
 
 - **Home Assistant**
