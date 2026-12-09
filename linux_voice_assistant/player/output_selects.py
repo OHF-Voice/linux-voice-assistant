@@ -66,6 +66,7 @@ def set_audio_output_device(state: "ServerState", choice: str) -> None:
     else:
         _LOGGER.debug("Music player stays on its own output device %r", state.music_output_device)
     state.persist_audio_output_device(device)
+    _move_system_volume(state)
 
 
 def set_music_output_device(state: "ServerState", choice: str) -> None:
@@ -87,6 +88,7 @@ def set_music_output_device(state: "ServerState", choice: str) -> None:
         return
     _LOGGER.info("Switching the music output from %r to %r (choice %r)", before, after, new_choice)
     state.music_player.set_audio_device(after)
+    _move_system_volume(state)
 
 
 async def refresh_output_devices(state: "ServerState") -> None:
@@ -114,6 +116,12 @@ async def refresh_output_devices(state: "ServerState") -> None:
         state.audio_output_device_entity.update_options(offered_audio)
     if state.music_output_device_entity is not None:
         state.music_output_device_entity.update_options(offered_music)
+
+
+def _move_system_volume(state: "ServerState") -> None:
+    """With --enable-volume-hardware-sync 1, set LVA's volume on the sinks of the devices that are active now."""
+    if state.system_volume is not None:
+        state.system_volume.set_output_devices((state.audio_output_device, state.music_player_device))
 
 
 def _offered_audio(state: "ServerState") -> List[str]:

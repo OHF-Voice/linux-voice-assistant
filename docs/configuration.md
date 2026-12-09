@@ -8,7 +8,7 @@
 <summary><b>Usage (<code>--help</code>)</b></summary>
 
 ```sh
-usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
+usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-volume-hardware-sync {0,1}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
                    [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND] [--continue-conversation-sound CONTINUE_CONVERSATION_SOUND]
                    [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
 ```
@@ -43,6 +43,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm. A device name (`pulse/...`) wins over the device chosen in the [Output Device Default](#audio-output-device) select at every start, a bare driver name such as `pulse` does not | `pulse` |
 | `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device). A device name (`pulse/...`) wins over the choice in the [Output Device Music](#music-output-device) select at every start, a bare driver name such as `pulse` does not | `--audio-output-device` |
 | `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
+| `--enable-volume-hardware-sync` | `ENABLE_VOLUME_HARDWARE_SYNC` | `1` sets LVA's volume on the sink of the audio (and music) output device in PulseAudio/PipeWire instead of in its own players, and takes over changes of that sink volume (for example from the volume buttons of a USB speaker). The players then stay at 100 % and the sink volume also changes everything else that plays on it; volume and mute are then not synced with a Sendspin group. `0` sets the volume in the players. See [behavior.md](behavior.md#volume) | `0` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
 | `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
 | `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire to 50 % (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group to 50 % | `pulse` |
@@ -68,7 +69,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
 | `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard`, `second_verification` or `incubator`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, `incubator` is a placeholder; otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
-| `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing | 900.0 |
+| `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing. `0` turns the limit off: a timer then rings until it is stopped | 900.0 |
 
 </details>
 
@@ -192,6 +193,15 @@ Matching environment variables: `ENABLE_THINKING_SOUND`
 The **Thinking Sound** switch turns on a short chime that plays while the assistant processes your request, between the end of listening and the start of the response. It is the same setting as `--enable-thinking-sound` / `ENABLE_THINKING_SOUND`, but you can change it at runtime.
 
 ![Thinking Sound](./images/thinking_sound.png)
+
+</details>
+
+<details id="timer-ringing">
+<summary><b>Timer ringing</b> – Switch: ring or stop the timer alarm</summary>
+
+Matching parameters: `--timer-finished-sound`, `--timer-max-ring-seconds`
+
+The **Timer ringing** switch is on while the alarm rings on the device: because a timer has finished, or because the switch was turned on. Turn it off in Home Assistant to stop the ringing; saying the stop word or pressing a button that stops the ringing turns it off as well. Turn it on to ring the alarm without a finished timer, for example to find the device or to test the sound: LVA then adds a timer that is due now to its timer list, which rings like any other timer and also stops on its own after `--timer-max-ring-seconds`. See [behavior.md](behavior.md#timers).
 
 </details>
 

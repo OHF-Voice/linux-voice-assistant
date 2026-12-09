@@ -31,12 +31,14 @@ if TYPE_CHECKING:
         OutputDeviceSelectEntity,
         StopWordSensitivityNumberEntity,
         ThinkingSoundEntity,
+        TimerRingingSwitchEntity,
         VoicePipelineSelectEntity,
         WakeWord1SensitivityNumberEntity,
         WakeWord2SensitivityNumberEntity,
     )
     from .mpv_player import MpvMediaPlayer
     from .player.output_devices import OutputDevice, OutputDeviceList
+    from .player.system_volume import SystemVolume
     from .satellite import VoiceSatelliteProtocol
     from .sendspin.player import SendspinPlayer
 
@@ -237,6 +239,7 @@ class ServerState:
     hardware_muted: Optional[bool] = None
     hardware_mute_type: Optional[str] = None  # none, changeable or read_only
     thinking_sound_entity: "Optional[ThinkingSoundEntity]" = None
+    timer_ringing_entity: "Optional[TimerRingingSwitchEntity]" = None
     voice_pipeline_entity: "Optional[VoicePipelineSelectEntity]" = None
     active_voice_pipeline_entity: "Optional[ActiveVoicePipelineSensorEntity]" = None
     button_event_sensor_entity: "Optional[ButtonEventSensorEntity]" = None
@@ -287,6 +290,8 @@ class ServerState:
     # Number of entities in the entity list Home Assistant read last, to see whether peripherals added entities it misses
     entities_read_by_home_assistant: int = 0
     volume: float = 1.0
+    # The volume of the sinks in the sound server (--enable-volume-hardware-sync 1), None when the mpv players get the volume. See player/system_volume.py.
+    system_volume: "Optional[SystemVolume]" = None
     oww_probability_cutoff: float = 0.7  # Dynamic threshold for OpenWakeWord
     oww_second_probability_cutoff: float = 0.7  # Dynamic threshold for second OpenWakeWord
     oww_stop_probability_cutoff: float = 0.5  # Dynamic threshold for Stop word

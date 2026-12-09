@@ -37,6 +37,8 @@ ARCHIVE_SECONDS = 7 * 24 * 60 * 60
 COUNTDOWN_INTERVAL_SECONDS = 1.0
 SOUND_PAUSE_SECONDS = 1.0
 GET_TIMERS_ACTION = "timer_list.get_timers"
+# Id of the timer that the "Timer ringing" switch adds. Home Assistant gives its timers other ids (hex strings).
+SWITCH_TIMER_ID = "0"
 GET_TIMERS_TIMEOUT_SECONDS = 10.0
 _DURATION_TEXT = re.compile(r"^(?:(\d+)\s+days?,\s*)?(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
 
@@ -161,6 +163,19 @@ def start_ringing(timers: Mapping[str, Timer], timer_ids: Iterable[str], now: fl
     return updated
 
 
+def add_switch_timer(timers: Mapping[str, Timer], now: float) -> Dict[str, Timer]:
+    """
+    Add the timer of the "Timer ringing" switch, due now, so the countdown rings it like any other timer.
+    :param timers: The timers by timer id.
+    :param now: Current time, stored as the end time of the timer.
+    :return: The timers with the timer ``SWITCH_TIMER_ID``. An earlier timer with that id is replaced.
+    """
+    updated = dict(timers)
+    updated[SWITCH_TIMER_ID] = Timer(SWITCH_TIMER_ID, "", 0, TimerStatus.ACTIVE, now, finishes_at=now)
+    _LOGGER.debug("Timer '%s' added by the Timer ringing switch, it is due now", SWITCH_TIMER_ID)
+    return updated
+
+
 def ringing_timers(timers: Mapping[str, Timer]) -> Tuple[str, ...]:
     """
     Find the timers that ring.
@@ -194,9 +209,11 @@ def auto_stopped_timers(timers: Mapping[str, Timer], now: float, max_ring_second
     Find the timers that have rung long enough.
     :param timers: The timers by timer id.
     :param now: Current time.
-    :param max_ring_seconds: How long a timer rings at most, counted from the start of its ringing.
-    :return: Ids of the ringing timers that started ringing at least ``max_ring_seconds`` ago.
+    :param max_ring_seconds: How long a timer rings at most, counted from the start of its ringing. 0 (or less) means no limit.
+    :return: Ids of the ringing timers that started ringing at least ``max_ring_seconds`` ago, none if there is no limit.
     """
+    if max_ring_seconds <= 0:
+        return ()
     stopped = []
     for timer_id in ringing_timers(timers):
         rung = now - (timers[timer_id].ringing_since or now)
@@ -366,6 +383,14 @@ class TimerList:
         with self._lock:
             return self._update(start_ringing(self._timers, timer_ids, now))
 
+    def add_switch_timer(self, now: float) -> bool:
+        """
+        Add the timer of the "Timer ringing" switch, due now, see ``add_switch_timer()``.
+        :param now: Current time.
+        """
+        with self._lock:
+            return self._update(add_switch_timer(self._timers, now))
+
     def ringing_timers(self) -> Tuple[str, ...]:
         """Ids of the ringing timers, the one that rings longest first."""
         return ringing_timers(self.timers)
@@ -454,6 +479,21 @@ class TimerAlarm:
     def ringing(self) -> bool:
         """True while at least one timer rings."""
         return self._ringing
+
+    def add_switch_timer(self) -> bool:
+        """
+        Add a timer that is due now (id ``SWITCH_TIMER_ID``), for the "Timer ringing" switch. It rings, stops and auto-stops like any other timer.
+        :return: True if the timer was added, False if a timer rings already.
+        """
+        with self._lock:
+            if self._ringing:
+                _LOGGER.debug("Timer ringing switch turned on, but a timer rings already")
+                return False
+            now = self.now()
+            if self._state.timers.add_switch_timer(now):
+                self._state.persist_timers()
+            self._update(now, report_idle=False)
+            return True
 
     def now(self) -> float:
         """Current time on the clock of the timer list."""
@@ -586,6 +626,7 @@ class TimerAlarm:
         self._state.stop_word_requests.request(_STOP_WORD_OWNER, self._stop_for_stop_word)
         self._state.duck_music(owner="timer")
         self._play_sound(self._round)
+        self._report_ringing_to_home_assistant()
 
     def _end_ringing(self, report_idle: bool) -> None:
         _LOGGER.debug("Stopping timer finished sound")
@@ -594,8 +635,17 @@ class TimerAlarm:
         self._state.stop_word_requests.release(_STOP_WORD_OWNER)
         self._state.alarm_player.stop()
         self._state.unduck_music(owner="timer")
+        self._report_ringing_to_home_assistant()
         if report_idle:
             self._emit(self._events.IDLE)
+
+    def _report_ringing_to_home_assistant(self) -> None:
+        """Send the state of the "Timer ringing" switch to every connected client."""
+        entity = self._state.timer_ringing_entity
+        if entity is None:
+            return
+        entity.sync_with_state()
+        self._state.broadcast([entity.state_message()])
 
     def _play_sound(self, sound_round: int) -> None:
         with self._lock:

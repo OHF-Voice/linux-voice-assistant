@@ -129,6 +129,10 @@ if [ -n "${MPV_PLAYER_DUCK_MODE}" ]; then
   EXTRA_ARGS+=( "--mpv-player-duck-mode" "$MPV_PLAYER_DUCK_MODE" )
 fi
 
+if [ -n "${ENABLE_VOLUME_HARDWARE_SYNC}" ]; then
+  EXTRA_ARGS+=( "--enable-volume-hardware-sync" "$ENABLE_VOLUME_HARDWARE_SYNC" )
+fi
+
 if [ -n "${ENABLE_SENDSPIN_BRIDGE}" ]; then
   EXTRA_ARGS+=( "--enable-sendspin-bridge" "$ENABLE_SENDSPIN_BRIDGE" )
 fi

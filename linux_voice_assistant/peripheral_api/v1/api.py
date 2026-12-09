@@ -49,7 +49,7 @@ Feedback events emitted by LVA
   timer_updated   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
   timer_ringing   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
   timer_auto_stopped    data: {"seconds": int}
-              A ringing timer stopped on its own after ``--timer-max-ring-seconds``
+              A ringing timer stopped on its own after ``--timer-max-ring-seconds`` (never sent when that is 0)
               (``seconds`` is how long it rang). Sent for every timer, followed
               by ``idle`` once no timer rings any more.
               The timer events are sent per timer from the timer list of LVA,
@@ -157,6 +157,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 
 from aioesphomeapi.api_pb2 import MediaPlayerStateResponse  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
 
+from ...player.system_volume import apply_volume
 from .status import needs_home_assistant_reconnect, parse_status, unseen_entity_count
 
 if TYPE_CHECKING:
@@ -736,10 +737,7 @@ class PeripheralApiV1:
         """
         entity = state.media_player_entity
         if entity is None:
-            volume_percent = int(round(volume * 100))
-            state.music_player.set_volume(volume_percent)
-            state.tts_player.set_volume(volume_percent)
-            state.alarm_player.set_volume(volume_percent)
+            apply_volume(volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
             # persist_volume also emits VOLUME_CHANGED via models.py
             state.persist_volume(volume)
             return

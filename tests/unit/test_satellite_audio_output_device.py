@@ -242,3 +242,21 @@ def test_audio_choice_moves_a_following_music_player(tmp_path):
     _select(satellite, "pulse/alsa_output.usb")
 
     satellite.state.music_player.set_audio_device.assert_called_once_with("pulse/alsa_output.usb")
+
+
+def test_choosing_a_device_moves_the_system_volume(tmp_path):
+    system_volume = MagicMock()
+    satellite = _satellite(tmp_path, system_volume=system_volume)
+
+    _select(satellite, "pulse/alsa_output.usb")
+
+    system_volume.set_output_devices.assert_called_once_with(("pulse/alsa_output.usb", "pulse/alsa_output.usb"))
+
+
+def test_choosing_a_music_device_adds_its_sink_to_the_system_volume(tmp_path):
+    system_volume = MagicMock()
+    satellite = _satellite(tmp_path, system_volume=system_volume)
+
+    _select_music(satellite, "pulse/alsa_output.usb")
+
+    system_volume.set_output_devices.assert_called_once_with(("pulse", "pulse/alsa_output.usb"))

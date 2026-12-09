@@ -55,6 +55,7 @@ from .entity import (
     MuteSwitchEntity,
     StopWordSensitivityNumberEntity,
     ThinkingSoundEntity,
+    TimerRingingSwitchEntity,
     VoicePipelineSelectEntity,
     WakeWord1SensitivityNumberEntity,
     WakeWord2SensitivityNumberEntity,
@@ -128,6 +129,7 @@ class VoiceSatelliteProtocol(APIServer):
                 alarm_player=state.alarm_player,
                 initial_volume=state.volume,
                 sendspin_player=state.sendspin_player,
+                system_volume=state.system_volume,
             )
             self.state.entities.append(self.state.media_player_entity)
         elif self.state.media_player_entity not in self.state.entities:
@@ -393,6 +395,27 @@ class VoiceSatelliteProtocol(APIServer):
         # the button-lock switch before this satellite was constructed.
         self.register_pending_button_lock()
 
+        # Add/update the Timer ringing switch (like ESPHome Voice PE). It comes after the entities of the peripherals so their keys stay as they were.
+        timer_ringing_switch = self.state.timer_ringing_entity
+        if timer_ringing_switch is None:
+            timer_ringing_switch = TimerRingingSwitchEntity(
+                server=self,
+                key=len(state.entities),
+                name="Timer ringing",
+                object_id="timer_ringing",
+                get_ringing=lambda: self.timer_ringing,
+                set_ringing=self._set_timer_ringing,
+            )
+            self.state.entities.append(timer_ringing_switch)
+            self.state.timer_ringing_entity = timer_ringing_switch
+        elif timer_ringing_switch not in self.state.entities:
+            self.state.entities.append(timer_ringing_switch)
+
+        timer_ringing_switch.server = self
+        timer_ringing_switch.update_get_ringing(lambda: self.timer_ringing)
+        timer_ringing_switch.update_set_ringing(self._set_timer_ringing)
+        timer_ringing_switch.sync_with_state()
+
         # ---- Instance variables ----
 
         # Flags of this connection's SubscribeVoiceAssistantRequest, None while it is not subscribed.
@@ -612,6 +635,14 @@ class VoiceSatelliteProtocol(APIServer):
             _LOGGER.debug("Thinking sound disabled")
             pass
         self.state.preferences.save(self.state.preferences_path)
+
+    def _set_timer_ringing(self, new_state: bool) -> None:
+        if new_state:
+            _LOGGER.debug("Timer ringing switch turned on, adding a timer that is due now")
+            self.state.timer_alarm.add_switch_timer()
+        else:
+            _LOGGER.debug("Timer ringing switch turned off, stopping the alarm")
+            self.state.timer_alarm.stop_ringing()
 
     def _get_voice_pipeline_name(self) -> str:
         """Name of the chosen voice pipeline, as the select shows it."""

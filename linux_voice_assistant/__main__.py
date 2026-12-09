@@ -35,6 +35,7 @@ from .peripheral_api import LVAEvent, PeripheralAPIServer
 from .pipeline.choice import stored_pipeline_choice
 from .player.output_choice import music_player_device, startup_music_output_device, startup_output_device
 from .player.output_devices import OutputDevice, OutputDeviceList, list_output_devices, output_device_exists
+from .player.system_volume import apply_startup_volume, create_system_volume, start_system_volume
 from .satellite import VoiceSatelliteProtocol
 from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
 from .startup_paths import check_paths, log_path_errors, required_paths
@@ -96,6 +97,15 @@ async def main() -> None:
     parser.add_argument(
         "--music-output-device",
         help="mpv name for the music/media output device (defaults to --audio-output-device)",
+    )
+    parser.add_argument(
+        "--enable-volume-hardware-sync",
+        type=int,
+        default=0,
+        choices=(0, 1),
+        help="1 sets LVA's volume on the sink of the audio (and music) output device in PulseAudio/PipeWire instead of in its own players, "
+        "and takes over changes of that sink volume (for example from the volume buttons of a USB speaker); the players then stay at 100 %%. "
+        "0 sets the volume in LVA's own players (default: %(default)s)",
     )
     parser.add_argument(
         "--mpv-player-duck-mode",
@@ -351,7 +361,7 @@ async def main() -> None:
         "--timer-max-ring-seconds",
         type=float,
         default=900.0,  # 15 minutes
-        help="Seconds before a ringing timer auto-stops (default: 900)",
+        help="Seconds before a ringing timer auto-stops, 0 = ring until stopped (default: 900)",
     )
     parser.add_argument(
         "--listen-during-wake-sound",
@@ -618,6 +628,9 @@ async def main() -> None:
         tts_player=MpvMediaPlayer(device=audio_output_device, name="tts"),
         alarm_player=MpvMediaPlayer(device=audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
+        system_volume=create_system_volume(
+            args.enable_volume_hardware_sync == 1, (audio_output_device, music_player_device(music_output_device, audio_output_device)), sendspin_bridge=sendspin_player is not None
+        ),
         wakeup_sound=args.wakeup_sound,
         timer_finished_sound=args.timer_finished_sound,
         processing_sound=args.processing_sound,
@@ -669,10 +682,7 @@ async def main() -> None:
     if args.enable_thinking_sound or args.voice_pipeline is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
         state.preferences.save(state.preferences_path)
 
-    initial_volume_percent = int(round(initial_volume * 100))
-    state.music_player.set_volume(initial_volume_percent)
-    state.tts_player.set_volume(initial_volume_percent)
-    state.alarm_player.set_volume(initial_volume_percent)
+    apply_startup_volume(initial_volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
 
     # ------------------------------------------------------------------
     # Peripheral API (optional – LEDs, buttons, HAT boards)
@@ -781,6 +791,7 @@ async def main() -> None:
 
     countdown = loop.create_task(state.timer_alarm.run_countdown())
     sendspin_stream_ducking = start_sendspin_bridge(state, sendspin_stream_ducker)
+    system_volume_following = start_system_volume(state)
 
     endpoint = EsphomeEndpoint(
         state=state,
@@ -811,6 +822,8 @@ async def main() -> None:
         countdown.cancel()
         if sendspin_stream_ducking is not None:
             sendspin_stream_ducking.cancel()
+        if system_volume_following is not None:
+            system_volume_following.cancel()
         await endpoint.close()
         if process_audio_thread is not None:
             process_audio_thread.join()
