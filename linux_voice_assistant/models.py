@@ -29,6 +29,7 @@ if TYPE_CHECKING:
         MuteSwitchEntity,
         StopWordSensitivityNumberEntity,
         ThinkingSoundEntity,
+        TimerRingingSwitchEntity,
         VoicePipelineSelectEntity,
         WakeWord1SensitivityNumberEntity,
         WakeWord2SensitivityNumberEntity,
@@ -216,6 +217,7 @@ class ServerState:
     hardware_muted: Optional[bool] = None
     hardware_mute_type: Optional[str] = None  # none, changeable or read_only
     thinking_sound_entity: "Optional[ThinkingSoundEntity]" = None
+    timer_ringing_entity: "Optional[TimerRingingSwitchEntity]" = None
     voice_pipeline_entity: "Optional[VoicePipelineSelectEntity]" = None
     active_voice_pipeline_entity: "Optional[ActiveVoicePipelineSensorEntity]" = None
     button_event_sensor_entity: "Optional[ButtonEventSensorEntity]" = None

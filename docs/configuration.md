@@ -68,7 +68,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
 | `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard`, `second_verification` or `incubator`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, `incubator` is a placeholder; otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
-| `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing | 900.0 |
+| `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing. `0` turns the limit off: a timer then rings until it is stopped | 900.0 |
 
 </details>
 
@@ -192,6 +192,15 @@ Matching environment variables: `ENABLE_THINKING_SOUND`
 The **Thinking Sound** switch turns on a short chime that plays while the assistant processes your request, between the end of listening and the start of the response. It is the same setting as `--enable-thinking-sound` / `ENABLE_THINKING_SOUND`, but you can change it at runtime.
 
 ![Thinking Sound](./images/thinking_sound.png)
+
+</details>
+
+<details id="timer-ringing">
+<summary><b>Timer ringing</b> – Switch: ring or stop the timer alarm</summary>
+
+Matching parameters: `--timer-finished-sound`, `--timer-max-ring-seconds`
+
+The **Timer ringing** switch is on while the alarm rings on the device: because a timer has finished, or because the switch was turned on. Turn it off in Home Assistant to stop the ringing; saying the stop word or pressing a button that stops the ringing turns it off as well. Turn it on to ring the alarm without a finished timer, for example to find the device or to test the sound: LVA then adds a timer that is due now to its timer list, which rings like any other timer and also stops on its own after `--timer-max-ring-seconds`. See [behavior.md](behavior.md#timers).
 
 </details>
 

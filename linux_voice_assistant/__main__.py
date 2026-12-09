@@ -350,7 +350,7 @@ async def main() -> None:
         "--timer-max-ring-seconds",
         type=float,
         default=900.0,  # 15 minutes
-        help="Seconds before a ringing timer auto-stops (default: 900)",
+        help="Seconds before a ringing timer auto-stops, 0 = ring until stopped (default: 900)",
     )
     parser.add_argument(
         "--listen-during-wake-sound",

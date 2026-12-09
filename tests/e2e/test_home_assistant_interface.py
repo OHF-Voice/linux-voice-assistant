@@ -22,6 +22,7 @@ EXPECTED_ENTITIES = [
     "Mic Volume",
     "Voice pipeline",
     "Active voice pipeline",
+    "Timer ringing",
 ]
 
 

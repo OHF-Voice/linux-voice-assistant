@@ -613,6 +613,65 @@ class ThinkingSoundEntity(ESPHomeEntity):
             yield SwitchStateResponse(key=self.key, state=self._switch_state)
 
 
+class TimerRingingSwitchEntity(ESPHomeEntity):
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        get_ringing: Callable[[], bool],
+        set_ringing: Callable[[bool], None],
+    ) -> None:
+        """
+        The "Timer ringing" switch in Home Assistant. It is on while a timer rings on the device. Turning it on adds a timer that is due
+        now, turning it off stops the ringing.
+        :param get_ringing: Returns whether a timer rings now.
+        :param set_ringing: Adds the timer of the switch (True) or stops the ringing (False).
+        """
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self._get_ringing = get_ringing
+        self._set_ringing = set_ringing
+        self._switch_state = self._get_ringing()
+
+    def update_get_ringing(self, get_ringing: Callable[[], bool]) -> None:
+        # Update the callback used to read the ringing state.
+        self._get_ringing = get_ringing
+
+    def update_set_ringing(self, set_ringing: Callable[[bool], None]) -> None:
+        # Update the callback used to start or stop the alarm.
+        self._set_ringing = set_ringing
+
+    def sync_with_state(self) -> None:
+        # Sync internal switch state with the actual ringing state.
+        self._switch_state = self._get_ringing()
+
+    def state_message(self) -> SwitchStateResponse:
+        """The current ringing state, to send to Home Assistant."""
+        return SwitchStateResponse(key=self.key, state=self._switch_state)
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, SwitchCommandRequest) and (msg.key == self.key):
+            self._set_ringing(bool(msg.state))
+            # Report what the device does now, not what was asked: the alarm may have stopped on its own in the meantime.
+            self.sync_with_state()
+            yield self.state_message()
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesSwitchResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                icon="mdi:timer-alert",
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield self.state_message()
+
+
 class VoicePipelineSelectEntity(ESPHomeEntity):
     """Select "Voice pipeline": which voice pipeline LVA uses (Standard, Second-verification, Incubator), see ``pipeline/choice.py``."""
 
@@ -1192,6 +1251,7 @@ __all__ = [
     "MediaPlayerEntity",
     "MuteSwitchEntity",
     "ThinkingSoundEntity",
+    "TimerRingingSwitchEntity",
     "VoicePipelineSelectEntity",
     "ActiveVoicePipelineSensorEntity",
     "LEDLightEntity",
