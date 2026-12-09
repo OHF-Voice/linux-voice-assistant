@@ -34,7 +34,9 @@ def make_entity(value=50):
 
 def test_list_entities_describes_a_percent_slider():
     entity, _ = make_entity()
-    (response,) = entity.handle_message(ListEntitiesRequest())
+    responses = list(entity.handle_message(ListEntitiesRequest()))
+    assert len(responses) == 1
+    response = responses[0]
     assert isinstance(response, ListEntitiesNumberResponse)
     assert response.name == "Duck volume reduction"
     assert response.object_id == "duck_volume_reduction"
