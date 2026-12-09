@@ -20,12 +20,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
+from ..ducking import ducked_volume
 from .connection import ConnectionChange, SendspinConnection, poll_interval, update_connection
 
 CONTROL_SOCKET_NAME = "control.sock"
-DUCK_MODE_PULSE = "pulse"
-DUCK_MODE_STOP = "stop"
-DUCK_MODE_DUCK = "duck"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -178,7 +176,7 @@ class SendspinPlayer:
         percent = max(0, min(100, percent))
         with self._lock:
             if self._ducked_from is not None:
-                ducked = _ducked_volume(percent, self._duck_factor)
+                ducked = ducked_volume(percent, self._duck_factor)
                 if self._send(f"vol {ducked}"):
                     self._ducked_from = percent
                     self._notify_duck(percent, ducked)
@@ -228,7 +226,7 @@ class SendspinPlayer:
         :return: True if the player accepted the command.
         """
         with self._lock:
-            ducked = _ducked_volume(volume, factor)
+            ducked = ducked_volume(volume, factor)
             if not self._send(f"vol {ducked}"):
                 return False
             _LOGGER.debug("Sendspin group volume ducked from %d to %d, factor %.2f", volume, ducked, factor)
@@ -343,8 +341,3 @@ class SendspinPlayer:
                 chunks.append(chunk)
 
         return b"".join(chunks).decode("utf-8", errors="replace").splitlines()
-
-
-def _ducked_volume(volume: int, factor: float) -> int:
-    """The group volume while ducked: ``volume`` times ``factor``, within 0 to 100."""
-    return max(0, min(100, int(volume * factor)))

@@ -17,8 +17,6 @@ import logging
 import threading
 from typing import TYPE_CHECKING, FrozenSet, Optional, Tuple
 
-from .sendspin.player import DUCK_MODE_PULSE, DUCK_MODE_STOP
-
 if TYPE_CHECKING:
     from .models import ServerState
 
@@ -35,6 +33,11 @@ DUCK_OWNERS = ("conversation", "timer", "announce", "media_announcement")
 # --mpv-player-duck-mode: what ducking does to LVA's music
 MUSIC_DUCK_MODE_DUCK = "duck"
 MUSIC_DUCK_MODE_PAUSE = "pause"
+
+# --sendspin-player-duck-mode: what ducking does to a Sendspin player
+SENDSPIN_DUCK_MODE_PULSE = "pulse"
+SENDSPIN_DUCK_MODE_STOP = "stop"
+SENDSPIN_DUCK_MODE_DUCK = "duck"
 
 
 def duck_factor(reduction: int) -> float:
@@ -111,6 +114,28 @@ def remove_duck_owner(owners: FrozenSet[str], owner: str) -> Tuple[FrozenSet[str
         return owners, False
     remaining = owners - {owner}
     return remaining, not remaining
+
+
+def ducked_volume(volume: int, factor: float) -> int:
+    """
+    A volume in percent while ducked, for example the group volume of a Sendspin player.
+    :param volume: The volume 0 to 100 that is set.
+    :param factor: Fraction that is left, see :func:`duck_factor`.
+    :return: ``volume`` times ``factor``, rounded down, within 0 to 100.
+    """
+    return max(0, min(100, int(volume * factor)))
+
+
+def owners_released_after_disconnect(timer_ringing: bool) -> Tuple[str, ...]:
+    """
+    The owners whose ducking ends when the last connection to Home Assistant is lost.
+    :param timer_ringing: Whether a timer rings. It keeps ringing without Home Assistant, so it keeps its ducking (owner ``timer``).
+    :return: ``conversation`` and ``announce``, and ``timer`` unless a timer rings. ``media_announcement`` is not among them,
+        the media player entity ends it when its announcement is over.
+    """
+    if timer_ringing:
+        return ("conversation", "announce")
+    return ("conversation", "timer", "announce")
 
 
 class Ducking:
@@ -279,7 +304,7 @@ class Ducking:
             return "the player does not play"
 
         mode = self._state.sendspin_duck_mode
-        if mode == DUCK_MODE_PULSE:
+        if mode == SENDSPIN_DUCK_MODE_PULSE:
             stream_ducker = self._state.sendspin_stream_ducker
             if stream_ducker is None:
                 return "no stream ducker"
@@ -288,7 +313,7 @@ class Ducking:
             self._sendspin_ducked = True
             return None
 
-        if mode == DUCK_MODE_STOP:
+        if mode == SENDSPIN_DUCK_MODE_STOP:
             if player.stop_for_duck():
                 _LOGGER.debug("Sendspin stopped for ducking (owners: %s)", sorted(self._sendspin_owners))
                 self._sendspin_ducked = True
@@ -312,7 +337,7 @@ class Ducking:
             return
 
         mode = self._state.sendspin_duck_mode
-        if mode == DUCK_MODE_PULSE:
+        if mode == SENDSPIN_DUCK_MODE_PULSE:
             _LOGGER.debug("Asking the sound server to restore the stream of the Sendspin player")
             self._sendspin_ducked = False
             if self._state.sendspin_stream_ducker is not None:
@@ -324,7 +349,7 @@ class Ducking:
             return
 
         self._sendspin_ducked = False
-        if mode == DUCK_MODE_STOP:
+        if mode == SENDSPIN_DUCK_MODE_STOP:
             _LOGGER.debug("Sendspin started again after ducking")
             player.start_after_duck()
         else:

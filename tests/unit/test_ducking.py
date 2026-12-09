@@ -12,6 +12,8 @@ from linux_voice_assistant.ducking import (
     check_duck_owner,
     clamp_duck_volume_reduction,
     duck_factor,
+    ducked_volume,
+    owners_released_after_disconnect,
     remove_duck_owner,
     startup_duck_volume_reduction,
 )
@@ -90,6 +92,19 @@ def test_last_owner_ends_the_ducking():
 def test_owner_that_never_ducked_changes_nothing():
     owners = frozenset({"conversation"})
     assert remove_duck_owner(owners, "timer") == (owners, False)
+
+
+@pytest.mark.parametrize(("volume", "factor", "ducked"), [(80, 0.5, 40), (80, 0.25, 20), (75, 0.5, 37), (60, 0.0, 0), (60, 1.0, 60), (90, 1.5, 100)])
+def test_ducked_volume_is_the_part_that_is_left_within_range(volume, factor, ducked):
+    assert ducked_volume(volume, factor) == ducked
+
+
+def test_after_the_last_disconnect_every_owner_of_home_assistant_is_released():
+    assert owners_released_after_disconnect(timer_ringing=False) == ("conversation", "timer", "announce")
+
+
+def test_a_ringing_timer_keeps_its_ducking_after_the_last_disconnect():
+    assert owners_released_after_disconnect(timer_ringing=True) == ("conversation", "announce")
 
 
 def make_switch(music_duck_mode="duck", reduction=50, music_playing=True, music_paused=False):

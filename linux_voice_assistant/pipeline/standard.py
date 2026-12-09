@@ -30,6 +30,7 @@ from aioesphomeapi.model import VoiceAssistantEventType
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
+from ..ducking import owners_released_after_disconnect
 from ..models import DetectionResult, ServerState
 from ..peripheral_api import LVAEvent
 from ..wake_word.detection import has_active_wake_word
@@ -416,7 +417,7 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         Release the ducking of every owner and stop the assistant player after the last connection to Home Assistant was lost.
         :param timer_ringing: A timer rings; it keeps its own ducking (owner ``timer``).
         """
-        for owner in ("conversation", "announce") if timer_ringing else ("conversation", "timer", "announce"):
+        for owner in owners_released_after_disconnect(timer_ringing):
             self.unduck(owner=owner)
 
         try:

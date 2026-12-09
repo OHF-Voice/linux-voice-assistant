@@ -9,7 +9,8 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Tuple
 
-from .player import CONTROL_SOCKET_NAME, DUCK_MODE_PULSE, SendspinPlayer
+from ..ducking import SENDSPIN_DUCK_MODE_PULSE
+from .player import CONTROL_SOCKET_NAME, SendspinPlayer
 from .pulse_stream_ducker import SENDSPIN_APPLICATION_NAME, PulseStreamDucker, StreamDuck
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ def create_sendspin_player(enabled: bool, control_dir: str, duck_mode: str, pref
 
     socket_path = Path(control_dir) / CONTROL_SOCKET_NAME
     stream_ducker: Optional[PulseStreamDucker] = None
-    if duck_mode == DUCK_MODE_PULSE:
+    if duck_mode == SENDSPIN_DUCK_MODE_PULSE:
         stream_ducker = PulseStreamDucker(SENDSPIN_APPLICATION_NAME, saved=_saved_stream_duck(preferences))
 
     _LOGGER.debug("Sendspin bridge is on, control socket: %s, duck mode: %s", socket_path, duck_mode)
