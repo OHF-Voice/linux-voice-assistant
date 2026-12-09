@@ -142,6 +142,6 @@ def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optio
 
     if start_listening_sound is not None:
         _LOGGER.warning(
-            "--start-listening-sound (START_LISTENING_SOUND) '%s' is ignored. A button start plays the wake sound (--wakeup-sound, WAKEUP_SOUND)",
+            "--start-listening-sound (START_LISTENING_SOUND) '%s' is ignored. Set a sound of its own for a button start with --button-wakeup-sound (BUTTON_WAKEUP_SOUND)",
             start_listening_sound,
         )

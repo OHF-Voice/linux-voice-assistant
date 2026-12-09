@@ -30,6 +30,7 @@ from aioesphomeapi.model import VoiceAssistantEventType
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
+from ..button_sounds import button_sound
 from ..models import DetectionResult, ServerState
 from ..peripheral_api import LVAEvent
 from ..wake_word.detection import has_active_wake_word
@@ -302,7 +303,7 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
 
         self._pipeline_active = True
         self._emit(LVAEvent.WAKE_WORD_DETECTED, _detection_event_data(detection))
-        self._begin_conversation(wake_word_phrase)
+        self._begin_conversation(wake_word_phrase, self.state.wakeup_sound)
 
     def start_listening(self) -> None:
         """
@@ -324,9 +325,9 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
 
         _LOGGER.debug("Button start_listening triggered")
         self._pipeline_active = True
-        self._begin_conversation("")
+        self._begin_conversation("", button_sound(self.state.button_wakeup_sound, self.state.wakeup_sound))
 
-    def stop_listening(self) -> None:
+    def stop_listening(self, by_button: bool = False) -> None:
         """
         End the active pipeline in any phase. Ringing timers are not touched.
 
@@ -334,6 +335,8 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         is still asked). While LVA listens or waits for Home Assistant, the run is aborted in Home Assistant. In the pause before a
         follow-up question and while a sound plays before listening, the assistant does not listen. These stops end with the
         pipeline ended sound.
+
+        :param by_button: A button asked for the stop, so the button sound replaces the pipeline ended sound.
         """
         stop = PipelineStop.for_phase(
             run_requested=self._run_requested and self._pipeline_active,
@@ -353,7 +356,8 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         self.state.tts_player.stop()
         if stop != PipelineStop.STOP_PLAYBACK:
             # Played only after tts_player.stop() has returned, because stop() drops a done callback set while it runs
-            self._finish_stopped_pipeline()
+            sound = self.state.pipeline_ended_sound
+            self._finish_stopped_pipeline(button_sound(self.state.button_pipeline_ended_sound, sound) if by_button else sound)
         _LOGGER.debug("Pipeline stopped manually (%s)", stop.value)
 
     # ------------------------------------------------------------------
@@ -546,22 +550,23 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         self.unduck()
         self._emit(LVAEvent.IDLE)
 
-    def _begin_conversation(self, wake_word_phrase: str) -> None:
+    def _begin_conversation(self, wake_word_phrase: str, wake_sound: str) -> None:
         """
         Duck, stop a ringing timer, play the wake sound and start listening, during or after the sound (``--listen-during-wake-sound``).
         :param wake_word_phrase: Name of the wake word that started the conversation, empty for a button start.
+        :param wake_sound: Sound to play.
         """
         self._wake_word_phrase = wake_word_phrase
         self.duck()
         self.state.timer_alarm.stop_ringing(report_idle=False)
         if self.state.listen_during_wake_sound:
             _LOGGER.debug("Starting audio streaming immediately (listen_during_wake_sound enabled)")
-            self.state.tts_player.play(self.state.wakeup_sound)
+            self.state.tts_player.play(wake_sound)
             self._start_audio_streaming(wake_word_phrase)
         else:
             self._listening_pending = True
             self.state.tts_player.play(
-                self.state.wakeup_sound,
+                wake_sound,
                 done_callback=lambda: self._on_wakeup_sound_finished(wake_word_phrase),
             )
 
@@ -601,17 +606,20 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         self._emit(LVAEvent.IDLE)
         return True
 
-    def _finish_stopped_pipeline(self) -> None:
-        """Finish a conversation that a stop ended before its reply: play the pipeline ended sound, then go idle."""
+    def _finish_stopped_pipeline(self, sound: str) -> None:
+        """
+        Finish a conversation that a stop ended before its reply: play the sound, then go idle.
+        :param sound: Pipeline ended sound or its replacement, empty to go idle at once.
+        """
         self._continue_conversation = False
-        if not self.state.pipeline_ended_sound:
+        if not sound:
             self.unduck()
             self._emit(LVAEvent.IDLE)
             return
         _LOGGER.debug("Playing pipeline ended sound after the stop")
         # Keep the pipeline active so the sound can't trigger the wake word.
         self._pipeline_active = True
-        self.state.tts_player.play(self.state.pipeline_ended_sound, done_callback=self._pipeline_ended_sound_finished)
+        self.state.tts_player.play(sound, done_callback=self._pipeline_ended_sound_finished)
 
 
 def _detection_event_data(detection: Optional[DetectionResult]) -> Optional[Dict[str, Any]]:

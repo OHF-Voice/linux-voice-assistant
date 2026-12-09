@@ -23,6 +23,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
+from ...button_sounds import button_sound
 from ...player.system_volume import apply_volume
 from ..versions import SUPPORTED_VERSIONS
 from .status import StatusInputs, V2Status, derive_status, lva_status_after, parse_peripheral_status, pipeline_state_after, status_messages
@@ -198,7 +199,7 @@ class PeripheralApiV2:
                 await self.refresh_status()
         elif command == "listening_stop":
             if satellite is not None:
-                satellite.pipeline.stop_listening()
+                satellite.pipeline.stop_listening(by_button=True)
         elif command == "timer_stop":
             state.timer_alarm.stop_ringing()
         elif command in ("muted_on", "muted_off"):
@@ -274,7 +275,7 @@ class PeripheralApiV2:
         """
         if satellite is None or state.muted == muted:
             return
-        satellite._set_muted(muted)  # pylint: disable=protected-access
+        satellite._set_muted(muted, by_button=True)  # pylint: disable=protected-access
         entity = state.mute_switch_entity
         if entity is not None:
             entity._switch_state = muted  # pylint: disable=protected-access
@@ -291,11 +292,11 @@ class PeripheralApiV2:
         volume = max(0.0, min(1.0, state.volume + delta))
         if volume == state.volume:
             _LOGGER.debug("Volume is at the limit (%d %%), playing the limit sound", round(volume * 100))
-            state.tts_player.play(str(_VOLUME_LIMIT_SOUND))
+            state.tts_player.play(button_sound(state.button_volume_limit_sound, str(_VOLUME_LIMIT_SOUND)))
             return
         _LOGGER.debug("Volume %d %% -> %d %%, playing the step sound", round(state.volume * 100), round(volume * 100))
         self._apply_volume(state, satellite, volume)
-        state.tts_player.play(str(_VOLUME_STEP_SOUND))
+        state.tts_player.play(button_sound(state.button_volume_step_sound, str(_VOLUME_STEP_SOUND)))
 
     def _apply_volume(self, state: "ServerState", satellite: Any, volume: float) -> None:
         """Set the volume through the media player entity, like a volume set in Home Assistant."""

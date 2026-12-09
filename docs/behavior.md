@@ -20,6 +20,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [The stop word](#the-stop-word)
 - [Mute](#mute)
 - [Volume](#volume)
+- [Button sounds](#button-sounds)
 - [Directories and files at startup](#directories-and-files-at-startup)
   - [Docker Compose version](#docker-compose-version)
 - [Version](#version)
@@ -83,7 +84,7 @@ Details:
 - **Continued conversation.** If Home Assistant asks a follow-up question, the assistant listens again after the reply, without a wake word. It waits `--continue-conversation-delay` (default 0.5 s) after the reply so the microphone does not record the tail of its own voice. Music stays ducked through the whole conversation and is restored only when the conversation ends. The follow-up runs on the same pipeline as the wake word that started the conversation. After a button press or an announcement from Home Assistant there is no wake word, so the first pipeline is used. If you mute the assistant during that delay, the follow-up is skipped and music is restored.
 - **Continued conversation sound.** With `--enable-continue-conversation-sound 1` (default 0 = off; there is no switch for it in Home Assistant), a sound tells you that the assistant listens again: `--continue-conversation-sound`, by default `sounds/wake_word_triggered.flac`, the file of the default wake sound (`--wakeup-sound` does not change it). It plays after the delay above, also after an announcement that starts a conversation. Listening starts when the sound has finished, with `--listen-during-wake-sound` right away. Without `--listen-during-wake-sound`, stopping the sound with a peripheral's stop command means that the assistant does not listen and plays the pipeline ended sound (see "Stopping by peripheral" below); losing the connection to Home Assistant while it plays means that the assistant does not listen, and music is restored. A muted assistant plays no sound.
 - **Wake word while a timer rings.** Saying the wake word silences the ringing timer and starts a normal interaction. While Home Assistant verifies wake words, the timer is silenced on the detection, before Home Assistant has decided; a rejected wake word does not make it ring again.
-- **Starting by button.** A peripheral button can start listening without a wake word. It starts the conversation the same way as the wake word: the wake sound (`--wakeup-sound`) plays, and listening starts when it has finished, with `--listen-during-wake-sound` right away. The only difference is that no wake word phrase is sent to Home Assistant, so the first pipeline is used. `--start-listening-sound` (`START_LISTENING_SOUND`) is removed: it is still accepted and ignored with a warning. This also silences a ringing timer. It does nothing while no wake word is active, see below.
+- **Starting by button.** A peripheral button can start listening without a wake word. It starts the conversation the same way as the wake word: the wake sound (`--wakeup-sound`) plays, and listening starts when it has finished, with `--listen-during-wake-sound` right away. The only difference is that no wake word phrase is sent to Home Assistant, so the first pipeline is used. `--button-wakeup-sound` replaces the wake sound for this start, see [Button sounds](#button-sounds). `--start-listening-sound` (`START_LISTENING_SOUND`) is removed: it is still accepted and ignored with a warning. This also silences a ringing timer. It does nothing while no wake word is active, see below.
 - **Stopping by peripheral.** A peripheral can stop the conversation in every phase, whether it was started by the wake word, by a button or as a follow-up (`stop_pipeline` in API version 1, `listening_stop` in API version 2). While the wake sound plays, while the assistant listens or while Home Assistant is thinking, LVA stops streaming the microphone and aborts the run in Home Assistant, so Home Assistant does not answer. The sound and the thinking sound are cut off and the pipeline ended sound (`--pipeline-ended-sound`) plays, so you hear that the assistant stopped. When it has finished, music is restored and the assistant returns to idle; without a pipeline ended sound this happens at once. The wake words stay paused while the sound plays. In the pause before a follow-up question and while the continued conversation sound plays, the follow-up is skipped in the same way. While a reply or announcement plays, the command acts like the stop word (see [The stop word](#the-stop-word)). Events of the aborted run that Home Assistant still sends are ignored (debug log `Ignoring voice event ... of the run that was stopped`). The stop word itself still works only while something is audible. If the connection to Home Assistant is lost while the wake sound plays, the assistant does not start listening either and returns to idle, without the pipeline ended sound.
 - **Errors.** If the pipeline reports an error, version 1 peripherals receive a `pipeline_error` event, version 2 peripherals the state `pipeline_error`. See [peripheral_api/readme.md](peripheral_api/readme.md).
 - **Two wake words.** Home Assistant can activate up to two wake words at once. Each has its own sensitivity setting (*Wake Word 1/2 Sensitivity*). A word keeps its slot while the other one changes, and always uses the sensitivity of its own slot, also when it is the only active word. The sensitivities are stored in the preferences file. A slot without a stored value gets the cutoff (`probability_cutoff`) of its wake word's model, which is stored right away. A value set in Home Assistant is stored and kept while the slot keeps its wake word, also across restarts. When another wake word is selected for the slot, its stored value is replaced by the new model's cutoff, shown in Home Assistant as the new sensitivity. Selecting "No wake word" for a slot keeps its value.
@@ -380,6 +381,25 @@ Some hardware can also mute its microphone itself. That **hardware mute** is sep
   - **Sendspin player.** With volume hardware sync, volume and mute are not synced with the Sendspin group in either direction: LVA sends neither to the group and does not take over the group volume or mute (see [Sendspin player](#sendspin-player)), because a Sendspin player on the same sink would otherwise be lowered twice, by the sink and by its group volume. With the Sendspin bridge on, LVA logs a warning about this at startup. Ducking of the Sendspin player is not affected.
   - If the sound server is not reachable, LVA logs a warning and tries again (after 1 s, then up to every 60 s). The last requested volume is set once it is reachable. A sink that does not exist logs `Cannot set the volume: sink <name> not found in the sound server`.
 - A separate **Mic Volume** controls the microphone level. It does not affect playback, see [configuration.md](configuration.md). It is saved in `preferences.json` and restored after a restart. Only an explicitly given `--mic-volume` (0 to 100) overrides the stored value on start. Without it, the stored value is used, or 100 if none is stored yet.
+
+---
+
+## Button sounds
+
+A sound of its own for what a button does. It **replaces** the normal sound of the action, it is never played in addition. A button is a command of a peripheral, in both API versions.
+
+| Button action | Option | Replaces |
+|---|---|---|
+| Start listening | `--button-wakeup-sound` | wake sound (`--wakeup-sound`) |
+| Stop the pipeline | `--button-pipeline-ended-sound` | pipeline ended sound (`--pipeline-ended-sound`) |
+| Mute | `--button-mute-sound` | mute sound (`--mute-sound`) |
+| Unmute | `--button-unmute-sound` | unmute sound (`--unmute-sound`) |
+| Volume up / down (version 2) | `--button-volume-step-sound` | volume step sound |
+| Volume up / down at the limit (version 2) | `--button-volume-limit-sound` | volume limit sound |
+
+- All options are empty by default: a button plays the normal sound.
+- The wake word, the stop word and Home Assistant always play the normal sound.
+- Where no sound plays, nothing changes: stopping a spoken reply or announcement, stopping a ringing timer, volume buttons of version 1, or a normal sound that is set to empty.
 
 ---
 

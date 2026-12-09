@@ -208,6 +208,13 @@ class ServerState:
     sendspin_player: "Optional[SendspinPlayer]" = None
 
     continue_conversation_sound: str = ""
+    # Sounds that replace the normal one when a button triggered the action, empty keeps the normal sound. See button_sounds.py.
+    button_wakeup_sound: str = ""
+    button_pipeline_ended_sound: str = ""
+    button_mute_sound: str = ""
+    button_unmute_sound: str = ""
+    button_volume_step_sound: str = ""
+    button_volume_limit_sound: str = ""
     media_player_entity: "Optional[MediaPlayerEntity]" = None
     satellite: "Optional[VoiceSatelliteProtocol]" = None
     connections: "List[VoiceSatelliteProtocol]" = field(default_factory=list)

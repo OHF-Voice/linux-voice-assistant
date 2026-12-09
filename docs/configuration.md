@@ -87,6 +87,12 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--button-double-press-sound` | `BUTTON_DOUBLE_PRESS_SOUND` | Sound played on button double press | `sounds/button_double_press.flac` |
 | `--button-triple-press-sound` | `BUTTON_TRIPLE_PRESS_SOUND` | Sound played on button triple press | `sounds/button_triple_press.flac` |
 | `--button-long-press-sound` | `BUTTON_LONG_PRESS_SOUND` | Sound played on button long press | `sounds/button_long_press.flac` |
+| `--button-wakeup-sound` | `BUTTON_WAKEUP_SOUND` | Sound that replaces `--wakeup-sound` when a button starts listening; empty keeps the normal sound | empty |
+| `--button-pipeline-ended-sound` | `BUTTON_PIPELINE_ENDED_SOUND` | Sound that replaces `--pipeline-ended-sound` when a button stops the pipeline; empty keeps the normal sound | empty |
+| `--button-mute-sound` | `BUTTON_MUTE_SOUND` | Sound that replaces `--mute-sound` when a button mutes; empty keeps the normal sound | empty |
+| `--button-unmute-sound` | `BUTTON_UNMUTE_SOUND` | Sound that replaces `--unmute-sound` when a button unmutes; empty keeps the normal sound | empty |
+| `--button-volume-step-sound` | `BUTTON_VOLUME_STEP_SOUND` | Sound that replaces the volume step sound (`sounds/volume_step.wav`, API version 2); empty keeps the normal sound | empty |
+| `--button-volume-limit-sound` | `BUTTON_VOLUME_LIMIT_SOUND` | Sound that replaces the volume limit sound (`sounds/volume_limit.wav`, API version 2); empty keeps the normal sound | empty |
 | `--pipeline-ended-sound` | `PIPELINE_ENDED_SOUND` | Sound file played when the voice pipeline ends without a response (e.g. no speech detected) | `sounds/pipeline_ended_low.flac` |
 
 </details>

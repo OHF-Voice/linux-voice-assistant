@@ -86,6 +86,8 @@ Feedback events emitted by LVA
 
 Commands accepted from the peripheral container
 ------------------------------------------------
+  start_listening, stop_pipeline, mute_mic and unmute_mic play a button sound if one is configured (button_sounds.py).
+
   start_listening
   stop_pipeline     Stops all ringing timers and ends the active voice pipeline
                     in any phase. Calls satellite.pipeline.stop_listening(): a spoken reply
@@ -386,16 +388,16 @@ class PeripheralApiV1:
             # Same as the stop word: stops all ringing timers and ends the active pipeline
             state.timer_alarm.stop_ringing()
             if satellite is not None:
-                satellite.pipeline.stop_listening()
+                satellite.pipeline.stop_listening(by_button=True)
 
         elif command == LVACommand.MUTE_MIC:
             if satellite is not None and not state.muted:
-                satellite._set_muted(True)  # pylint: disable=protected-access
+                satellite._set_muted(True, by_button=True)  # pylint: disable=protected-access
                 await self._push_mute_switch(satellite, muted=True)
 
         elif command == LVACommand.UNMUTE_MIC:
             if satellite is not None and state.muted:
-                satellite._set_muted(False)  # pylint: disable=protected-access
+                satellite._set_muted(False, by_button=True)  # pylint: disable=protected-access
                 await self._push_mute_switch(satellite, muted=False)
 
         elif command in (LVACommand.VOLUME_UP, LVACommand.VOLUME_DOWN):

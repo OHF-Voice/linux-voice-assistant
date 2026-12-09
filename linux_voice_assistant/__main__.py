@@ -205,7 +205,7 @@ async def main() -> None:
     parser.add_argument(
         "--start-listening-sound",
         default=None,
-        help="Removed and ignored, a button start plays the wake sound (--wakeup-sound)",
+        help="Removed and ignored, set a sound of its own for a button start with --button-wakeup-sound",
     )
     parser.add_argument(
         "--timer-finished-sound",
@@ -231,6 +231,36 @@ async def main() -> None:
         "--pipeline-ended-sound",
         default=str(_SOUNDS_DIR / "pipeline_ended_low.flac"),
         help="Sound to play when the voice pipeline ends without a response (e.g. no speech detected)",
+    )
+    parser.add_argument(
+        "--button-wakeup-sound",
+        default="",
+        help="Sound that replaces the wake sound when a button starts listening, empty keeps it",
+    )
+    parser.add_argument(
+        "--button-pipeline-ended-sound",
+        default="",
+        help="Sound that replaces the pipeline ended sound when a button stops the pipeline, empty keeps it",
+    )
+    parser.add_argument(
+        "--button-mute-sound",
+        default="",
+        help="Sound that replaces the mute sound when a button mutes, empty keeps it",
+    )
+    parser.add_argument(
+        "--button-unmute-sound",
+        default="",
+        help="Sound that replaces the unmute sound when a button unmutes, empty keeps it",
+    )
+    parser.add_argument(
+        "--button-volume-step-sound",
+        default="",
+        help="Sound that replaces the volume step sound (peripheral API version 2), empty keeps it",
+    )
+    parser.add_argument(
+        "--button-volume-limit-sound",
+        default="",
+        help="Sound that replaces the volume limit sound (peripheral API version 2), empty keeps it",
     )
     parser.add_argument(
         "--continue-conversation-sound",
@@ -633,6 +663,12 @@ async def main() -> None:
         mute_sound=args.mute_sound,
         noise_psk=noise_psk,
         unmute_sound=args.unmute_sound,
+        button_wakeup_sound=args.button_wakeup_sound,
+        button_pipeline_ended_sound=args.button_pipeline_ended_sound,
+        button_mute_sound=args.button_mute_sound,
+        button_unmute_sound=args.button_unmute_sound,
+        button_volume_step_sound=args.button_volume_step_sound,
+        button_volume_limit_sound=args.button_volume_limit_sound,
         pipeline_ended_sound=args.pipeline_ended_sound,
         button_double_press_sound=args.button_double_press_sound,
         button_triple_press_sound=args.button_triple_press_sound,

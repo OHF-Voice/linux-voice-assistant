@@ -478,14 +478,14 @@ class TestStartListeningAndStop:
     async def test_listening_stop_stops_the_pipeline(self, tmp_path):
         server = make_server(tmp_path)
         await dispatch(server, "listening_stop")
-        server._state.satellite.pipeline.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.stop_listening.assert_called_once_with(by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_listening_stop_stops_the_reply_and_leaves_a_ringing_timer_alone(self, tmp_path):
         server = make_server(tmp_path)
         _ring(server)
         await dispatch(server, "listening_stop")
-        server._state.satellite.pipeline.stop_listening.assert_called_once_with()  # pylint: disable=protected-access
+        server._state.satellite.pipeline.stop_listening.assert_called_once_with(by_button=True)  # pylint: disable=protected-access
         assert server._state.timer_alarm.ringing  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
@@ -540,7 +540,7 @@ class TestMute:
 
         await dispatch(server, "muted_on")
 
-        server._state.satellite._set_muted.assert_called_once_with(True)  # pylint: disable=protected-access
+        server._state.satellite._set_muted.assert_called_once_with(True, by_button=True)  # pylint: disable=protected-access
         assert entity._switch_state is True  # pylint: disable=protected-access
         server._state.satellite.send_messages.assert_called_once_with([entity.state_message.return_value])  # pylint: disable=protected-access
 
@@ -573,13 +573,13 @@ class TestMute:
 
         await dispatch(server, "muted_off")
 
-        server._state.satellite._set_muted.assert_called_once_with(False)  # pylint: disable=protected-access
+        server._state.satellite._set_muted.assert_called_once_with(False, by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_a_peripheral_can_mute_while_remote_unmute_is_disabled(self, tmp_path):
         server = make_server(tmp_path, remote_unmute_enabled=False)
         await dispatch(server, "muted_on")
-        server._state.satellite._set_muted.assert_called_once_with(True)  # pylint: disable=protected-access
+        server._state.satellite._set_muted.assert_called_once_with(True, by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_muted_off(self, tmp_path):
@@ -588,7 +588,7 @@ class TestMute:
 
         await dispatch(server, "muted_off")
 
-        server._state.satellite._set_muted.assert_called_once_with(False)  # pylint: disable=protected-access
+        server._state.satellite._set_muted.assert_called_once_with(False, by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("command,muted", [("muted_on", True), ("muted_off", False)])

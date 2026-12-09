@@ -245,6 +245,30 @@ if [ -n "${BUTTON_LONG_PRESS_SOUND}" ]; then
   EXTRA_ARGS+=( "--button-long-press-sound" "$BUTTON_LONG_PRESS_SOUND" )
 fi
 
+if [ -n "${BUTTON_WAKEUP_SOUND:-}" ]; then
+  EXTRA_ARGS+=( "--button-wakeup-sound" "$BUTTON_WAKEUP_SOUND" )
+fi
+
+if [ -n "${BUTTON_PIPELINE_ENDED_SOUND:-}" ]; then
+  EXTRA_ARGS+=( "--button-pipeline-ended-sound" "$BUTTON_PIPELINE_ENDED_SOUND" )
+fi
+
+if [ -n "${BUTTON_MUTE_SOUND:-}" ]; then
+  EXTRA_ARGS+=( "--button-mute-sound" "$BUTTON_MUTE_SOUND" )
+fi
+
+if [ -n "${BUTTON_UNMUTE_SOUND:-}" ]; then
+  EXTRA_ARGS+=( "--button-unmute-sound" "$BUTTON_UNMUTE_SOUND" )
+fi
+
+if [ -n "${BUTTON_VOLUME_STEP_SOUND:-}" ]; then
+  EXTRA_ARGS+=( "--button-volume-step-sound" "$BUTTON_VOLUME_STEP_SOUND" )
+fi
+
+if [ -n "${BUTTON_VOLUME_LIMIT_SOUND:-}" ]; then
+  EXTRA_ARGS+=( "--button-volume-limit-sound" "$BUTTON_VOLUME_LIMIT_SOUND" )
+fi
+
 if [ -n "${CONTINUE_CONVERSATION_SOUND}" ]; then
   EXTRA_ARGS+=( "--continue-conversation-sound" "$CONTINUE_CONVERSATION_SOUND" )
 fi

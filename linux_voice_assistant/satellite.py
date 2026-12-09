@@ -44,6 +44,7 @@ from aioesphomeapi.model import (
 from google.protobuf import message
 
 from .api_server import APIServer
+from .button_sounds import button_sound
 from .entity import (
     SENDSPIN_URI_PREFIX,
     ActiveVoicePipelineSensorEntity,
@@ -715,7 +716,7 @@ class VoiceSatelliteProtocol(APIServer):
         if self.state.stop_sensitivity_number_entity is not None:
             self.state.stop_sensitivity_number_entity.sync_with_state()
 
-    def _set_muted(self, new_state: bool) -> None:
+    def _set_muted(self, new_state: bool, by_button: bool = False) -> None:
         self.state.muted = bool(new_state)
         self.state.preferences.muted = 1 if self.state.muted else 0
         self.state.preferences.save(self.state.preferences_path)
@@ -727,11 +728,11 @@ class VoiceSatelliteProtocol(APIServer):
             self.pipeline.mute()
             # Stop any ongoing voice processing
             self.state.stop_word.is_active = False  # type: ignore[attr-defined]
-            self.state.tts_player.play(self.state.mute_sound)
+            self.state.tts_player.play(button_sound(self.state.button_mute_sound, self.state.mute_sound) if by_button else self.state.mute_sound)
         else:
             # voice_assistant.start_continuous behavior
             _LOGGER.debug("Unmuting voice assistant (voice_assistant.start_continuous)")
-            self.state.tts_player.play(self.state.unmute_sound)
+            self.state.tts_player.play(button_sound(self.state.button_unmute_sound, self.state.unmute_sound) if by_button else self.state.unmute_sound)
             self._emit(LVAEvent.IDLE)
 
     # ------------------------------------------------------------------

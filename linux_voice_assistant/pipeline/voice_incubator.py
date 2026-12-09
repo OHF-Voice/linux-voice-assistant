@@ -57,7 +57,7 @@ class VoiceIncubatorPipeline:
         """Start a conversation without a wake word (button, peripheral)."""
         raise NotImplementedError(_NOT_IMPLEMENTED)
 
-    def stop_listening(self) -> None:
+    def stop_listening(self, by_button: bool = False) -> None:
         """End the conversation in any phase. Ringing timers are not touched."""
         raise NotImplementedError(_NOT_IMPLEMENTED)
 

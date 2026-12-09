@@ -51,7 +51,7 @@ class VoicePipeline(Protocol):
     def start_listening(self) -> None:
         """Start a conversation without a wake word (button, peripheral)."""
 
-    def stop_listening(self) -> None:
+    def stop_listening(self, by_button: bool = False) -> None:
         """End the conversation in any phase (stop word, peripherals). Ringing timers are not touched."""
 
     def handle_voice_event(self, event_type: VoiceAssistantEventType, data: Dict[str, str]) -> None:

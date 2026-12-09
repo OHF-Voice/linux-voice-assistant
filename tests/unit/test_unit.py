@@ -290,5 +290,5 @@ class TestWarnAboutRemovedOptions:
 
         with caplog.at_level("WARNING"):
             warn_about_removed_options(None, None, start_listening_sound="sounds/start_listening_button.flac")
-        assert "--start-listening-sound (START_LISTENING_SOUND) 'sounds/start_listening_button.flac' is ignored. A button start plays the wake sound" in caplog.text
+        assert "--start-listening-sound (START_LISTENING_SOUND) 'sounds/start_listening_button.flac' is ignored. Set a sound of its own for a button start" in caplog.text
         assert "--peripheral-startup-wait" not in caplog.text

@@ -246,7 +246,7 @@ class TestDispatchStopPipeline:
 
         await dispatch(server, LVACommand.STOP_PIPELINE.value)
 
-        satellite.pipeline.stop_listening.assert_called_once_with()
+        satellite.pipeline.stop_listening.assert_called_once_with(by_button=True)
 
     @pytest.mark.asyncio
     async def test_stops_a_ringing_timer_and_ends_the_pipeline(self, tmp_path):
@@ -259,7 +259,7 @@ class TestDispatchStopPipeline:
         await dispatch(server, LVACommand.STOP_PIPELINE.value)
 
         assert not state.timer_alarm.ringing
-        satellite.pipeline.stop_listening.assert_called_once_with()
+        satellite.pipeline.stop_listening.assert_called_once_with(by_button=True)
 
     @pytest.mark.asyncio
     async def test_noop_when_no_satellite(self, tmp_path):
@@ -285,7 +285,7 @@ class TestDispatchMute:
 
         await dispatch(server, LVACommand.MUTE_MIC.value)
 
-        satellite._set_muted.assert_called_once_with(True)  # pylint: disable=protected-access
+        satellite._set_muted.assert_called_once_with(True, by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_mute_mic_noop_when_already_muted(self, tmp_path):
@@ -307,7 +307,7 @@ class TestDispatchMute:
 
         await dispatch(server, LVACommand.UNMUTE_MIC.value)
 
-        satellite._set_muted.assert_called_once_with(False)  # pylint: disable=protected-access
+        satellite._set_muted.assert_called_once_with(False, by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_unmute_mic_works_when_remote_unmute_disabled(self, tmp_path):
@@ -318,7 +318,7 @@ class TestDispatchMute:
 
         await dispatch(server, LVACommand.UNMUTE_MIC.value)
 
-        satellite._set_muted.assert_called_once_with(False)  # pylint: disable=protected-access
+        satellite._set_muted.assert_called_once_with(False, by_button=True)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_unmute_mic_noop_when_already_unmuted(self, tmp_path):
