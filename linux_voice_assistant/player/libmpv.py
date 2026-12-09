@@ -129,7 +129,7 @@ class LibMpvPlayer(AudioPlayer):
 
     def set_audio_device(self, device: str) -> None:
         """
-        Switch the audio output device.
+        Switch the audio output device. mpv moves a running playback to the new device without stopping it.
         :param device: mpv device name, empty for mpv's automatic output.
         """
         self._log.debug("set_audio_device(%s) called", device)

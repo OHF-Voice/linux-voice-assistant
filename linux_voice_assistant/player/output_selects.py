@@ -74,7 +74,7 @@ def set_music_output_device(state: "ServerState", choice: str) -> None:
     :param state: Shared server state.
     :param choice: Option of the Music Output Device select, a device name or ``FOLLOW_AUDIO_OUTPUT``.
 
-    The music player is only stopped and switched if the device it plays on changes.
+    The music player is only switched if the device it plays on changes. What it plays moves along and keeps playing.
     """
     new_choice = output_device_to_switch_to(choice, _offered_music(state), state.music_output_device)
     if new_choice is None:

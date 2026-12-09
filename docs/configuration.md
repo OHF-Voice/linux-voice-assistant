@@ -238,7 +238,7 @@ Matching environment variables: `AUDIO_OUTPUT_DEVICE`
 
 The **Audio Output Device** select lists the outputs of the sound server by the names that `--list-output-devices` prints: `pulse` (the default output of the sound server) and every `pulse/...` device, for example local speakers, USB sound cards, Bluetooth speakers connected by the system or AirPlay speakers. LVA reads the list at startup and again whenever Home Assistant connects; a device added later appears after the next reconnect at the latest.
 
-Choosing a device stops what the satellite is playing and moves the assistant sounds, the timer sound and the music to that device. The music only moves along while the [Music Output Device](#music-output-device) select is set to `Same as Audio Output Device`. `pulse` returns to the default output of the sound server. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--audio-output-device` until the device is back.
+Choosing a device moves the assistant sounds, the timer sound and the music to that device. The music only moves along while the [Music Output Device](#music-output-device) select is set to `Same as Audio Output Device`. `pulse` returns to the default output of the sound server. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--audio-output-device` until the device is back.
 
 If `--audio-output-device` / `AUDIO_OUTPUT_DEVICE` names a device (for example `pulse/alsa_output.usb`), that device is used on every start and the select shows it. A choice in Home Assistant then applies until the next restart. With the default `pulse` the stored choice is used.
 
@@ -252,7 +252,7 @@ Matching environment variables: `MUSIC_OUTPUT_DEVICE`
 
 The **Music Output Device** select chooses where the music of the satellite plays. `Same as Audio Output Device` (the default) plays it where the assistant sounds play. The other options are the same devices as in the [Audio Output Device](#audio-output-device) select.
 
-Choosing a device stops the music and moves it to that device; the assistant sounds and the timer sound stay where they are. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--music-output-device` (or the audio output) until the device is back.
+Choosing a device moves the music to that device, it keeps playing; the assistant sounds and the timer sound stay where they are. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--music-output-device` (or the audio output) until the device is back.
 
 If `--music-output-device` / `MUSIC_OUTPUT_DEVICE` names a device (for example `pulse/alsa_output.usb`), that device is used on every start and the select shows it. A choice in Home Assistant then applies until the next restart.
 
