@@ -200,7 +200,7 @@ The **Thinking Sound** switch turns on a short chime that plays while the assist
 
 Matching parameters: `--timer-finished-sound`, `--timer-max-ring-seconds`
 
-The **Timer ringing** switch is on while the alarm rings on the device: because a timer has finished, or because the switch was turned on. Turn it off in Home Assistant to stop the ringing; saying the stop word or pressing a button that stops the ringing turns it off as well. Turn it on to ring the alarm without a finished timer, for example to find the device or to test the sound. It does not stop on its own: turn the switch off, say the stop word or press a button. `--timer-max-ring-seconds` only applies to timers. See [behavior.md](behavior.md#timers).
+The **Timer ringing** switch is on while the alarm rings on the device: because a timer has finished, or because the switch was turned on. Turn it off in Home Assistant to stop the ringing; saying the stop word or pressing a button that stops the ringing turns it off as well. Turn it on to ring the alarm without a finished timer, for example to find the device or to test the sound: LVA then adds a timer that is due now to its timer list, which rings like any other timer and also stops on its own after `--timer-max-ring-seconds`. See [behavior.md](behavior.md#timers).
 <details id="voice-pipeline">
 <summary><b>Voice pipeline</b> – Select: which pipeline runs a conversation, with the sensor <b>Active voice pipeline</b></summary>
 

@@ -639,8 +639,8 @@ class VoiceSatelliteProtocol(APIServer):
 
     def _set_timer_ringing(self, new_state: bool) -> None:
         if new_state:
-            _LOGGER.debug("Timer ringing switch turned on, ringing the alarm")
-            self.state.timer_alarm.start_ringing_manually()
+            _LOGGER.debug("Timer ringing switch turned on, adding a timer that is due now")
+            self.state.timer_alarm.add_switch_timer()
         else:
             _LOGGER.debug("Timer ringing switch turned off, stopping the alarm")
             self.state.timer_alarm.stop_ringing()

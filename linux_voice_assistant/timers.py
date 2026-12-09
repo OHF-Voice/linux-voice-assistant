@@ -31,14 +31,14 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-# Data of the timer_ringing event for an alarm that was started by hand: there is no timer.
-_MANUAL_RINGING_DATA: Dict[str, Any] = {"id": "", "name": "", "total_seconds": 0, "seconds_left": 0}
 _STOP_WORD_OWNER = "timer"
 
 ARCHIVE_SECONDS = 7 * 24 * 60 * 60
 COUNTDOWN_INTERVAL_SECONDS = 1.0
 SOUND_PAUSE_SECONDS = 1.0
 GET_TIMERS_ACTION = "timer_list.get_timers"
+# Id of the timer that the "Timer ringing" switch adds. Home Assistant gives its timers other ids (hex strings).
+SWITCH_TIMER_ID = "0"
 GET_TIMERS_TIMEOUT_SECONDS = 10.0
 _DURATION_TEXT = re.compile(r"^(?:(\d+)\s+days?,\s*)?(\d+):(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
 
@@ -160,6 +160,19 @@ def start_ringing(timers: Mapping[str, Timer], timer_ids: Iterable[str], now: fl
             continue
         updated[timer_id] = replace(timer, status=TimerStatus.FINISHED, finishes_at=None, paused_remaining=None, ended_at=now, ringing_since=now, changed_at=now)
         _LOGGER.debug("Timer '%s' (%s) starts ringing", timer_id, timer.name)
+    return updated
+
+
+def add_switch_timer(timers: Mapping[str, Timer], now: float) -> Dict[str, Timer]:
+    """
+    Add the timer of the "Timer ringing" switch, due now, so the countdown rings it like any other timer.
+    :param timers: The timers by timer id.
+    :param now: Current time, stored as the end time of the timer.
+    :return: The timers with the timer ``SWITCH_TIMER_ID``. An earlier timer with that id is replaced.
+    """
+    updated = dict(timers)
+    updated[SWITCH_TIMER_ID] = Timer(SWITCH_TIMER_ID, "", 0, TimerStatus.ACTIVE, now, finishes_at=now)
+    _LOGGER.debug("Timer '%s' added by the Timer ringing switch, it is due now", SWITCH_TIMER_ID)
     return updated
 
 
@@ -370,6 +383,14 @@ class TimerList:
         with self._lock:
             return self._update(start_ringing(self._timers, timer_ids, now))
 
+    def add_switch_timer(self, now: float) -> bool:
+        """
+        Add the timer of the "Timer ringing" switch, due now, see ``add_switch_timer()``.
+        :param now: Current time.
+        """
+        with self._lock:
+            return self._update(add_switch_timer(self._timers, now))
+
     def ringing_timers(self) -> Tuple[str, ...]:
         """Ids of the ringing timers, the one that rings longest first."""
         return ringing_timers(self.timers)
@@ -451,28 +472,27 @@ class TimerAlarm:
         self._clock = clock or (lambda: time.time() + state.home_assistant_time_offset)
         self._lock = threading.RLock()
         self._ringing = False
-        # Set while the ringing was started by hand (the "Timer ringing" switch in Home Assistant), without a finished timer.
-        self._manual = False
         # Each ringing gets its own round, so a sound repeat that is still pending from an earlier ringing does not play.
         self._round = 0
 
     @property
     def ringing(self) -> bool:
-        """True while the alarm rings: a timer is ringing or the ringing was started by hand."""
+        """True while at least one timer rings."""
         return self._ringing
 
-    def start_ringing_manually(self) -> bool:
+    def add_switch_timer(self) -> bool:
         """
-        Start the alarm without a finished timer, like turning on the "Timer ringing" switch. Peripherals get ``timer_ringing`` with an empty id and name.
-        It stops like a ringing timer: by the stop word, a button or a command of a peripheral. Without a timer there is no automatic stop.
-        :return: True if the alarm started, False if it rang already.
+        Add a timer that is due now (id ``SWITCH_TIMER_ID``), for the "Timer ringing" switch. It rings, stops and auto-stops like any other timer.
+        :return: True if the timer was added, False if a timer rings already.
         """
         with self._lock:
             if self._ringing:
+                _LOGGER.debug("Timer ringing switch turned on, but a timer rings already")
                 return False
-            self._manual = True
-            self._start_ringing()
-            self._emit(self._events.TIMER_RINGING, dict(_MANUAL_RINGING_DATA))
+            now = self.now()
+            if self._state.timers.add_switch_timer(now):
+                self._state.persist_timers()
+            self._update(now, report_idle=False)
             return True
 
     def now(self) -> float:
@@ -518,14 +538,13 @@ class TimerAlarm:
 
     def stop_ringing(self, report_idle: bool = True) -> bool:
         """
-        Stop all ringing timers and an alarm that was started by hand. A timer that finishes later rings again.
+        Stop all ringing timers. A timer that finishes later rings again.
         :param report_idle: Send ``idle`` to the peripherals. False if the caller goes on with an interaction of its own.
-        :return: True if the alarm rang.
+        :return: True if a timer rang.
         """
         with self._lock:
             if not self._ringing:
                 return False
-            self._manual = False
             if self._state.timers.stop_ringing(self.now()):
                 self._state.persist_timers()
             self._end_ringing(report_idle)
@@ -574,7 +593,7 @@ class TimerAlarm:
         if changed:
             self._state.persist_timers()
 
-        ringing = bool(timers.ringing_timers()) or self._manual
+        ringing = bool(timers.ringing_timers())
         if ringing and not self._ringing:
             self._start_ringing()
         elif not ringing and self._ringing:

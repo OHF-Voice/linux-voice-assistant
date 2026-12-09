@@ -246,17 +246,16 @@ To get its timer list back from Home Assistant after a reconnect, the ESPHome op
 | Timer is ringing and a peripheral sends `stop_timer_ringing` (API v1) or `timer_stop` (API v2) | All ringing timers stop, music is restored, the assistant goes idle. A reply or announcement that is playing is not touched. |
 | Timer is ringing and a peripheral sends `stop_pipeline` (API v1) | Like the stop word: all ringing timers stop and a reply or announcement that is playing is cut off. |
 | Timer is ringing and a peripheral sends `listening_stop` (API v2) | Only a reply or announcement that is playing is cut off. The timers keep ringing. |
-| **Timer ringing** switch turned on in Home Assistant | The alarm rings now, even if no timer has finished: music ducked, stop word active, timer sound on repeat, exactly like a finished timer, but no timer is involved. Peripherals receive `timer_ringing` with an empty `id` and `name` and `total_seconds` and `seconds_left` of `0`, and `idle` when the ringing stops. Does nothing if the alarm rings already. |
-| **Timer ringing** switch turned off in Home Assistant | Like the stop word for the alarm: all ringing timers and an alarm started by the switch stop, music is restored, the assistant goes idle. |
+| **Timer ringing** switch turned on in Home Assistant | LVA adds a timer with id `0` (no name, 0 seconds) to its timer list that is due now, so it rings at once like a finished timer: music ducked, stop word active, timer sound on repeat. Everything else is the same as for any timer: peripherals receive `timer_ringing` with the data of this timer (API v1) or `timer_status` `ringing` (API v2), it stops automatically after `--timer-max-ring-seconds`, it rings again after a restart of LVA, and it stays in the list as `finished` until it is deleted 7 days later. An earlier timer `0` is replaced. Does nothing if a timer rings already. |
+| **Timer ringing** switch turned off in Home Assistant | Like the stop word for the alarm: all ringing timers stop, music is restored, the assistant goes idle. |
 | Nobody reacts | Each timer **stops ringing automatically** `--timer-max-ring-seconds` (default 900 s = 15 minutes, `0` = no limit: the timer rings until someone stops it) after it started ringing. Peripherals receive `timer_auto_stopped` (with how long it rang) for it. When the last ringing timer has stopped, the music is restored and peripherals receive `idle`, so they can show that the timer was not dismissed. |
 
 **Timer ringing switch.** The **Timer ringing** switch on the Home Assistant device page (icon `mdi:timer-alert`) follows the alarm of the device, like the **Mute** switch follows the mute state, and every connected Home Assistant is told when it changes:
 
-- It is **on** while the alarm rings: a finished timer or an alarm started with the switch.
+- It is **on** while a timer rings, also the timer `0` that the switch adds.
 - Turning it **off** in Home Assistant stops the ringing.
-- The stop word, the wake word, the start-listening button, `stop_timer_ringing` (API v1), `timer_stop` (API v2) turn it off, because they stop the ringing. A finished timer that rings also turns it off when it auto-stops after `--timer-max-ring-seconds`.
-- Turning it **on** starts the ringing, also when no timer has finished. A ringing started this way is not stored: after a restart of LVA it does not ring again. It has no automatic stop, because `--timer-max-ring-seconds` applies to timers only.
-- If a timer finishes while the alarm was started with the switch, the sound keeps playing once. When that timer is cancelled, the alarm started with the switch keeps ringing until it is stopped.
+- The stop word, the wake word, the start-listening button, `stop_timer_ringing` (API v1), `timer_stop` (API v2) turn it off, because they stop the ringing. It also turns off when the last ringing timer auto-stops after `--timer-max-ring-seconds`.
+- Turning it **on** adds the timer `0` that is due now, so the alarm rings also when no timer has finished (see the table above).
 
 A timer that stopped ringing stays `finished` and does not ring again. `finished` and `cancelled` timers are deleted from the list 7 days after they ended, a `paused` timer that Home Assistant did not report in its last list (or if there is no list) 7 days after its last change (info log).
 

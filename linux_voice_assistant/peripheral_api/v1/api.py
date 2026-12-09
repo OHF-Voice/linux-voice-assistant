@@ -48,8 +48,6 @@ Feedback events emitted by LVA
   timer_ticking   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
   timer_updated   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
   timer_ringing   data: {"id": str, "name": str, "total_seconds": int, "seconds_left": int}
-              Also sent when the "Timer ringing" switch in Home Assistant starts the alarm,
-              with an empty ``id`` and ``name`` and ``0`` for both counts (no timer is involved).
   timer_auto_stopped    data: {"seconds": int}
               A ringing timer stopped on its own after ``--timer-max-ring-seconds`` (never sent when that is 0)
               (``seconds`` is how long it rang). Sent for every timer, followed

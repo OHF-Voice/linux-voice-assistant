@@ -624,10 +624,10 @@ class TimerRingingSwitchEntity(ESPHomeEntity):
         set_ringing: Callable[[bool], None],
     ) -> None:
         """
-        The "Timer ringing" switch in Home Assistant. It is on while the alarm rings on the device (a finished timer or an alarm started
-        by hand). Turning it on rings the alarm, turning it off stops it.
-        :param get_ringing: Returns whether the alarm rings now.
-        :param set_ringing: Starts (True) or stops (False) the alarm.
+        The "Timer ringing" switch in Home Assistant. It is on while a timer rings on the device. Turning it on adds a timer that is due
+        now, turning it off stops the ringing.
+        :param get_ringing: Returns whether a timer rings now.
+        :param set_ringing: Adds the timer of the switch (True) or stops the ringing (False).
         """
         ESPHomeEntity.__init__(self, server)
 

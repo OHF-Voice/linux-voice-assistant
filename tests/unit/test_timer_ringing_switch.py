@@ -1,5 +1,6 @@
-"""Tests for the "Timer ringing" switch: the entity, the alarm started by hand and the wiring in the satellite."""
+"""Tests for the "Timer ringing" switch: the entity, the timer it adds and the wiring in the satellite."""
 
+import logging
 from unittest.mock import MagicMock, patch
 
 from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
@@ -12,11 +13,13 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: dis
 
 from linux_voice_assistant.entity import TimerRingingSwitchEntity
 from linux_voice_assistant.peripheral_api import LVAEvent
+from linux_voice_assistant.peripheral_api.v2.timers import summarize_timers
+from linux_voice_assistant.timers import SWITCH_TIMER_ID, Timer, TimerAlarm, TimerList, TimerStatus, add_switch_timer, due_timers
 
 from .conftest import make_satellite
-from .test_timers import CANCELLED, FINISHED, _alarm, _alarm_event, _data, _emitted
+from .test_timers import FINISHED, _alarm, _alarm_event, _emitted
 
-MANUAL_DATA = {"id": "", "name": "", "total_seconds": 0, "seconds_left": 0}
+SWITCH_DATA = {"id": SWITCH_TIMER_ID, "name": "", "total_seconds": 0, "seconds_left": 0}
 
 
 def _ring(sat):
@@ -114,7 +117,7 @@ class TestTimerRingingSwitchEntity:
 
 
 # ---------------------------------------------------------------------------
-# TimerAlarm: ringing by hand
+# The timer of the switch
 # ---------------------------------------------------------------------------
 
 
@@ -125,108 +128,129 @@ def _ringing_entity(state):
     return entity
 
 
-def test_ringing_by_hand_rings_without_a_timer(tmp_path):
+def test_add_switch_timer_adds_a_timer_that_is_due_now():
+    timers = add_switch_timer({}, 100.0)
+
+    assert timers == {SWITCH_TIMER_ID: Timer(SWITCH_TIMER_ID, "", 0, TimerStatus.ACTIVE, 100.0, finishes_at=100.0)}
+    assert due_timers(timers, 100.0) == (SWITCH_TIMER_ID,)
+
+
+def test_add_switch_timer_replaces_an_earlier_switch_timer_and_keeps_the_others():
+    old = Timer(SWITCH_TIMER_ID, "", 0, TimerStatus.FINISHED, 10.0, ended_at=10.0)
+    other = Timer("t1", "pasta", 60, TimerStatus.ACTIVE, 50.0, finishes_at=110.0)
+
+    timers = add_switch_timer({SWITCH_TIMER_ID: old, "t1": other}, 100.0)
+
+    assert timers[SWITCH_TIMER_ID].status == TimerStatus.ACTIVE
+    assert timers[SWITCH_TIMER_ID].finishes_at == 100.0
+    assert timers["t1"] is other
+
+
+def test_add_switch_timer_logs_the_timer(caplog):
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.timers"):
+        add_switch_timer({}, 100.0)
+    assert "Timer '0' added by the Timer ringing switch, it is due now" in caplog.text
+
+
+def test_the_switch_timer_rings_like_a_finished_timer(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
 
-    assert alarm.start_ringing_manually() is True
+    assert alarm.add_switch_timer() is True
 
     assert alarm.ringing
-    assert not state.timers.ringing_timers()
+    assert state.timers.ringing_timers() == (SWITCH_TIMER_ID,)
     assert state.stop_word_requests.active
     state.music_player.duck.assert_called_once_with(owner="timer")
     state.alarm_player.play.assert_called_once()
     assert state.alarm_player.play.call_args.args == (state.timer_finished_sound,)
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, SWITCH_DATA)]
 
 
-def test_ringing_by_hand_while_ringing_does_nothing(tmp_path):
+def test_the_switch_timer_is_stored(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+
+    alarm.add_switch_timer()
+
+    assert [item["timer_id"] for item in state.preferences.timers] == [SWITCH_TIMER_ID]
+
+
+def test_the_switch_timer_is_not_added_while_a_timer_rings(tmp_path, caplog):
     state, alarm, _ = _alarm(tmp_path)
     alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
 
-    assert alarm.start_ringing_manually() is False
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.timers"):
+        assert alarm.add_switch_timer() is False
 
+    assert SWITCH_TIMER_ID not in state.timers.timers
     state.alarm_player.play.assert_called_once()
-    state.music_player.duck.assert_called_once_with(owner="timer")
+    assert "Timer ringing switch turned on, but a timer rings already" in caplog.text
 
 
-def test_ringing_by_hand_survives_the_countdown(tmp_path):
-    _, alarm, clock = _alarm(tmp_path)
-    alarm.start_ringing_manually()
-    clock.now += 5
-    alarm.tick()
-
-    assert alarm.ringing
-
-
-def test_stop_ringing_ends_the_ringing_by_hand(tmp_path):
-    state, alarm, _ = _alarm(tmp_path)
-    alarm.start_ringing_manually()
+def test_stop_ringing_ends_the_switch_timer(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.add_switch_timer()
 
     assert alarm.stop_ringing() is True
+    clock.now += 5
+    alarm.tick()
 
     assert not alarm.ringing
     assert not state.stop_word_requests.active
     state.alarm_player.stop.assert_called_once()
     state.music_player.unduck.assert_called_once_with(owner="timer")
-    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA), (LVAEvent.IDLE, None)]
+    assert state.timers.timers[SWITCH_TIMER_ID].status == TimerStatus.FINISHED
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, SWITCH_DATA), (LVAEvent.IDLE, None)]
 
 
-def test_the_stop_word_ends_the_ringing_by_hand(tmp_path):
+def test_the_stop_word_ends_the_switch_timer(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
-    alarm.start_ringing_manually()
+    alarm.add_switch_timer()
 
     state.stop_word_requests.handle_detection()
 
     assert not alarm.ringing
 
 
-def test_ringing_by_hand_does_not_ring_again_after_it_was_stopped(tmp_path):
-    _, alarm, clock = _alarm(tmp_path)
-    alarm.start_ringing_manually()
-    alarm.stop_ringing()
-    clock.now += 5
-    alarm.tick()
-
-    assert not alarm.ringing
-
-
-def test_ringing_by_hand_has_no_automatic_stop(tmp_path):
+def test_the_switch_timer_stops_on_its_own_after_the_ring_limit(tmp_path):
     state, alarm, clock = _alarm(tmp_path)
-    alarm.start_ringing_manually()
+    alarm.add_switch_timer()
 
-    clock.now += 3600
+    clock.now += state.timer_max_ring_seconds
     alarm.tick()
 
-    assert alarm.ringing
-    state.alarm_player.stop.assert_not_called()
-
-
-def test_a_timer_that_finishes_while_ringing_by_hand_rings_without_a_second_sound(tmp_path):
-    state, alarm, _ = _alarm(tmp_path)
-    alarm.start_ringing_manually()
-    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
-
-    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA), (LVAEvent.TIMER_RINGING, _data(seconds_left=0))]
-    state.alarm_player.play.assert_called_once()
-    alarm.stop_ringing()
     assert not alarm.ringing
-    assert not state.timers.ringing_timers()
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, SWITCH_DATA), (LVAEvent.TIMER_AUTO_STOPPED, {"seconds": 10}), (LVAEvent.IDLE, None)]
 
 
-def test_the_ringing_by_hand_goes_on_when_the_timer_stops_ringing(tmp_path):
-    _, alarm, _ = _alarm(tmp_path)
-    alarm.start_ringing_manually()
-    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
-    alarm.handle_event(_alarm_event(CANCELLED))
+def test_the_switch_timer_rings_again_after_a_restart(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.add_switch_timer()
 
-    assert alarm.ringing
+    state.timers = TimerList.from_dicts(state.preferences.timers)
+    clock.now += 60
+    restarted = TimerAlarm(state, clock=clock)
+    restarted.restore()
+
+    assert restarted.ringing
+    assert state.timers.ringing_timers() == (SWITCH_TIMER_ID,)
 
 
-def test_the_switch_state_is_sent_when_the_ringing_starts_and_ends(tmp_path):
+def test_the_switch_timer_is_shown_as_ringing_in_api_v2(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.add_switch_timer()
+
+    summary = summarize_timers(state.timers.timers, clock.now)
+
+    assert (summary.status, summary.remaining_time, summary.remaining_percentage) == ("ringing", 0, 0)
+    assert [entry.id for entry in summary.timers] == [SWITCH_TIMER_ID]
+
+
+def test_the_switch_state_is_sent_when_the_switch_timer_starts_and_ends(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
     entity = _ringing_entity(state)
     state.broadcast = MagicMock()
 
-    alarm.start_ringing_manually()
+    alarm.add_switch_timer()
     state.broadcast.assert_called_once_with(["switch-state"])
     entity.sync_with_state.assert_called()
 
@@ -264,7 +288,7 @@ def test_no_switch_state_is_sent_without_the_entity(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
     state.broadcast = MagicMock()
 
-    alarm.start_ringing_manually()
+    alarm.add_switch_timer()
     alarm.stop_ringing()
 
     state.broadcast.assert_not_called()
@@ -313,12 +337,12 @@ class TestTimerRingingSwitch:
         msgs = list(sat.state.timer_ringing_entity.handle_message(SubscribeHomeAssistantStatesRequest()))
         assert [m.state for m in msgs] == [True]
 
-    def test_turning_it_on_rings_without_a_finished_timer(self, tmp_path):
+    def test_turning_it_on_rings_the_switch_timer(self, tmp_path):
         sat = make_satellite(tmp_path)
         entity = sat.state.timer_ringing_entity
         msgs = list(sat.handle_message(SwitchCommandRequest(key=entity.key, state=True)))
         assert sat.timer_ringing is True
-        assert not sat.state.timers.ringing_timers()
+        assert sat.state.timers.ringing_timers() == (SWITCH_TIMER_ID,)
         assert [m.state for m in msgs] == [True]
         sat.state.alarm_player.play.assert_called_once()
 
@@ -332,14 +356,14 @@ class TestTimerRingingSwitch:
 
     def test_the_stop_word_turns_it_off(self, tmp_path):
         sat = make_satellite(tmp_path)
-        sat.state.timer_alarm.start_ringing_manually()
+        sat.state.timer_alarm.add_switch_timer()
         sat.state.stop_word_requests.handle_detection()
         assert sat.timer_ringing is False
         assert sat.state.timer_ringing_entity._switch_state is False
 
     def test_the_stop_command_of_a_peripheral_turns_it_off(self, tmp_path):
         sat = make_satellite(tmp_path)
-        sat.state.timer_alarm.start_ringing_manually()
+        sat.state.timer_alarm.add_switch_timer()
         sat.state.timer_alarm.stop_ringing()
         assert sat.state.timer_ringing_entity._switch_state is False
 
@@ -347,26 +371,10 @@ class TestTimerRingingSwitch:
         sat = make_satellite(tmp_path)
         sat.state.connections.append(sat)
         sat.send_messages = MagicMock()
-        sat.state.timer_alarm.start_ringing_manually()
+        sat.state.timer_alarm.add_switch_timer()
         sent = sat.send_messages.call_args.args[0]
         assert [(m.key, m.state) for m in sent] == [(sat.state.timer_ringing_entity.key, True)]
         sat.send_messages.reset_mock()
         sat.state.timer_alarm.stop_ringing()
         sent = sat.send_messages.call_args.args[0]
         assert [(m.key, m.state) for m in sent] == [(sat.state.timer_ringing_entity.key, False)]
-
-
-def test_ringing_by_hand_sends_timer_ringing_to_the_peripherals(tmp_path):
-    state, alarm, _ = _alarm(tmp_path)
-
-    alarm.start_ringing_manually()
-
-    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA)]
-
-
-def test_ringing_by_hand_while_ringing_sends_no_second_event(tmp_path):
-    state, alarm, _ = _alarm(tmp_path)
-    alarm.start_ringing_manually()
-    alarm.start_ringing_manually()
-
-    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, MANUAL_DATA)]
