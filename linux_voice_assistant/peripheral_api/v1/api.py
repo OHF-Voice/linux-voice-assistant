@@ -88,7 +88,7 @@ Commands accepted from the peripheral container
 ------------------------------------------------
   start_listening
   stop_pipeline     Stops all ringing timers and ends the active voice pipeline
-                    in any phase. Calls satellite.pipeline.stop_listening(): a spoken reply
+                    in any phase. Calls satellite.stop_listening(): a spoken reply
                     or announcement is cut off (VoiceAssistantAnnounceFinished is
                     sent to HA); during the wake sound, while
                     listening or thinking the run is aborted in HA
