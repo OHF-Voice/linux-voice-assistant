@@ -22,6 +22,8 @@ EXPECTED_ENTITIES = [
     "Mic Volume",
     "Voice pipeline",
     "Active voice pipeline",
+    "Audio Output Device",
+    "Music Output Device",
 ]
 
 
