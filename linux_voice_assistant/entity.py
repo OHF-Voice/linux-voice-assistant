@@ -796,7 +796,7 @@ class MicSettingEntity(ESPHomeEntity):
 
 
 class OutputDeviceSelectEntity(ESPHomeEntity):
-    """Select of an output device of the players (Audio Output Device, Music Output Device)."""
+    """Select of an output device of the players (Output Device Default, Output Device Music)."""
 
     def __init__(
         self,

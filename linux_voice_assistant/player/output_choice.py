@@ -1,4 +1,4 @@
-"""Choice of the output devices in Home Assistant (selects *Audio Output Device* and *Music Output Device*).
+"""Choice of the output devices in Home Assistant (selects *Output Device Default* and *Output Device Music*).
 
 The selects offer the devices mpv reports for the sound server, by the same names that ``--list-output-devices`` prints
 and ``--audio-output-device`` / ``--music-output-device`` accept (``pulse``, ``pulse/<sink>``). The music select also
@@ -17,7 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 SOUND_SERVER_DRIVERS = ("pulse", "pipewire")
 """mpv drivers that play through PulseAudio/PipeWire. Only their devices are offered in Home Assistant."""
 
-FOLLOW_AUDIO_OUTPUT = "Same as Audio Output Device"
+FOLLOW_AUDIO_OUTPUT = "Same as Output Device Default"
 """Option of the music select (and its stored value): the music player uses the device of the assistant sounds."""
 
 

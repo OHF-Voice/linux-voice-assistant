@@ -120,9 +120,9 @@ class LightRegistration:
 @dataclass
 class Preferences:
     active_wake_words: List[Union[WakeWordSelection, str, None]] = field(default_factory=list)  # a plain string is a value of an older version, see migrations.py
-    # mpv output device chosen in Home Assistant (Audio Output Device), None = none chosen. Not used while --audio-output-device names a device (pulse/...).
+    # mpv output device chosen in Home Assistant (Output Device Default), None = none chosen. Not used while --audio-output-device names a device (pulse/...).
     audio_output_device: Optional[str] = None
-    # Choice of the Music Output Device select (a device or "Same as Audio Output Device"), None = none chosen. Not used while --music-output-device names a device.
+    # Choice of the Output Device Music select (a device or "Same as Output Device Default"), None = none chosen. Not used while --music-output-device names a device.
     music_output_device: Optional[str] = None
     volume: Optional[float] = None
     thinking_sound: int = 0  # 0 = disabled, 1 = enabled
@@ -213,17 +213,17 @@ class ServerState:
     sendspin_player: "Optional[SendspinPlayer]" = None
 
     continue_conversation_sound: str = ""
-    # mpv output device the players use now, shown by the Audio Output Device select.
+    # mpv output device the players use now, shown by the Output Device Default select.
     audio_output_device: str = "pulse"
-    # Value of --audio-output-device, always offered by the Audio Output Device select.
+    # Value of --audio-output-device, always offered by the Output Device Default select.
     configured_audio_output_device: str = "pulse"
     # Output devices mpv reported last, None if it did not report them.
     output_devices: "Optional[List[OutputDevice]]" = None
     # Reads the output devices again (blocking, run in a thread), None to keep the list of the start.
     output_device_lister: "Optional[Callable[[], OutputDeviceList]]" = None
-    # Choice the music player uses now, a device or FOLLOW_AUDIO_OUTPUT. Shown by the Music Output Device select.
+    # Choice the music player uses now, a device or FOLLOW_AUDIO_OUTPUT. Shown by the Output Device Music select.
     music_output_device: str = FOLLOW_AUDIO_OUTPUT
-    # Value of --music-output-device, None if not set. Always offered by the Music Output Device select.
+    # Value of --music-output-device, None if not set. Always offered by the Output Device Music select.
     configured_music_output_device: Optional[str] = None
     audio_output_device_entity: "Optional[OutputDeviceSelectEntity]" = None
     music_output_device_entity: "Optional[OutputDeviceSelectEntity]" = None
@@ -422,7 +422,7 @@ class ServerState:
     def persist_audio_output_device(self, device: str) -> None:
         """
         Set and store the output device chosen in Home Assistant.
-        :param device: mpv device name, as offered by the Audio Output Device select.
+        :param device: mpv device name, as offered by the Output Device Default select.
         """
         if self.audio_output_device == device and self.preferences.audio_output_device == device:
             return
@@ -434,7 +434,7 @@ class ServerState:
 
     def persist_music_output_device(self, choice: str) -> None:
         """
-        Set and store the choice of the Music Output Device select.
+        Set and store the choice of the Output Device Music select.
         :param choice: mpv device name or ``FOLLOW_AUDIO_OUTPUT``, as offered by the select.
         """
         if self.music_output_device == choice and self.preferences.music_output_device == choice:

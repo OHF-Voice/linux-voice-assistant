@@ -1,4 +1,4 @@
-"""Selects *Audio Output Device* and *Music Output Device* in Home Assistant.
+"""Selects *Output Device Default* and *Output Device Music* in Home Assistant.
 
 Creates the two selects, switches the players when a device is chosen, stores the choice and refreshes the offered
 devices. The decisions are made by :py:mod:`.output_choice`; this module carries them out, so the satellite only
@@ -29,8 +29,8 @@ def attach_output_device_selects(state: "ServerState", server: "APIServer") -> N
         state,
         server,
         state.audio_output_device_entity,
-        name="Audio Output Device",
-        object_id="audio_output_device",
+        name="Output Device Default",
+        object_id="output_device_default",
         icon="mdi:speaker",
         get_value=lambda: state.audio_output_device,
         set_value=lambda choice: set_audio_output_device(state, choice),
@@ -40,8 +40,8 @@ def attach_output_device_selects(state: "ServerState", server: "APIServer") -> N
         state,
         server,
         state.music_output_device_entity,
-        name="Music Output Device",
-        object_id="music_output_device",
+        name="Output Device Music",
+        object_id="output_device_music",
         icon="mdi:music",
         get_value=lambda: state.music_output_device,
         set_value=lambda choice: set_music_output_device(state, choice),
@@ -53,7 +53,7 @@ def set_audio_output_device(state: "ServerState", choice: str) -> None:
     """
     Switch the assistant player, the alarm player and a music player that follows them to the chosen device, and store it.
     :param state: Shared server state.
-    :param choice: mpv device name as offered by the Audio Output Device select.
+    :param choice: mpv device name as offered by the Output Device Default select.
     """
     device = output_device_to_switch_to(choice, _offered_audio(state), state.audio_output_device)
     if device is None:
@@ -72,7 +72,7 @@ def set_music_output_device(state: "ServerState", choice: str) -> None:
     """
     Switch the music player to the chosen device (or to the device of the assistant sounds) and store the choice.
     :param state: Shared server state.
-    :param choice: Option of the Music Output Device select, a device name or ``FOLLOW_AUDIO_OUTPUT``.
+    :param choice: Option of the Output Device Music select, a device name or ``FOLLOW_AUDIO_OUTPUT``.
 
     The music player is only switched if the device it plays on changes. What it plays moves along and keeps playing.
     """

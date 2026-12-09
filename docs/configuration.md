@@ -40,8 +40,8 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-three-audio-channels) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
-| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm. A device name (`pulse/...`) wins over the device chosen in the [Audio Output Device](#audio-output-device) select at every start, a bare driver name such as `pulse` does not | `pulse` |
-| `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device). A device name (`pulse/...`) wins over the choice in the [Music Output Device](#music-output-device) select at every start, a bare driver name such as `pulse` does not | `--audio-output-device` |
+| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm. A device name (`pulse/...`) wins over the device chosen in the [Output Device Default](#audio-output-device) select at every start, a bare driver name such as `pulse` does not | `pulse` |
+| `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device). A device name (`pulse/...`) wins over the choice in the [Output Device Music](#music-output-device) select at every start, a bare driver name such as `pulse` does not | `--audio-output-device` |
 | `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
 | `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
@@ -231,26 +231,26 @@ All of them share one volume. The slider changes all of them at once, and the va
 </details>
 
 <details id="audio-output-device">
-<summary><b>Audio Output Device</b> – Select: choose the PulseAudio/PipeWire output of the satellite</summary>
+<summary><b>Output Device Default</b> – Select: choose the PulseAudio/PipeWire output of the satellite</summary>
 
 Matching parameters: `--audio-output-device`<br>
 Matching environment variables: `AUDIO_OUTPUT_DEVICE`
 
-The **Audio Output Device** select lists the outputs of the sound server by the names that `--list-output-devices` prints: `pulse` (the default output of the sound server) and every `pulse/...` device, for example local speakers, USB sound cards, Bluetooth speakers connected by the system or AirPlay speakers. LVA reads the list at startup and again whenever Home Assistant connects; a device added later appears after the next reconnect at the latest.
+The **Output Device Default** select lists the outputs of the sound server by the names that `--list-output-devices` prints: `pulse` (the default output of the sound server) and every `pulse/...` device, for example local speakers, USB sound cards, Bluetooth speakers connected by the system or AirPlay speakers. LVA reads the list at startup and again whenever Home Assistant connects; a device added later appears after the next reconnect at the latest.
 
-Choosing a device moves the assistant sounds, the timer sound and the music to that device. The music only moves along while the [Music Output Device](#music-output-device) select is set to `Same as Audio Output Device`. `pulse` returns to the default output of the sound server. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--audio-output-device` until the device is back.
+Choosing a device moves the assistant sounds, the timer sound and the music to that device. The music only moves along while the [Output Device Music](#music-output-device) select is set to `Same as Output Device Default`. `pulse` returns to the default output of the sound server. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--audio-output-device` until the device is back.
 
 If `--audio-output-device` / `AUDIO_OUTPUT_DEVICE` names a device (for example `pulse/alsa_output.usb`), that device is used on every start and the select shows it. A choice in Home Assistant then applies until the next restart. With the default `pulse` the stored choice is used.
 
 </details>
 
 <details id="music-output-device">
-<summary><b>Music Output Device</b> – Select: choose the output of the music player</summary>
+<summary><b>Output Device Music</b> – Select: choose the output of the music player</summary>
 
 Matching parameters: `--music-output-device`<br>
 Matching environment variables: `MUSIC_OUTPUT_DEVICE`
 
-The **Music Output Device** select chooses where the music of the satellite plays. `Same as Audio Output Device` (the default) plays it where the assistant sounds play. The other options are the same devices as in the [Audio Output Device](#audio-output-device) select.
+The **Output Device Music** select chooses where the music of the satellite plays. `Same as Output Device Default` (the default) plays it where the assistant sounds play. The other options are the same devices as in the [Output Device Default](#audio-output-device) select.
 
 Choosing a device moves the music to that device, it keeps playing; the assistant sounds and the timer sound stay where they are. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--music-output-device` (or the audio output) until the device is back.
 

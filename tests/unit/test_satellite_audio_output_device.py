@@ -1,4 +1,4 @@
-"""Tests for the Audio Output Device and Music Output Device selects of the satellite."""
+"""Tests for the Output Device Default and Output Device Music selects of the satellite."""
 
 import asyncio
 import json
@@ -66,8 +66,8 @@ def test_entity_lists_the_sound_server_devices_and_the_active_one(tmp_path):
     listed = [msg for msg in entity.handle_message(ListEntitiesRequest()) if isinstance(msg, ListEntitiesSelectResponse)]
     states = list(entity.handle_message(SubscribeHomeAssistantStatesRequest()))
 
-    assert listed[0].object_id == "audio_output_device"
-    assert listed[0].name == "Audio Output Device"
+    assert listed[0].object_id == "output_device_default"
+    assert listed[0].name == "Output Device Default"
     assert list(listed[0].options) == OFFERED
     assert states == [SelectStateResponse(key=entity.key, state="pulse/alsa_output.usb")]
 
@@ -177,7 +177,7 @@ async def test_connection_starts_a_refresh(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Music Output Device
+# Output Device Music
 # ---------------------------------------------------------------------------
 
 
@@ -188,8 +188,8 @@ def test_music_select_follows_the_audio_output_by_default(tmp_path):
     listed = [msg for msg in entity.handle_message(ListEntitiesRequest()) if isinstance(msg, ListEntitiesSelectResponse)]
     states = list(entity.handle_message(SubscribeHomeAssistantStatesRequest()))
 
-    assert listed[0].object_id == "music_output_device"
-    assert listed[0].name == "Music Output Device"
+    assert listed[0].object_id == "output_device_music"
+    assert listed[0].name == "Output Device Music"
     assert list(listed[0].options) == [FOLLOW_AUDIO_OUTPUT, *OFFERED]
     assert states == [SelectStateResponse(key=entity.key, state=FOLLOW_AUDIO_OUTPUT)]
     assert satellite.state.entities.index(entity) == satellite.state.entities.index(satellite.state.audio_output_device_entity) + 1
