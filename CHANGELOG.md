@@ -1,3 +1,56 @@
+<a id="v2.2.0"></a>
+# [v2.2.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.2.0) - 2026-12-09
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Breaking Changes 🛠
+* Bind the peripheral API to 127.0.0.1 by default by [@florian-asche](https://github.com/florian-asche) in [#717](https://github.com/OHF-Voice/linux-voice-assistant/pull/717)
+* Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end by [@florian-asche](https://github.com/florian-asche) in [#729](https://github.com/OHF-Voice/linux-voice-assistant/pull/729)
+### Exciting New Features 🎉
+* 2nd-Wake-Word Verification: Send the audio before a wake word so Home Assistant can verify it by [@omaramin-2000](https://github.com/omaramin-2000) in [#549](https://github.com/OHF-Voice/linux-voice-assistant/pull/549)
+* Track the peripheral status in the peripheral API version 2 by [@florian-asche](https://github.com/florian-asche) in [#724](https://github.com/OHF-Voice/linux-voice-assistant/pull/724)
+* Derive the version from the Git tags with setuptools-scm by [@florian-asche](https://github.com/florian-asche) in [#725](https://github.com/OHF-Voice/linux-voice-assistant/pull/725)
+* Expose the Timer ringing switch in Home Assistant by [@omaramin-2000](https://github.com/omaramin-2000) in [#713](https://github.com/OHF-Voice/linux-voice-assistant/pull/713)
+### Other Changes
+* Let the Sendspin status loop decide whether the player is connected by [@florian-asche](https://github.com/florian-asche) in [#718](https://github.com/OHF-Voice/linux-voice-assistant/pull/718)
+* Fix the changelog workflow failing on root-owned git files by [@florian-asche](https://github.com/florian-asche) in [#708](https://github.com/OHF-Voice/linux-voice-assistant/pull/708)
+* Accept wrapped checkbox lines in the PR type check by [@Jane0899](https://github.com/Jane0899) in [#710](https://github.com/OHF-Voice/linux-voice-assistant/pull/710)
+* Bump aioesphomeapi from 46.31.0 to 46.33.0 by [@dependabot](https://github.com/dependabot)[bot] in [#711](https://github.com/OHF-Voice/linux-voice-assistant/pull/711)
+* Raise the end-to-end job timeout to 40 minutes by [@florian-asche](https://github.com/florian-asche) in [#714](https://github.com/OHF-Voice/linux-voice-assistant/pull/714)
+* Warn when the peripheral API binds to a non-loopback address by [@sappafrancesco](https://github.com/sappafrancesco) in [#420](https://github.com/OHF-Voice/linux-voice-assistant/pull/420)
+* Read the mpv output device list with a time limit and debug logs by [@florian-asche](https://github.com/florian-asche) in [#719](https://github.com/OHF-Voice/linux-voice-assistant/pull/719)
+* Keep the satellite slot when a secondary connection drops by [@luca180a](https://github.com/luca180a) in [#427](https://github.com/OHF-Voice/linux-voice-assistant/pull/427)
+* Bump websockets from 12 to 17.4 by [@dependabot](https://github.com/dependabot)[bot] in [#535](https://github.com/OHF-Voice/linux-voice-assistant/pull/535)
+* Replace the peripheral startup wait with a status handshake by [@florian-asche](https://github.com/florian-asche) in [#720](https://github.com/OHF-Voice/linux-voice-assistant/pull/720)
+* Report the peripheral status in the example peripherals and the web console by [@florian-asche](https://github.com/florian-asche) in [#721](https://github.com/OHF-Voice/linux-voice-assistant/pull/721)
+* Prefix the VS Code task labels with LVA by [@florian-asche](https://github.com/florian-asche) in [#728](https://github.com/OHF-Voice/linux-voice-assistant/pull/728)
+* Move the voice pipeline out of the satellite into its own package by [@florian-asche](https://github.com/florian-asche) in [#730](https://github.com/OHF-Voice/linux-voice-assistant/pull/730)
+* Note the Voice Support bug of Home Assistant stable in the README by [@florian-asche](https://github.com/florian-asche) in [#706](https://github.com/OHF-Voice/linux-voice-assistant/pull/706)
+* Rename files inside the wake word folder by [@omaramin-2000](https://github.com/omaramin-2000) in [#731](https://github.com/OHF-Voice/linux-voice-assistant/pull/731)
+* Add an overview picture to the README by [@florian-asche](https://github.com/florian-asche) in [#740](https://github.com/OHF-Voice/linux-voice-assistant/pull/740)
+* Use a lowercase image name in the release workflow by [@florian-asche](https://github.com/florian-asche) in [#741](https://github.com/OHF-Voice/linux-voice-assistant/pull/741)
+
+## New Contributors
+* [@Jane0899](https://github.com/Jane0899) made their first contribution in [#710](https://github.com/OHF-Voice/linux-voice-assistant/pull/710)
+* [@sappafrancesco](https://github.com/sappafrancesco) made their first contribution in [#420](https://github.com/OHF-Voice/linux-voice-assistant/pull/420)
+* [@luca180a](https://github.com/luca180a) made their first contribution in [#427](https://github.com/OHF-Voice/linux-voice-assistant/pull/427)
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.1...v2.2.0
+
+
+## Breaking change migration
+
+#### [#729](https://github.com/OHF-Voice/linux-voice-assistant/issues/729) Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end
+
+The option `--start-listening-sound` (environment variable `START_LISTENING_SOUND`) is removed. LVA still starts with it, but ignores it and logs a warning. A conversation started by a peripheral button now plays the wake sound, like a wake word. To change that sound, set `--wakeup-sound` (`WAKEUP_SOUND`); it applies to the wake word and the button alike. You can remove `START_LISTENING_SOUND` from your `.env` or systemd unit.
+
+All migration notes: [breaking_change.md](https://github.com/OHF-Voice/linux-voice-assistant/blob/v2.2.0/breaking_change.md)
+
+
+[Changes][v2.2.0]
+
+
 <a id="v2.1.1"></a>
 # [v2.1.1](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.1.1) - 2026-12-07
 
@@ -663,6 +716,7 @@ Initial release
 [Changes][v1.0.0]
 
 
+[v2.2.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.1...v2.2.0
 [v2.1.1]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.0...v2.1.1
 [v2.1.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
 [v2.0.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v1.1.18...v2.0.0
