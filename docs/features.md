@@ -123,7 +123,7 @@ LVA detects the wake word on the device. With this feature Home Assistant checks
 
 - **No wake sound.** Say the wake word and the command in one go. `--listen-during-wake-sound` has no effect.
 - Music is ducked only once Home Assistant has accepted the wake word. Without LEDs or other peripherals nothing shows you that the wake word was detected.
-- If Home Assistant does not answer within 2 s, LVA stops the conversation.
+- If Home Assistant does not answer within 2 s, LVA stops the conversation. `WAKE_WORD_VERIFICATION_TIMEOUT` (`--wake-word-verification-timeout`) changes this time, see [Parameter overview](configuration.md#parameter-overview).
 - A button press, follow-up questions and announcements work as before.
 
 All details are in [behavior.md](behavior.md#wake-word-verification-by-home-assistant).
