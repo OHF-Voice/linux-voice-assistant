@@ -2,7 +2,7 @@
 
 What users have to change when updating. Entries are added automatically when a pull request labelled `breaking-change` is merged, newest first, and grouped under the release that shipped them.
 
-## Unreleased
+## v2.2.1 (2026-12-10)
 
 ### #752 Revert "Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end"
 
