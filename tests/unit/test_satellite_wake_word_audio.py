@@ -135,9 +135,6 @@ class TestPipelineSelection:
     def test_second_verification_without_request_runs_standard(self, tmp_path):
         assert isinstance(verifying_satellite(tmp_path, flags=VoiceAssistantSubscriptionFlag.API_AUDIO).pipeline, StandardPipeline)
 
-    def test_incubator_runs_standard(self, tmp_path):
-        assert isinstance(verifying_satellite(tmp_path, choice="incubator").pipeline, StandardPipeline)
-
     def test_choosing_standard_changes_the_pipeline(self, tmp_path):
         sat = verifying_satellite(tmp_path)
         assert isinstance(sat.pipeline, WakeWordVerificationPipeline)
@@ -261,15 +258,6 @@ class TestVoicePipelineSelect:
         assert answer == [SelectStateResponse(key=entity.key, state="Standard")]
         assert "Unknown voice pipeline 'Turbo' chosen in Home Assistant, keeping standard" in caplog.text
 
-    def test_choosing_incubator_warns(self, tmp_path, caplog):
-        sat = make_satellite(tmp_path)
-
-        with caplog.at_level(logging.WARNING):
-            choose(sat, "Incubator")
-
-        assert sat.state.voice_pipeline == "incubator"
-        assert "Voice pipeline 'incubator' is not implemented yet, the standard pipeline runs instead" in caplog.text
-
     def test_reconnect_reuses_the_entities(self, tmp_path):
         sat = make_satellite(tmp_path)
         select = sat.state.voice_pipeline_entity
@@ -309,22 +297,6 @@ class TestActiveVoicePipelineSensor:
         entity = sat.state.active_voice_pipeline_entity
 
         assert list(entity.handle_message(SubscribeHomeAssistantStatesRequest())) == [TextSensorStateResponse(key=entity.key, state="Second-verification")]
-
-    def test_shows_the_error_for_the_incubator(self, tmp_path):
-        sat = verifying_satellite(tmp_path, choice="incubator")
-        entity = sat.state.active_voice_pipeline_entity
-
-        assert entity.state_message() == TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")
-        assert isinstance(sat.pipeline, StandardPipeline)
-
-    def test_choosing_incubator_sends_the_error(self, tmp_path):
-        sat = make_satellite(tmp_path)
-        sat.state.broadcast = MagicMock()
-
-        choose(sat, "Incubator")
-
-        entity = sat.state.active_voice_pipeline_entity
-        sat.state.broadcast.assert_called_with([TextSensorStateResponse(key=entity.key, state="ERROR (fallback to standard enabled)")])
 
     def test_change_is_sent_to_home_assistant(self, tmp_path):
         sat = make_satellite(tmp_path)
