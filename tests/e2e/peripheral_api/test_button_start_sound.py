@@ -6,7 +6,7 @@ See "Starting by button" in docs/behavior.md. Both sounds are replaced by marker
 import asyncio
 from pathlib import Path
 
-from ..audio import PROBE_TONE_HZ, TTS_TONE_HZ, SpeakerRecorder, has_sound, has_tone, play_into_mic
+from ..audio import PROBE_TONE_HZ, TTS_TONE_HZ, SpeakerRecorder, has_tone, play_into_mic
 from ..conftest import FIXTURES_DIR, SETTLE_SECONDS
 from ..fake_ha import FixtureServer
 from ..instances import home_assistant_of, running_lva
@@ -79,8 +79,8 @@ async def test_conversation_started_by_home_assistant_does_not_play_the_button_s
             ha.run_pipeline("never mind", None, None)
 
 
-async def test_button_start_plays_no_sound_while_home_assistant_verifies_wake_words(tmp_path: Path, speaker: SpeakerRecorder) -> None:
-    """In the Second-verification pipeline a button start listens at once and plays nothing."""
+async def test_button_start_plays_its_sound_while_home_assistant_verifies_wake_words(tmp_path: Path, speaker: SpeakerRecorder) -> None:
+    """In the Second-verification pipeline a button start plays the start-listening sound and sends no wake word audio."""
     args = ["--voice-pipeline", "second_verification", "--start-listening-sound", str(FIXTURES_DIR / "probe_tone.wav"), "--sendspin-control-dir", str(tmp_path / "no-sendspin")]
     with running_lva(tmp_path, "verification-button-sound", args) as lva:
         ha = VerifyingHomeAssistant()
@@ -96,8 +96,7 @@ async def test_button_start_plays_no_sound_while_home_assistant_verifies_wake_wo
             start = await ha.wait_for_start(1, timeout=10)
             assert not start.wake_word_phrase
             assert ha.wake_word_audios[-1] is None
-            await asyncio.sleep(2.0)
-            assert not has_sound(speaker.samples_since(speaker_mark)), "a button start played a sound"
+            assert await speaker.wait_for_tone(speaker_mark, BUTTON_SOUND_TONE_HZ, timeout=5), "the start-listening sound was not played"
             ha.run_pipeline("never mind", None, None)
         finally:
             await peripheral.disconnect()

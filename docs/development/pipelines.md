@@ -87,7 +87,7 @@ sequenceDiagram
 
 Notes on the flow:
 
-- **Who starts a run.** The wake word (audio thread), a button press (`start_listening` command from a peripheral), or a follow-up conversation after a reply. Home Assistant decides when speech ends (voice activity detection) and ends the streaming with `STT_VAD_END` or `STT_END`. In the Second-verification pipeline a wake word starts differently, and a button press plays no sound and starts at once; a follow-up starts as in the standard pipeline.
+- **Who starts a run.** The wake word (audio thread), a button press (`start_listening` command from a peripheral), or a follow-up conversation after a reply. Home Assistant decides when speech ends (voice activity detection) and ends the streaming with `STT_VAD_END` or `STT_END`. Only a wake word starts differently in the Second-verification pipeline; a button press and a follow-up start as in the standard pipeline.
 - **Order in the Second-verification pipeline.** Home Assistant may send `RUN_START` before its verdict; the diagram shows the verdict first for readability. A rejected or timed out run ends there, the events Home Assistant still sends for it are ignored.
 - **Early speech.** With `INTENT_PROGRESS` carrying `tts_start_streaming`, LVA starts playing the reply before `TTS_END`. Playback of the same reply is only started once.
 - **No spoken reply.** If `RUN_END` arrives without any TTS playback, LVA finishes immediately and may play the pipeline ended sound.

@@ -202,21 +202,18 @@ class TestVerifiedStart:
 
         pipeline.state.tts_player.play.assert_called_once()
 
-    def test_button_start_listens_at_once_without_sound(self, tmp_path, caplog):
+    def test_button_starts_as_the_standard_pipeline(self, tmp_path):
         pipeline = make_pipeline(tmp_path)
         pipeline.handle_audio(DATA, DATA2)
 
-        with caplog.at_level(logging.DEBUG), patch("linux_voice_assistant.pipeline.wake_word_verification.has_active_wake_word", return_value=True):
+        with patch("linux_voice_assistant.pipeline.wake_word_verification.has_active_wake_word", return_value=True):
             pipeline.start_listening()
 
-        pipeline.state.tts_player.play.assert_not_called()
+        pipeline.state.tts_player.play.assert_called_once()
         pipeline.duck.assert_called_once_with()
-        assert sent(pipeline)[0].start
-        assert sent(pipeline)[0].wake_word_phrase == ""
-        assert "Button start without sound, Home Assistant verifies wake words" in caplog.text
 
     def test_button_start_waits_for_the_start_listening_sound_with_listen_during_wake_sound(self, tmp_path):
-        pipeline = make_pipeline(tmp_path, wanted=False)
+        pipeline = make_pipeline(tmp_path)
         pipeline.state.listen_during_wake_sound = True
 
         with patch("linux_voice_assistant.pipeline.wake_word_verification.has_active_wake_word", return_value=True):
