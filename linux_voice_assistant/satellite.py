@@ -66,7 +66,7 @@ from .models import ServerState
 from .network import describe_peer
 from .peripheral_api import LVAEvent
 from .pipeline import StandardPipeline, VoicePipeline
-from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline, warn_if_placeholder
+from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline
 from .pipeline.wake_word_verification import WakeWordVerificationPipeline
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word.detection import stored_slot_sensitivities
@@ -678,7 +678,6 @@ class VoiceSatelliteProtocol(APIServer):
             _LOGGER.warning("Unknown voice pipeline '%s' chosen in Home Assistant, keeping %s", name, self.state.voice_pipeline)
             return False
         _LOGGER.debug("Voice pipeline %s chosen in Home Assistant", choice.value)
-        warn_if_placeholder(choice)
         self.state.voice_pipeline = choice.value
         self.state.preferences.voice_pipeline = choice.value
         self.state.preferences.save(self.state.preferences_path)
@@ -1207,9 +1206,7 @@ class VoiceSatelliteProtocol(APIServer):
             if label == self._reported_active_pipeline:
                 return
             self._reported_active_pipeline = label
-        if label == FALLBACK_LABEL and self._chosen_pipeline() == PipelineChoice.INCUBATOR:
-            _LOGGER.debug("Active voice pipeline: %s, incubator is not implemented yet", label)
-        elif label == FALLBACK_LABEL:
+        if label == FALLBACK_LABEL:
             _LOGGER.warning(
                 "Voice pipeline %s is chosen, but Home Assistant does not ask for wake word audio (flags %s, output only %s): the standard pipeline runs",
                 self.state.voice_pipeline,

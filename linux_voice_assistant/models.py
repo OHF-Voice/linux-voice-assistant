@@ -126,7 +126,7 @@ class Preferences:
     thinking_sound: int = 0  # 0 = disabled, 1 = enabled
     button_controls_locked: int = 0  # 0 = buttons enabled (default), 1 = buttons locked
     muted: int = 0  # 0 = microphone active (default), 1 = muted
-    voice_pipeline: str = "standard"  # standard (default), second_verification or incubator, see pipeline/choice.py
+    voice_pipeline: str = "standard"  # standard (default) or second_verification, see pipeline/choice.py
     wake_word_1_sensitivity: Optional[float] = None
     wake_word_2_sensitivity: Optional[float] = None
     stop_word_sensitivity: Optional[float] = None

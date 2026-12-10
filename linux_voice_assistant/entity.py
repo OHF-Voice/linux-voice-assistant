@@ -683,7 +683,7 @@ class TimerRingingSwitchEntity(ESPHomeEntity):
 
 
 class VoicePipelineSelectEntity(ESPHomeEntity):
-    """Select "Voice pipeline": which voice pipeline LVA uses (Standard, Second-verification, Incubator), see ``pipeline/choice.py``."""
+    """Select "Voice pipeline": which voice pipeline LVA uses (Standard, Second-verification), see ``pipeline/choice.py``."""
 
     def __init__(
         self,
