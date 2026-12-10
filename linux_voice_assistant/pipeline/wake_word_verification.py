@@ -310,7 +310,7 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
         """
         Start the voice pipeline from a button press, like :meth:`wakeup` but without a wake word phrase.
 
-        Plays the wake sound and starts listening like a wake word does, also with ``--listen-during-wake-sound``.
+        Plays the start-listening sound before listening; ``--listen-during-wake-sound`` applies only to wake-word detections.
         Also stops a ringing timer. Ignored while muted, without an active wake word or while a pipeline runs.
         """
         if self.state.muted:
@@ -554,20 +554,21 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
 
     def _begin_conversation(self, wake_word_phrase: str) -> None:
         """
-        Duck, stop a ringing timer, play the wake sound and start listening, during or after the sound (``--listen-during-wake-sound``).
+        Duck, stop a ringing timer, play the wake or start-listening sound and start listening. The option to listen during the sound applies only to wake-word detections.
         :param wake_word_phrase: Name of the wake word that started the conversation, empty for a button start.
         """
         self._wake_word_phrase = wake_word_phrase
         self.duck()
         self.state.timer_alarm.stop_ringing(report_idle=False)
-        if self.state.listen_during_wake_sound:
+        sound = self.state.wakeup_sound if wake_word_phrase else self.state.start_listening_sound
+        if wake_word_phrase and self.state.listen_during_wake_sound:
             _LOGGER.debug("Starting audio streaming immediately (listen_during_wake_sound enabled)")
-            self.state.tts_player.play(self.state.wakeup_sound)
+            self.state.tts_player.play(sound)
             self._start_audio_streaming(wake_word_phrase)
         else:
             self._listening_pending = True
             self.state.tts_player.play(
-                self.state.wakeup_sound,
+                sound,
                 done_callback=lambda: self._on_wakeup_sound_finished(wake_word_phrase),
             )
 
