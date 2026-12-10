@@ -106,6 +106,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self._sendspin_volume_guard_until = 0.0
         self._sendspin_ignore_until = 0.0
         self._announcing = False
+        self._announcement_id = 0
         self._ducked_music = False
         self._ducked_sendspin = False
         self._on_volume_changed = on_volume_changed
@@ -133,7 +134,8 @@ class MediaPlayerEntity(ESPHomeEntity):
     ) -> Iterable[message.Message]:
         if announcement:
             self._log.debug("PLAY: announcement true")
-            self.announce_player.play(url, done_callback=self._begin_announcement(done_callback))
+            # The announce player is shared with the voice replies, which can replace the announcement
+            self.announce_player.play(url, done_callback=self._begin_announcement(done_callback), done_on_supersede=True)
         else:
             self._log.debug("PLAY: announcement false")
             self._stop_sendspin_for_music()
@@ -374,6 +376,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         :return: The callback, extended to restore the volume and the state when the announcement is over.
         """
         self._announcing = True
+        self._announcement_id += 1
+        announcement_id = self._announcement_id
         self._ducked_music = self.music_player.is_playing and not self.music_player.is_paused
         self._log.debug("Announcement starts (music playing: %s, paused: %s, Sendspin: %s)", self.music_player.is_playing, self.music_player.is_paused, self._sendspin_state)
         if self._ducked_music:
@@ -383,10 +387,11 @@ class MediaPlayerEntity(ESPHomeEntity):
             self.sendspin_player.duck(owner="media_announcement")
             self._ducked_sendspin = True
 
-        return lambda: call_all(self._announcement_finished, done_callback)
+        return lambda: call_all(lambda: self._announcement_finished(announcement_id), done_callback)
 
-    def _announcement_finished(self) -> None:
-        if not self._announcing:
+    def _announcement_finished(self, announcement_id: int) -> None:
+        # A replaced announcement ends after the next one started, which owns the state now
+        if not self._announcing or announcement_id != self._announcement_id:
             return
 
         self._announcing = False
