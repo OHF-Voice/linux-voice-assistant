@@ -266,6 +266,8 @@ class ServerState:
     thinking_sound_enabled: bool = False
     # Select "Voice pipeline": the chosen pipeline (a PipelineChoice value), see pipeline/choice.py
     voice_pipeline: str = "standard"
+    # --wake-word-verification-timeout: seconds to wait for Home Assistant to accept or reject a wake word
+    wake_word_verification_timeout: float = 2.0
     continue_conversation_sound_enabled: bool = False
     button_controls_locked: bool = False
     output_only: bool = False
