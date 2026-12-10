@@ -219,11 +219,10 @@ LVA has several voice pipelines, each runs a whole conversation in its own way (
 | --- | --- | --- |
 | **Standard** (default) | `standard` | The standard pipeline: wake sound, then listening. |
 | **Second-verification** | `second_verification` | The wake word verification pipeline while Home Assistant asks for wake word audio (Voice support app): LVA sends the audio from before each detected wake word, Home Assistant can reject false detections, and no wake sound plays. While Home Assistant does not ask for it (the Voice support integration is not set up, an active wake word is unknown to it, or LVA runs with `--output-only`), the standard pipeline runs. |
-| **Incubator** | `incubator` | A placeholder for the voice incubator, not implemented yet. The standard pipeline runs, LVA logs a warning and the sensor *Active voice pipeline* shows the error below. |
 
-All options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
+Both options are always offered. The value `incubator` of `--voice-pipeline` is a placeholder that is not offered in the select: LVA logs a warning and uses *Standard*. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
 
-The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead: always with *Incubator*, and with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
+The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead: with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
 
 </details>
 

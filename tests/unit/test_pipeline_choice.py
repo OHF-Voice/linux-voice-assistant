@@ -18,7 +18,7 @@ from linux_voice_assistant.pipeline.choice import (
 
 class TestOptions:
     def test_options_in_order(self):
-        assert pipeline_options() == ["Standard", "Second-verification", "Incubator"]
+        assert pipeline_options() == ["Standard", "Second-verification"]
 
     def test_values(self):
         assert [choice.value for choice in PipelineChoice] == ["standard", "second_verification", "incubator"]
@@ -51,11 +51,12 @@ class TestStoredChoice:
         assert choice == PipelineChoice.STANDARD
         assert "Unknown voice pipeline 'turbo' in the preferences, using standard" in caplog.text
 
-    def test_incubator_warns(self, caplog):
+    @pytest.mark.parametrize("stored, option", [("standard", "incubator"), ("incubator", None)])
+    def test_incubator_warns_and_becomes_standard(self, caplog, stored, option):
         with caplog.at_level(logging.WARNING):
-            choice = stored_pipeline_choice("standard", "incubator")
+            choice = stored_pipeline_choice(stored, option)
 
-        assert choice == PipelineChoice.INCUBATOR
+        assert choice == PipelineChoice.STANDARD
         assert "Voice pipeline 'incubator' is not implemented yet, the standard pipeline runs instead" in caplog.text
 
 
