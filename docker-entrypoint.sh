@@ -177,6 +177,10 @@ if [ -n "${VOICE_PIPELINE}" ]; then
   EXTRA_ARGS+=( "--voice-pipeline" "$VOICE_PIPELINE" )
 fi
 
+if [ -n "${WAKE_WORD_VERIFICATION_TIMEOUT}" ]; then
+  EXTRA_ARGS+=( "--wake-word-verification-timeout" "$WAKE_WORD_VERIFICATION_TIMEOUT" )
+fi
+
 if [ "$LISTEN_DURING_WAKE_SOUND" = "1" ]; then
   EXTRA_ARGS+=( "--listen-during-wake-sound" )
 fi
