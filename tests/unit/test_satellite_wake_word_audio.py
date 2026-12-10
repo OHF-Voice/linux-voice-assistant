@@ -232,7 +232,7 @@ class TestVoicePipelineSelect:
         assert entity in sat.state.entities
         assert isinstance(listed[0], ListEntitiesSelectResponse)
         assert listed[0].name == "Voice pipeline"
-        assert list(listed[0].options) == ["Standard", "Second-verification", "Incubator"]
+        assert list(listed[0].options) == ["Standard", "Second-verification"]
         assert listed[0].entity_category == EntityCategory.CONFIG
 
     def test_shows_the_stored_choice(self, tmp_path):

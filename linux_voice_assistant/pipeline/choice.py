@@ -43,8 +43,8 @@ _DISPLAY_NAMES = {
 
 
 def pipeline_options() -> List[str]:
-    """The options of the select "Voice pipeline", in the order Home Assistant shows them."""
-    return [choice.display_name for choice in PipelineChoice]
+    """The options of the select "Voice pipeline", in the order Home Assistant shows them. The Incubator placeholder is not offered."""
+    return [choice.display_name for choice in PipelineChoice if choice != PipelineChoice.INCUBATOR]
 
 
 def pipeline_choice_from_name(name: str) -> Optional[PipelineChoice]:
@@ -64,7 +64,7 @@ def stored_pipeline_choice(stored: str, option: Optional[str]) -> PipelineChoice
     The choice at startup.
     :param stored: The value stored in the preferences.
     :param option: ``--voice-pipeline``, None if it is not given.
-    :return: The option if given, otherwise the stored value; ``standard`` if the stored value is unknown.
+    :return: The option if given, otherwise the stored value; ``standard`` if the stored value is unknown or the choice is ``incubator``.
     """
     if option is not None:
         choice = PipelineChoice(option)
@@ -76,7 +76,8 @@ def stored_pipeline_choice(stored: str, option: Optional[str]) -> PipelineChoice
             found = PipelineChoice.STANDARD
         choice = found
     warn_if_placeholder(choice)
-    return choice
+    # The select does not offer the placeholder, so it must not be the stored choice
+    return PipelineChoice.STANDARD if choice == PipelineChoice.INCUBATOR else choice
 
 
 def running_pipeline(choice: PipelineChoice, wake_word_audio_requested: bool, output_only: bool) -> PipelineChoice:
