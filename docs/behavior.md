@@ -224,7 +224,7 @@ Triggered by a `media_player.play_media` call with `announce: true` on the LVA m
 | **Paused** (by you) | The announcement plays, the music stays paused. The media player reports `announcing` meanwhile and `paused` afterwards. |
 | **Not playing** | The announcement plays. The media player reports `announcing` meanwhile and `idle` afterwards. |
 
-A second announcement replaces the first one. A media player announcement asks for the ducking on its own, like a conversation, a ringing timer and a voice announcement do, so the music returns to full volume only when all of them are over. For example, a media player announcement that ends during a voice announcement does not end its ducking. A ringing timer is not affected by an announcement apart from the ducking of its alarm: it keeps ringing.
+A second announcement replaces the first one. The announcement also ends when something else plays on the assistant player before it is over, for example a spoken reply of a conversation: the media player then reports the state of the music again (`playing`, `paused` or `idle`) instead of staying `announcing`. A media player announcement asks for the ducking on its own, like a conversation, a ringing timer and a voice announcement do, so the music returns to full volume only when all of them are over. For example, a media player announcement that ends during a voice announcement does not end its ducking. A ringing timer is not affected by an announcement apart from the ducking of its alarm: it keeps ringing.
 
 ---
 
