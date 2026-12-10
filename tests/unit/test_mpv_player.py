@@ -1,5 +1,6 @@
 """Unit tests for MpvMediaPlayer."""
 
+import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -70,6 +71,17 @@ class TestInit:
 
 
 class TestPlay:
+    def test_dropped_callback_is_logged(self, caplog):
+        player = make_player()
+
+        def _tts_finished():
+            pass
+
+        player.play("http://example.com/one.mp3", done_callback=_tts_finished)
+        with caplog.at_level(logging.INFO):
+            player.play("http://example.com/two.mp3")
+        assert "Dropping done_callback _tts_finished of the replaced playback" in caplog.text
+
     def test_play_single_url_calls_lib_player(self):
         player = make_player()
         player.play("http://example.com/audio.mp3")

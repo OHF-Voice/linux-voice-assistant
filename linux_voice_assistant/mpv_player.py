@@ -73,6 +73,8 @@ class MpvMediaPlayer:
                 self._player.stop(for_replacement=True)
             if self._done_on_supersede:
                 superseded = self._done_callback
+            else:
+                self._log.info("Dropping done_callback %s of the replaced playback", getattr(self._done_callback, "__name__", self._done_callback))
             self._done_callback = None
 
         self._log.info("Playing %d URL(s): %s", len(urls), urls[0])

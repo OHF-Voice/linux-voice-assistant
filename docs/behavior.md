@@ -348,6 +348,7 @@ When muted:
 - The wake word and the stop word are disabled, and a button cannot start listening.
 - No microphone audio is sent to Home Assistant.
 - A running spoken reply or announcement is stopped and the mute sound (`--mute-sound`) plays.
+- **A running conversation ends.** Home Assistant may still finish the run it started before muting, but its spoken reply, the thinking sound and the pipeline ended sound are not played, and there is no follow-up question. When the run ends, the assistant is idle, so after unmuting the wake word works at once.
 - **Music keeps playing.** Mute concerns the voice assistant only.
 - **A ringing timer keeps ringing.** Its alarm has its own player, which muting does not stop. While muted, the stop word does not work, so stop it with a peripheral button.
 - Peripherals receive a `muted` event (for example to show a red LED).
