@@ -87,6 +87,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         on_volume_changed: Optional[Callable[[float], None]] = None,
         sendspin_player: Optional[SendspinPlayer] = None,
         system_volume: Optional[SystemVolume] = None,
+        sendspin_volume_sync: bool = True,
     ) -> None:
         ESPHomeEntity.__init__(self, server)
 
@@ -102,6 +103,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self.alarm_player = alarm_player
         self.sendspin_player = sendspin_player
         self.system_volume = system_volume
+        self.sendspin_volume_sync = sendspin_volume_sync
         self._sendspin_state = "idle"
         self._sendspin_volume_guard_until = 0.0
         self._sendspin_ignore_until = 0.0
@@ -358,9 +360,10 @@ class MediaPlayerEntity(ESPHomeEntity):
     def _syncs_sendspin_volume(self) -> bool:
         """
         Whether volume and mute are kept in step with the group of a Sendspin player. Not with a system volume: the player plays on the
-        sink whose volume is LVA's volume, so its group volume would lower it a second time.
+        sink whose volume is LVA's volume, so its group volume would lower it a second time. Not with ``--sendspin-volume-sync 0`` either:
+        the volume of LVA then stays apart from the music of the Sendspin player.
         """
-        if self.sendspin_player is None:
+        if self.sendspin_player is None or not self.sendspin_volume_sync:
             return False
         return self.system_volume is None
 
