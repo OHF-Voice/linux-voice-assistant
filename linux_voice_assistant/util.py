@@ -122,7 +122,6 @@ def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optio
     :param wake_word_dir: Value of the removed --wake-word-dir option, or None if it is not given.
     :param download_dir: Value of the removed --download-dir option, or None if it is not given.
     :param peripheral_startup_wait: Value of the removed --peripheral-startup-wait option, or None if it is not given.
-    :param start_listening_sound: Value of the removed --start-listening-sound option, or None if it is not given.
     """
     if wake_word_dir is not None:
         _LOGGER.warning(

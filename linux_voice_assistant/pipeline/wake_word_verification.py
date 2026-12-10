@@ -310,7 +310,8 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
         """
         Start the voice pipeline from a button press, like :meth:`wakeup` but without a wake word phrase.
 
-        Plays the wake sound before listening; ``--listen-during-wake-sound`` applies only to wake-word detections.
+        While Home Assistant verifies wake words, no sound plays and listening starts at once. Otherwise the start-listening sound plays
+        before listening; ``--listen-during-wake-sound`` applies only to wake-word detections.
         Also stops a ringing timer. Ignored while muted, without an active wake word or while a pipeline runs.
         """
         if self.state.muted:
@@ -554,20 +555,26 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
 
     def _begin_conversation(self, wake_word_phrase: str) -> None:
         """
-        Duck, stop a ringing timer, play the wake sound and start listening. The option to listen during the sound applies only to wake-word detections.
+        Duck, stop a ringing timer, play the wake or start-listening sound and start listening. The option to listen during the sound applies only to wake-word detections.
+        A button start while Home Assistant verifies wake words plays no sound.
         :param wake_word_phrase: Name of the wake word that started the conversation, empty for a button start.
         """
         self._wake_word_phrase = wake_word_phrase
         self.duck()
         self.state.timer_alarm.stop_ringing(report_idle=False)
+        if not wake_word_phrase and self._verification_wanted():
+            _LOGGER.debug("Button start without sound, Home Assistant verifies wake words")
+            self._start_audio_streaming(wake_word_phrase)
+            return
+        sound = self.state.wakeup_sound if wake_word_phrase else self.state.start_listening_sound
         if wake_word_phrase and self.state.listen_during_wake_sound:
             _LOGGER.debug("Starting audio streaming immediately (listen_during_wake_sound enabled)")
-            self.state.tts_player.play(self.state.wakeup_sound)
+            self.state.tts_player.play(sound)
             self._start_audio_streaming(wake_word_phrase)
         else:
             self._listening_pending = True
             self.state.tts_player.play(
-                self.state.wakeup_sound,
+                sound,
                 done_callback=lambda: self._on_wakeup_sound_finished(wake_word_phrase),
             )
 
