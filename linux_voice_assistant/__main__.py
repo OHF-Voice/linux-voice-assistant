@@ -17,6 +17,7 @@ from aioesphomeapi.api_pb2 import NumberStateResponse  # type: ignore  # pylint:
 from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
+from .ducking import startup_duck_volume_reduction
 from .encryption import encryption_key_path, read_or_create_encryption_key
 from .microphone import (
     MicrophoneActivity,
@@ -111,7 +112,17 @@ async def main() -> None:
         default="duck",
         choices=("duck", "pause"),
         help="What the music player does while the assistant talks, an announcement plays or a timer rings: "
-        "duck lowers the volume to 50 %%, pause pauses the music and resumes it afterwards (default: %(default)s)",
+        "duck lowers the volume by --duck-volume-reduction, pause pauses the music and resumes it afterwards (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--duck-volume-reduction",
+        type=int,
+        default=None,
+        choices=list(range(101)),
+        metavar="0-100",
+        help="Percent by which ducking lowers the music, the timer alarm and a Sendspin player (pulse and duck mode): 0 leaves the volume unchanged, "
+        "50 halves it, 100 silences it. Sets the number 'Duck volume reduction' on every start and stores it. "
+        "Not set: the stored value is kept (50 until changed in Home Assistant)",
     )
     parser.add_argument(
         "--enable-sendspin-bridge",
@@ -131,8 +142,8 @@ async def main() -> None:
         default="pulse",
         choices=("pulse", "stop", "duck"),
         help="What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: pulse lowers its sound stream "
-        "in PulseAudio/PipeWire to 50 %% (the Local Audio add-on passes this on to its Sendspin group), stop stops it and starts it again afterwards, duck lowers the volume of the whole "
-        "Sendspin group to 50 %% (default: %(default)s)",
+        "in PulseAudio/PipeWire by --duck-volume-reduction (the Local Audio add-on passes this on to its Sendspin group), stop stops it and starts it again afterwards, duck lowers "
+        "the volume of the whole Sendspin group by --duck-volume-reduction (default: %(default)s)",
     )
     parser.add_argument(
         "--list-output-devices",
@@ -555,6 +566,8 @@ async def main() -> None:
         preferences.thinking_sound = 1
 
     preferences.voice_pipeline = stored_pipeline_choice(preferences.voice_pipeline, args.voice_pipeline).value
+    duck_volume_reduction_stored = preferences.duck_volume_reduction is not None
+    preferences.duck_volume_reduction = startup_duck_volume_reduction(preferences.duck_volume_reduction, args.duck_volume_reduction)
 
     if args.mic_auto_gain or args.mic_noise_suppression:
         try:
@@ -622,10 +635,11 @@ async def main() -> None:
         wake_words=wake_models,
         active_wake_words=set(wake_word_slots),
         stop_word=stop_model,
-        music_player=MpvMediaPlayer(device=args.music_output_device or args.audio_output_device, name="music", duck_mode=args.mpv_player_duck_mode),
+        music_player=MpvMediaPlayer(device=args.music_output_device or args.audio_output_device, name="music"),
         tts_player=MpvMediaPlayer(device=args.audio_output_device, name="tts"),
         alarm_player=MpvMediaPlayer(device=args.audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
+        sendspin_stream_ducker=sendspin_stream_ducker,
         system_volume=create_system_volume(args.enable_volume_hardware_sync == 1, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
         wakeup_sound=args.wakeup_sound,
         start_listening_sound=args.start_listening_sound,
@@ -652,6 +666,9 @@ async def main() -> None:
         button_controls_locked=initial_button_controls_locked,
         muted=initial_muted,
         voice_pipeline=preferences.voice_pipeline,
+        duck_volume_reduction=preferences.duck_volume_reduction,
+        music_duck_mode=args.mpv_player_duck_mode,
+        sendspin_duck_mode=args.sendspin_player_duck_mode,
         remote_unmute_enabled=args.enable_remote_unmute == 1,
         mic_volume=preferences.mic_volume,
         mic_auto_gain=preferences.mic_auto_gain,
@@ -670,7 +687,15 @@ async def main() -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.voice_pipeline is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if (
+        args.enable_thinking_sound
+        or args.voice_pipeline is not None
+        or args.duck_volume_reduction is not None
+        or not duck_volume_reduction_stored
+        or args.mic_volume is not None
+        or args.mic_auto_gain
+        or args.mic_noise_suppression
+    ):
         state.preferences.save(state.preferences_path)
 
     apply_startup_volume(initial_volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
@@ -781,7 +806,7 @@ async def main() -> None:
             await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "starting"})
 
     countdown = loop.create_task(state.timer_alarm.run_countdown())
-    sendspin_stream_ducking = start_sendspin_bridge(state, sendspin_stream_ducker)
+    sendspin_stream_ducking = start_sendspin_bridge(state)
     system_volume_following = start_system_volume(state)
 
     endpoint = EsphomeEndpoint(

@@ -122,7 +122,7 @@ async def test_apply_ducks_only_sendspin_streams_and_reports_the_ducking():
     ducker = PulseStreamDucker("sendspin-cli")
     ducker._on_duck_changed = saved  # pylint: disable=protected-access
 
-    ducker.duck()
+    ducker.duck(0.5)
     await ducker._apply(pulse)  # pylint: disable=protected-access
     assert pulse.set_volumes == [(1, 0.4)]
     saved.assert_called_once_with(StreamDuck(original=0.8, ducked=0.4))
@@ -133,10 +133,33 @@ async def test_apply_ducks_only_sendspin_streams_and_reports_the_ducking():
     saved.assert_called_with(None)
 
 
+async def test_apply_lowers_the_stream_by_the_factor_given(caplog):
+    pulse = FakePulse([_sink_input(1, 0.8)])
+    ducker = PulseStreamDucker("sendspin-cli")
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
+        ducker.duck(0.25)
+
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.2)]
+    assert "Stream ducking of sendspin-cli requested" in caplog.text
+
+
+async def test_running_ducking_keeps_its_volume_when_the_factor_changes():
+    pulse = FakePulse([_sink_input(1, 0.8)])
+    ducker = PulseStreamDucker("sendspin-cli")
+    ducker.duck(0.5)
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+
+    ducker.duck(0.25)
+    pulse.sink_inputs.append(_sink_input(2, 0.8))
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.4), (2, 0.4)]
+
+
 async def test_apply_without_stream_logs_that_there_is_nothing_to_duck(caplog):
     pulse = FakePulse([_sink_input(2, 1.0, name="mpv")])
     ducker = PulseStreamDucker("sendspin-cli")
-    ducker.duck()
+    ducker.duck(0.5)
     with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         await ducker._apply(pulse)  # pylint: disable=protected-access
 
@@ -166,7 +189,7 @@ async def test_follow_reacts_to_requests_and_new_streams(caplog):
     await asyncio.sleep(0)
 
     with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
-        ducker.duck()
+        ducker.duck(0.5)
         await asyncio.sleep(0.01)
         assert pulse.set_volumes == []
 
@@ -237,7 +260,7 @@ async def test_start_runs_the_ducker_and_keeps_the_callback():
 async def test_apply_logs_all_streams_and_why_a_stream_is_left_alone(caplog):
     pulse = FakePulse([_sink_input(1, 0.6), _sink_input(2, 1.0, name="mpv")])
     ducker = PulseStreamDucker("sendspin-cli", saved=StreamDuck(original=0.8, ducked=0.4))
-    ducker.duck()
+    ducker.duck(0.5)
     with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         await ducker._apply(pulse)  # pylint: disable=protected-access
 
@@ -250,7 +273,7 @@ async def test_apply_logs_all_streams_and_why_a_stream_is_left_alone(caplog):
 async def test_apply_logs_the_remembered_ducking(caplog):
     pulse = FakePulse([_sink_input(1, 0.8)])
     ducker = PulseStreamDucker("sendspin-cli")
-    ducker.duck()
+    ducker.duck(0.5)
     with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.pulse_stream_ducker"):
         await ducker._apply(pulse)  # pylint: disable=protected-access
 

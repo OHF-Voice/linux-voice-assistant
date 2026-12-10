@@ -351,8 +351,8 @@ class TestTimerEventsGoToTheTimerList:
         assert sat.state.stop_word_requests.active
         sat.state.alarm_player.stop.assert_not_called()
         sat.state.tts_player.stop.assert_called_once()
-        assert call.unduck(owner="timer") not in sat.state.music_player.mock_calls
-        assert call.unduck(owner="conversation") in sat.state.music_player.mock_calls
+        assert call.unduck(owner="timer") not in sat.state.ducking.calls.mock_calls
+        assert call.unduck(owner="conversation") in sat.state.ducking.calls.mock_calls
 
     def test_disconnect_without_ringing_timer_stops_playback(self, tmp_path):
         sat = make_satellite(tmp_path)
@@ -360,7 +360,7 @@ class TestTimerEventsGoToTheTimerList:
         sat.connection_lost(None)
 
         sat.state.tts_player.stop.assert_called_once()
-        assert call.unduck(owner="timer") in sat.state.music_player.mock_calls
+        assert call.unduck(owner="timer") in sat.state.ducking.calls.mock_calls
 
 
 class TestStopListening:
@@ -522,22 +522,22 @@ class TestContinueConversation:
 
 
 class TestDuckUnduck:
-    def test_duck_calls_music_player_duck(self, tmp_path):
+    def test_duck_goes_to_the_switch(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.pipeline.duck()
-        sat.state.music_player.duck.assert_called_once_with(owner="conversation")
+        sat.state.ducking.duck.assert_called_once_with(owner="conversation")
 
-    def test_unduck_calls_music_player_unduck(self, tmp_path):
+    def test_unduck_goes_to_the_switch(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.pipeline.unduck()
-        sat.state.music_player.unduck.assert_called_once_with(owner="conversation")
+        sat.state.ducking.unduck.assert_called_once_with(owner="conversation")
 
     def test_duck_passes_owner(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.pipeline.duck(owner="timer")
         sat.pipeline.unduck(owner="timer")
-        sat.state.music_player.duck.assert_called_once_with(owner="timer")
-        sat.state.music_player.unduck.assert_called_once_with(owner="timer")
+        sat.state.ducking.duck.assert_called_once_with(owner="timer")
+        sat.state.ducking.unduck.assert_called_once_with(owner="timer")
 
 
 class TestEmitMediaPlaying:
@@ -566,20 +566,21 @@ class TestDuckOwnersInSatellite:
         sat = make_satellite(tmp_path)
         sat.state.peripheral_api = MagicMock()
         sat.handle_timer_event(VoiceAssistantTimerEventType.VOICE_ASSISTANT_TIMER_FINISHED, _timer_msg())
-        sat.state.music_player.duck.assert_called_once_with(owner="timer")
+        sat.state.ducking.duck.assert_called_once_with(owner="timer")
 
     def test_stop_while_ringing_unducks_timer_only(self, tmp_path):
         sat = make_satellite(tmp_path)
         _ring(sat)
         sat.state.timer_alarm.stop_ringing()
-        sat.state.music_player.unduck.assert_called_once_with(owner="timer")
+        sat.state.ducking.unduck.assert_called_once_with(owner="timer")
 
     def test_wakeup_while_ringing_hands_ducking_to_conversation(self, tmp_path):
         sat = make_satellite(tmp_path)
         _ring(sat)
         sat.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="timer")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="timer")]
+        sat.state.music_player.restore_volume.assert_not_called()
 
     def test_button_while_ringing_hands_ducking_to_conversation(self, tmp_path):
         sat = make_satellite(tmp_path)
@@ -588,56 +589,61 @@ class TestDuckOwnersInSatellite:
         _ring(sat)
         sat.pipeline.start_listening()
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="timer")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="timer")]
+        sat.state.music_player.restore_volume.assert_not_called()
 
     def test_wakeup_without_ringing_timer_does_not_unduck_timer(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.state.music_player.reset_mock()
+        sat.state.ducking.calls.reset_mock()
         sat.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation")]
 
     def test_button_without_ringing_timer_does_not_unduck_timer(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.state.wake_words = {"okay_nabu": MagicMock()}
         sat.state.active_wake_words = {"okay_nabu"}
         sat.state.music_player.reset_mock()
+        sat.state.ducking.calls.reset_mock()
         sat.pipeline.start_listening()
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation")]
 
     def test_announcement_ducks_for_announce(self, tmp_path):
         sat = make_satellite(tmp_path)
         list(sat.handle_message(VoiceAssistantAnnounceRequest(media_id="http://x/a.mp3")))
-        sat.state.music_player.duck.assert_called_once_with(owner="announce")
+        sat.state.ducking.duck.assert_called_once_with(owner="announce")
 
     def test_announcement_end_unducks_announce_and_conversation(self, tmp_path):
         sat = make_satellite(tmp_path)
         list(sat.handle_message(VoiceAssistantAnnounceRequest(media_id="http://x/a.mp3")))
         sat.state.tts_player.play.call_args.kwargs["done_callback"]()
 
-        assert call.unduck(owner="announce") in sat.state.music_player.mock_calls
+        assert call.unduck(owner="announce") in sat.state.ducking.calls.mock_calls
         assert sat.pipeline._announce_ducking is False
 
     def test_announcement_with_start_conversation_hands_over_without_gap(self, tmp_path):
         sat = make_satellite(tmp_path)
         list(sat.handle_message(VoiceAssistantAnnounceRequest(media_id="http://x/a.mp3", start_conversation=True)))
         sat.state.music_player.reset_mock()
+        sat.state.ducking.calls.reset_mock()
         with patch("linux_voice_assistant.pipeline.standard.threading.Timer"):
             sat.state.tts_player.play.call_args.kwargs["done_callback"]()
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="announce")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="announce")]
+        sat.state.music_player.restore_volume.assert_not_called()
 
     def test_tts_finished_without_announcement_does_not_touch_announce_owner(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.pipeline._tts_finished()
-        assert call.unduck(owner="announce") not in sat.state.music_player.mock_calls
+        assert call.unduck(owner="announce") not in sat.state.ducking.calls.mock_calls
 
     def test_last_client_lost_releases_every_owner(self, tmp_path):
         sat = make_satellite(tmp_path)
         sat.connection_lost(None)
         for owner in ("conversation", "timer", "announce"):
-            assert call.unduck(owner=owner) in sat.state.music_player.mock_calls
+            assert call.unduck(owner=owner) in sat.state.ducking.calls.mock_calls
 
 
 # ---------------------------------------------------------------------------
@@ -653,7 +659,7 @@ class TestPipelineEndedSound:
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
         sat.state.tts_player.play.assert_called_once()
         assert sat.state.tts_player.play.call_args.args[0] == sat.state.pipeline_ended_sound
-        sat.state.music_player.unduck.assert_not_called()
+        sat.state.ducking.unduck.assert_not_called()
 
     def test_sound_finished_goes_idle(self, tmp_path):
         from aioesphomeapi import VoiceAssistantEventType
@@ -661,7 +667,7 @@ class TestPipelineEndedSound:
         sat = make_satellite(tmp_path)
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
         sat.state.tts_player.play.call_args.kwargs["done_callback"]()
-        sat.state.music_player.unduck.assert_called_once()
+        sat.state.ducking.unduck.assert_called_once()
         assert sat.pipeline._pipeline_active is False
 
     def test_run_end_with_tts_does_not_play_sound(self, tmp_path):
@@ -676,7 +682,7 @@ class TestPipelineEndedSound:
         sat = make_satellite(tmp_path)
         sat.pipeline._tts_finished()
         sat.state.tts_player.play.assert_not_called()
-        sat.state.music_player.unduck.assert_called_once()
+        sat.state.ducking.unduck.assert_called_once()
 
     def test_empty_sound_path_disables_sound(self, tmp_path):
         from aioesphomeapi import VoiceAssistantEventType
@@ -684,7 +690,7 @@ class TestPipelineEndedSound:
         sat = make_satellite(tmp_path, {"pipeline_ended_sound": ""})
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
         sat.state.tts_player.play.assert_not_called()
-        sat.state.music_player.unduck.assert_called_once()
+        sat.state.ducking.unduck.assert_called_once()
 
     def test_duplicate_wake_up_does_not_play_sound(self, tmp_path):
         # Another satellite heard the same wake word and HA gave the run to it.
@@ -695,7 +701,7 @@ class TestPipelineEndedSound:
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_ERROR, {"code": "duplicate_wake_up_detected"})
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
         sat.state.tts_player.play.assert_not_called()
-        sat.state.music_player.unduck.assert_called_once()
+        sat.state.ducking.unduck.assert_called_once()
         assert sat.pipeline._pipeline_active is False
 
     def test_sound_plays_again_after_a_duplicate_wake_up(self, tmp_path):
@@ -727,7 +733,7 @@ class TestPipelineEndedSound:
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_STT_END, {"text": " Musik"})
         sat.pipeline.handle_voice_event(VoiceAssistantEventType.VOICE_ASSISTANT_RUN_END, {})
         sat.state.tts_player.play.assert_not_called()
-        sat.state.music_player.unduck.assert_called_once()
+        sat.state.ducking.unduck.assert_called_once()
         assert sat.pipeline._pipeline_active is False
 
     def test_run_with_intent_but_no_reply_plays_sound(self, tmp_path):
@@ -826,6 +832,7 @@ def _ring(sat):
 
     sat.handle_timer_event(VoiceAssistantTimerEventType.VOICE_ASSISTANT_TIMER_FINISHED, _timer_msg(seconds_left=0, timer_id="ringing"))
     sat.state.music_player.reset_mock()
+    sat.state.ducking.calls.reset_mock()
     sat.state.tts_player.reset_mock()
 
 

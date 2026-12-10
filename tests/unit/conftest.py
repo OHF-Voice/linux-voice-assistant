@@ -87,7 +87,23 @@ def make_state(tmp_path=None, **overrides):
         if no_default:
             values[f.name] = _auto_value_for(f)
 
-    return ServerState(**values)
+    state = ServerState(**values)
+    spy_on_ducking(state)
+    return state
+
+
+def spy_on_ducking(state):
+    """
+    Record the calls of ``state.ducking.duck`` and ``unduck`` while the switch still ducks the (mocked) players.
+    ``state.ducking.duck`` / ``unduck`` become mocks for assertions, ``state.ducking.calls.mock_calls`` lists both in order.
+    """
+    calls = MagicMock()
+    for name in ("duck", "unduck"):
+        method = MagicMock(wraps=getattr(state.ducking, name))
+        calls.attach_mock(method, name)
+        setattr(state.ducking, name, method)
+    state.ducking.calls = calls
+    return calls
 
 
 def _build_satellite(state):
