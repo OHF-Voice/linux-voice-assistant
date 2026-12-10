@@ -2,6 +2,12 @@
 
 What users have to change when updating. Entries are added automatically when a pull request labelled `breaking-change` is merged, newest first, and grouped under the release that shipped them.
 
+## Unreleased
+
+### #752 Revert "Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end"
+
+The `--start-listening-sound` (environment variable `START_LISTENING_SOUND`) that plays when a peripheral api sends the `start_listening` command is back.
+
 ## v2.2.0 (2026-12-09)
 
 ### #729 Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end
