@@ -8,14 +8,15 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from linux_voice_assistant.sendspin.player import SendspinPlayer, SendspinStatus, parse_status
+from linux_voice_assistant.sendspin.player import SendspinPlayer, SendspinStatus, parse_status, stream_factor_for_volume_cap
 
 
 class FakePlayer:
     """Unix socket server that answers like sendspin-cli and records the requests."""
 
-    def __init__(self, path: Path, state: str = "playing", volume: str = "80", muted: str = "0") -> None:
+    def __init__(self, path: Path, state: str = "playing", volume: str = "80", muted: str = "0", player_volume: str = "") -> None:
         self.requests: list = []
+        self.player_volume = player_volume
         self.state = state
         self.volume = volume
         self.muted = muted
@@ -40,7 +41,7 @@ class FakePlayer:
                     continue
                 reply = "ok\n"
                 if request == "status-kv":
-                    reply += f"version=1\nname=test\nstate={self.state}\ngroup_volume={self.volume}\ngroup_muted={self.muted}\n"
+                    reply += f"version=1\nname=test\nstate={self.state}\ngroup_volume={self.volume}\ngroup_muted={self.muted}\nplayer_volume={self.player_volume}\n"
                 conn.sendall(reply.encode())
 
     def commands(self) -> list:
@@ -422,3 +423,60 @@ def test_polling_checks_the_socket_at_once(tmp_path):
 
     assert reported.wait(0.5)
     assert player.is_connected
+
+
+def test_parse_status_reads_the_player_volume():
+    assert parse_status(["state=playing", "group_volume=58", "player_volume=46"]).player_volume == 46
+    assert parse_status(["state=playing", "group_volume=58"]).player_volume is None
+
+
+def test_stream_factor_brings_the_perceived_volume_down_to_the_cap():
+    # Sendspin volume is perceived loudness, amplitude (v/100)^1.5; a PulseAudio stream volume v is amplitude v^3
+    assert stream_factor_for_volume_cap(100, 25) == pytest.approx(0.5)
+    assert stream_factor_for_volume_cap(46, 25) == pytest.approx((25 / 46) ** 0.5)
+    assert stream_factor_for_volume_cap(25, 25) is None
+    assert stream_factor_for_volume_cap(20, 25) is None
+    assert stream_factor_for_volume_cap(None, 25) is None
+
+
+def test_pulse_mode_with_a_cap_ducks_the_stream_down_to_the_cap(tmp_path, fake):
+    fake.player_volume = "46"
+    stream_ducker = MagicMock()
+    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker, duck_max_volume=25)
+    player.duck(owner="conversation")
+    stream_ducker.duck.assert_called_once_with(factor=pytest.approx((25 / 46) ** 0.5))
+    player.unduck(owner="conversation")
+    stream_ducker.unduck.assert_called_once_with()
+
+
+def test_pulse_mode_with_a_cap_leaves_quieter_music_alone(tmp_path, fake):
+    fake.player_volume = "20"
+    stream_ducker = MagicMock()
+    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker, duck_max_volume=25)
+    player.duck(owner="conversation")
+    player.unduck(owner="conversation")
+    stream_ducker.duck.assert_not_called()
+    stream_ducker.unduck.assert_not_called()
+
+
+@pytest.mark.usefixtures("fake")
+def test_pulse_mode_with_a_cap_and_unknown_player_volume_ducks_by_default(tmp_path):
+    stream_ducker = MagicMock()
+    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker, duck_max_volume=25)
+    player.duck(owner="conversation")
+    stream_ducker.duck.assert_called_once_with()
+
+
+def test_duck_mode_with_a_cap_lowers_the_group_to_the_cap(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck", duck_max_volume=25)
+    player.duck(owner="conversation")
+    player.unduck(owner="conversation")
+    assert fake.commands() == ["vol 25", "vol 80"]
+
+
+def test_duck_mode_with_a_cap_leaves_a_quieter_group_alone(tmp_path, fake):
+    fake.volume = "20"
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck", duck_max_volume=25)
+    player.duck(owner="conversation")
+    player.unduck(owner="conversation")
+    assert fake.commands() == []

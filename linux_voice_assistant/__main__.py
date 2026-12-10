@@ -127,6 +127,13 @@ async def main() -> None:
         help="Directory that holds control.sock, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist " "(default: %(default)s)",
     )
     parser.add_argument(
+        "--sendspin-duck-max-volume",
+        type=int,
+        default=None,
+        help="The most the Sendspin player sounds like while ducked, 0-100 (pulse mode: its own volume, duck mode: the group volume). "
+        "Louder music comes down to it, quieter is left alone. Unset ducks to half (default: %(default)s)",
+    )
+    parser.add_argument(
         "--sendspin-player-duck-mode",
         default="pulse",
         choices=("pulse", "stop", "duck"),
@@ -607,7 +614,9 @@ async def main() -> None:
         preferences.stop_word_sensitivity, preferences.wake_word_1_sensitivity, preferences.wake_word_2_sensitivity = sensitivities
         preferences.save(preferences_path)
 
-    sendspin_player, sendspin_stream_ducker = create_sendspin_player(args.enable_sendspin_bridge == 1, args.sendspin_control_dir, args.sendspin_player_duck_mode, preferences)
+    sendspin_player, sendspin_stream_ducker = create_sendspin_player(
+        args.enable_sendspin_bridge == 1, args.sendspin_control_dir, args.sendspin_player_duck_mode, preferences, args.sendspin_duck_max_volume
+    )
 
     state = ServerState(
         name=device_name,

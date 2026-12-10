@@ -39,18 +39,20 @@ class SendspinStatus:
     :param state: ``playing`` or ``idle`` (paused, stopped, unknown or no server connected, the protocol does not tell them apart).
     :param volume: Group volume 0-100, None if unknown.
     :param muted: Whether the group is muted.
+    :param player_volume: This player's own volume 0-100 (perceived loudness, the spec's curve), None if unknown.
     """
 
     state: str
     volume: Optional[int]
     muted: bool
+    player_volume: Optional[int] = None
 
 
 class StreamDucker(Protocol):
     """Lowers the sound stream of the player while ducking is requested (``pulse`` mode)."""
 
-    def duck(self) -> None:
-        """Lower the stream, also one that starts later."""
+    def duck(self, factor: Optional[float] = None) -> None:
+        """Lower the stream, also one that starts later, to ``factor`` of its volume (the ducker's own default if None)."""
 
     def unduck(self) -> None:
         """Restore the stream."""
@@ -71,7 +73,22 @@ def parse_status(lines: List[str]) -> SendspinStatus:
     state = "playing" if values.get("state", "").startswith("playing") else "idle"
     volume_text = values.get("group_volume", "")
     volume = int(volume_text) if volume_text.isdigit() else None
-    return SendspinStatus(state=state, volume=volume, muted=values.get("group_muted") == "1")
+    player_volume_text = values.get("player_volume", "")
+    player_volume = int(player_volume_text) if player_volume_text.isdigit() else None
+    return SendspinStatus(state=state, volume=volume, muted=values.get("group_muted") == "1", player_volume=player_volume)
+
+
+def stream_factor_for_volume_cap(volume: Optional[int], cap: int) -> Optional[float]:
+    """
+    The PulseAudio stream volume that makes a player at ``volume`` sound like one at ``cap``.
+    Sendspin volume is perceived loudness, amplitude ``(volume / 100) ** 1.5``; a PulseAudio stream volume ``v`` is amplitude ``v ** 3``.
+    :param volume: The player's own volume 0-100, None if unknown.
+    :param cap: The most the player may sound like while ducked, 0-100.
+    :return: The stream volume, None if the player is unknown or not louder than ``cap`` (nothing to duck).
+    """
+    if volume is None or volume <= cap:
+        return None
+    return float((max(cap, 0) / volume) ** 0.5)
 
 
 class SendspinPlayer:
@@ -84,12 +101,21 @@ class SendspinPlayer:
     connected is decided by :meth:`status`, which the status loop of :meth:`start_polling` calls.
     """
 
-    def __init__(self, socket_path: Union[str, Path], duck_mode: str = DUCK_MODE_PULSE, stream_ducker: Optional[StreamDucker] = None) -> None:
+    def __init__(
+        self,
+        socket_path: Union[str, Path],
+        duck_mode: str = DUCK_MODE_PULSE,
+        stream_ducker: Optional[StreamDucker] = None,
+        duck_max_volume: Optional[int] = None,
+    ) -> None:
         """
         :param socket_path: Path of the control socket of the player (``--control-socket`` of ``sendspin-cli``).
         :param duck_mode: ``pulse`` lowers the sound stream of the player through ``stream_ducker``, ``stop`` stops the player while ducked and starts it afterwards, ``duck`` lowers the group volume.
         :param stream_ducker: Lowers the sound stream in ``pulse`` mode. Not used in the other modes.
+        :param duck_max_volume: The most the player sounds like while ducked, 0-100 (``pulse``: its own volume, ``duck``: the group
+            volume); louder music comes down to it, quieter is left alone. None ducks to half.
         """
+        self._duck_max_volume = duck_max_volume
         self._socket_path = str(socket_path)
         self._lock = threading.Lock()
         self._ducked_from: Optional[int] = None
@@ -329,6 +355,20 @@ class SendspinPlayer:
         if self._duck_mode == DUCK_MODE_PULSE:
             if self._stream_ducker is None:
                 return "no stream ducker"
+            if self._duck_max_volume is not None and status.player_volume is not None:
+                factor = stream_factor_for_volume_cap(status.player_volume, self._duck_max_volume)
+                if factor is None:
+                    return f"the player volume {status.player_volume} is not above the duck cap {self._duck_max_volume}"
+                _LOGGER.debug(
+                    "Sendspin plays at %d, asking the sound server to duck its stream to %.3f, as %d (owners: %s)",
+                    status.player_volume,
+                    factor,
+                    self._duck_max_volume,
+                    sorted(self._duck_owners),
+                )
+                self._stream_ducked = True
+                self._stream_ducker.duck(factor=factor)
+                return None
             _LOGGER.debug("Sendspin plays, asking the sound server to duck its stream (owners: %s)", sorted(self._duck_owners))
             self._stream_ducked = True
             self._stream_ducker.duck()
@@ -343,7 +383,12 @@ class SendspinPlayer:
         if status.volume is None:
             return "the group volume is unknown"
 
-        ducked = max(0, min(100, int(status.volume * self._duck_factor)))
+        if self._duck_max_volume is not None:
+            if status.volume <= self._duck_max_volume:
+                return f"the group volume {status.volume} is not above the duck cap {self._duck_max_volume}"
+            ducked = max(0, self._duck_max_volume)
+        else:
+            ducked = max(0, min(100, int(status.volume * self._duck_factor)))
         if self._send(f"vol {ducked}"):
             _LOGGER.debug("Sendspin group volume ducked from %d to %d (owners: %s)", status.volume, ducked, sorted(self._duck_owners))
             self._ducked_from = status.volume

@@ -121,6 +121,7 @@ class PulseStreamDucker:
         self._on_duck_changed: Optional[Callable[[Optional[StreamDuck]], None]] = None
         self._lock = threading.Lock()
         self._wanted = False
+        self._requested_factor = factor
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._wake: Optional[asyncio.Event] = None
 
@@ -138,8 +139,13 @@ class PulseStreamDucker:
         """Name of the application whose streams are ducked."""
         return self._application_name
 
-    def duck(self) -> None:
-        """Lower the streams of the application, also one that starts later, until :meth:`unduck`."""
+    def duck(self, factor: Optional[float] = None) -> None:
+        """
+        Lower the streams of the application, also one that starts later, until :meth:`unduck`.
+        :param factor: Fraction of the volume for this ducking, 0.0 to 1.0; None for the ducker's own (``factor`` of the constructor).
+        """
+        with self._lock:
+            self._requested_factor = self._factor if factor is None else factor
         self._request(True)
 
     def unduck(self) -> None:
@@ -196,6 +202,7 @@ class PulseStreamDucker:
     async def _apply(self, pulse: Any) -> None:
         with self._lock:
             wanted = self._wanted
+            factor = self._requested_factor
 
         all_inputs = await pulse.sink_input_list()
         _LOGGER.debug(
@@ -207,7 +214,7 @@ class PulseStreamDucker:
         )
         sink_inputs = {item.index: item for item in all_inputs if is_application_stream(item.proplist, self._application_name)}
         streams = [StreamVolume(index=index, volume=item.volume.value_flat) for index, item in sink_inputs.items()]
-        plan = plan_stream_volumes(streams, self._duck, wanted, self._factor)
+        plan = plan_stream_volumes(streams, self._duck, wanted, factor)
         _LOGGER.debug(
             "Streams of %s: %s, remembered ducking: %s, changes: %s",
             self._application_name,

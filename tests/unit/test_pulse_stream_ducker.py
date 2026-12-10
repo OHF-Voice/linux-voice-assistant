@@ -256,3 +256,18 @@ async def test_apply_logs_the_remembered_ducking(caplog):
 
     assert "Remembered ducking of sendspin-cli: none -> 0.800 -> 0.400" in caplog.text
     assert "Streams of sendspin-cli: [1], remembered ducking: none, changes: 1 -> 0.400" in caplog.text
+
+
+async def test_duck_with_a_factor_lowers_the_stream_by_that_factor():
+    pulse = FakePulse([_sink_input(1, 1.0)])
+    ducker = PulseStreamDucker("sendspin-cli")
+    ducker.duck(factor=0.7)
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.7)]
+
+    ducker.unduck()
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    ducker.duck()
+    pulse.sink_inputs[0].volume.value_flat = 1.0
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes[-1] == (1, 0.5)

@@ -18,13 +18,16 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-def create_sendspin_player(enabled: bool, control_dir: str, duck_mode: str, preferences: "Preferences") -> Tuple[Optional[SendspinPlayer], Optional[PulseStreamDucker]]:
+def create_sendspin_player(
+    enabled: bool, control_dir: str, duck_mode: str, preferences: "Preferences", duck_max_volume: Optional[int] = None
+) -> Tuple[Optional[SendspinPlayer], Optional[PulseStreamDucker]]:
     """
     Create the client of the Sendspin player.
     :param enabled: Whether the Sendspin bridge is on (``--enable-sendspin-bridge``).
     :param control_dir: Directory that holds ``control.sock`` (``--sendspin-control-dir``).
     :param duck_mode: ``pulse``, ``stop`` or ``duck`` (``--sendspin-player-duck-mode``).
     :param preferences: The preferences, for a ducking of the sound stream that an earlier run did not restore.
+    :param duck_max_volume: The most the player sounds like while ducked (``--sendspin-duck-max-volume``), None ducks to half.
     :return: The client and the ducker of the sound stream (only in ``pulse`` mode), both None if the bridge is off.
     """
     if not enabled:
@@ -37,7 +40,7 @@ def create_sendspin_player(enabled: bool, control_dir: str, duck_mode: str, pref
         stream_ducker = PulseStreamDucker(SENDSPIN_APPLICATION_NAME, saved=_saved_stream_duck(preferences))
 
     _LOGGER.debug("Sendspin bridge is on, control socket: %s, duck mode: %s", socket_path, duck_mode)
-    return SendspinPlayer(socket_path, duck_mode=duck_mode, stream_ducker=stream_ducker), stream_ducker
+    return SendspinPlayer(socket_path, duck_mode=duck_mode, stream_ducker=stream_ducker, duck_max_volume=duck_max_volume), stream_ducker
 
 
 def start_sendspin_bridge(state: "ServerState", stream_ducker: Optional[PulseStreamDucker]) -> Optional["asyncio.Task[None]"]:
