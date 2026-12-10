@@ -64,7 +64,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--wake-model-2` | `WAKE_MODEL_2` | Wake word model for the second slot (empty = no second wake word). Used only when no wake words are stored yet, see [Custom Wake Word](features.md#custom-wake-word) | empty |
 | `--stop-model` | `STOP_MODEL` | Stop model to use | `stop` |
 | `--refractory-seconds` | `REFACTORY_SECONDS` | Seconds after an accepted wake word during which further detections of any wake word are blocked and discarded (logged at debug level). `0` turns it off. See [behavior](behavior.md#talking-to-the-assistant) | 0.0 |
-| `--listen-during-wake-sound` | `LISTEN_DURING_WAKE_SOUND` | Start listening immediately after wake word detection, without waiting for the wake sound to finish | False |
+| `--listen-during-wake-sound` | `LISTEN_DURING_WAKE_SOUND` | For wake-word detections, start listening immediately without waiting for the wake sound to finish (peripheral `start_listening` commands still wait) | False |
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
@@ -79,6 +79,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
 | `--wakeup-sound` | `WAKEUP_SOUND` | Sound file played when wake word is detected | `sounds/wake_word_triggered.flac` |
+| `--start-listening-sound` | `START_LISTENING_SOUND` | Sound file played when button is pressed to start listening | `sounds/start_listening_button.flac` |
 | `--timer-finished-sound` | `TIMER_FINISHED_SOUND` | Sound file played when timer finishes | `sounds/timer_finished.flac` |
 | `--processing-sound` | `PROCESSING_SOUND` | Sound played while assistant is processing | `sounds/processing.wav` |
 | `--continue-conversation-sound` | `CONTINUE_CONVERSATION_SOUND` | Sound file played when the microphone opens again for a follow-up question, if enabled | `sounds/wake_word_triggered.flac` |

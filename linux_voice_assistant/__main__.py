@@ -205,8 +205,8 @@ async def main() -> None:
     )
     parser.add_argument(
         "--start-listening-sound",
-        default=None,
-        help="Removed and ignored, a button start plays the wake sound (--wakeup-sound)",
+        default=str(_SOUNDS_DIR / "start_listening_button.flac"),
+        help="Directory and file name and sound for start listening button (when you press button to talk)",
     )
     parser.add_argument(
         "--timer-finished-sound",
@@ -486,7 +486,7 @@ async def main() -> None:
     # Resolve version
     version = get_version()
     _LOGGER.info("Version: %s", version)
-    warn_about_removed_options(args.wake_word_dir, args.download_dir, peripheral_startup_wait=args.peripheral_startup_wait, start_listening_sound=args.start_listening_sound)
+    warn_about_removed_options(args.wake_word_dir, args.download_dir, peripheral_startup_wait=args.peripheral_startup_wait)
 
     # Resolve esphome version
     esphome_version = get_esphome_version()
@@ -632,6 +632,7 @@ async def main() -> None:
             args.enable_volume_hardware_sync == 1, (audio_output_device, music_player_device(music_output_device, audio_output_device)), sendspin_bridge=sendspin_player is not None
         ),
         wakeup_sound=args.wakeup_sound,
+        start_listening_sound=args.start_listening_sound,
         timer_finished_sound=args.timer_finished_sound,
         processing_sound=args.processing_sound,
         mute_sound=args.mute_sound,
