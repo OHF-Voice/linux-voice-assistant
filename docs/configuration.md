@@ -212,6 +212,8 @@ The **Timer ringing** switch is on while the alarm rings on the device: because 
 Matching parameters: `--voice-pipeline`<br>
 Matching environment variables: `VOICE_PIPELINE`
 
+> **Note:** *Second-verification* currently only supports the microWakeWord wake words with exactly these names: `Hey Jarvis`, `Okay Nabu` and `Hey Mycroft`. Other wake words, including openWakeWord variants such as `Hey Mycroft (OWW)`, are not supported: if one of the active wake words is not supported, nothing is verified and the standard pipeline runs.
+
 LVA has several voice pipelines, each runs a whole conversation in its own way (see [Voice pipelines](behavior.md#voice-pipelines-different-ways-a-conversation-runs)). The **Voice pipeline** select under *Configuration* chooses one:
 
 | Option | Value for `--voice-pipeline` | What runs |
