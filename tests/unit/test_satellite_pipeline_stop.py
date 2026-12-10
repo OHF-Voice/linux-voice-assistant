@@ -298,21 +298,26 @@ def test_stop_during_the_ended_sound_goes_idle(tmp_path):
     satellite.pipeline._emit.assert_called_once_with(LVAEvent.IDLE)
 
 
-def test_button_start_plays_the_wake_sound(tmp_path):
+def test_button_start_plays_the_start_listening_sound(tmp_path):
     satellite = _satellite(tmp_path)
 
     satellite.pipeline.start_listening()
 
-    assert satellite.state.tts_player.played == [satellite.state.wakeup_sound]
+    assert satellite.state.tts_player.played == [satellite.state.start_listening_sound]
     satellite.send_messages.assert_not_called()
 
 
-def test_button_start_listens_during_the_wake_sound_with_listen_during_wake_sound(tmp_path):
+def test_button_start_waits_for_the_start_listening_sound_with_listen_during_wake_sound(tmp_path):
     satellite = _satellite(tmp_path, listen_during_wake_sound=True)
 
     satellite.pipeline.start_listening()
 
-    assert satellite.state.tts_player.played == [satellite.state.wakeup_sound]
+    assert satellite.state.tts_player.played == [satellite.state.start_listening_sound]
+    assert _sent(satellite) == []
+    assert not satellite.pipeline._is_streaming_audio
+
+    satellite.state.tts_player.finish()
+
     assert _sent(satellite)[0].start
     assert _sent(satellite)[0].wake_word_phrase == ""
     assert satellite.pipeline._is_streaming_audio

@@ -1,3 +1,30 @@
+<a id="v2.2.1"></a>
+# [v2.2.1](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.2.1) - 2026-12-10
+
+<!-- Release notes generated using configuration in .github/release.yml at main -->
+
+## What's Changed
+### Breaking Changes 🛠
+* Revert "Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end" by [@omaramin-2000](https://github.com/omaramin-2000) in [#752](https://github.com/OHF-Voice/linux-voice-assistant/pull/752)
+### Exciting New Features 🎉
+* Sync LVA's volume with the sink volume in PulseAudio/PipeWire by [@florian-asche](https://github.com/florian-asche) in [#726](https://github.com/OHF-Voice/linux-voice-assistant/pull/726)
+
+
+**Full Changelog**: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.2.0...v2.2.1
+
+
+## Breaking change migration
+
+#### [#752](https://github.com/OHF-Voice/linux-voice-assistant/issues/752) Revert "Start and stop the voice pipeline from a peripheral like the wake word and the pipeline end"
+
+The `--start-listening-sound` (environment variable `START_LISTENING_SOUND`) that plays when a peripheral api sends the `start_listening` command is back.
+
+All migration notes: [breaking_change.md](https://github.com/OHF-Voice/linux-voice-assistant/blob/v2.2.1/breaking_change.md)
+
+
+[Changes][v2.2.1]
+
+
 <a id="v2.2.0"></a>
 # [v2.2.0](https://github.com/OHF-Voice/linux-voice-assistant/releases/tag/v2.2.0) - 2026-12-09
 
@@ -716,6 +743,7 @@ Initial release
 [Changes][v1.0.0]
 
 
+[v2.2.1]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.2.0...v2.2.1
 [v2.2.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.1...v2.2.0
 [v2.1.1]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.1.0...v2.1.1
 [v2.1.0]: https://github.com/OHF-Voice/linux-voice-assistant/compare/v2.0.0...v2.1.0
