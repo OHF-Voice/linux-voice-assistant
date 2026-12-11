@@ -123,6 +123,15 @@ def test_duck_mode_lowers_and_restores_group_volume(tmp_path, fake):
     assert not player.is_ducking
 
 
+def test_duck_factor_is_the_one_of_the_last_duck_request(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    assert player.duck_factor == 0.5
+
+    player.duck(factor=0.25, owner="conversation")
+    assert player.duck_factor == 0.25
+    assert fake.commands() == ["vol 20"]
+
+
 def test_duck_mode_skips_player_that_does_not_play(tmp_path, fake):
     fake.state = "paused"
     player = connected_player(tmp_path / "control.sock", duck_mode="duck")

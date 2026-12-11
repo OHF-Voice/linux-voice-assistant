@@ -49,6 +49,10 @@ from .util import call_all
 SENDSPIN_URI_PREFIX = "sendspin://"
 # Seconds after LVA set the volume or stopped the Sendspin player in which its reported status is not taken over
 _SENDSPIN_GUARD_SECONDS = 2.0
+# Seconds after the last ducking in which the lowered group volume may still be reported (the stream or group is restored a moment later)
+_SENDSPIN_DUCK_SETTLE_SECONDS = 2.0
+# Percent by which the reported group volume may differ from the ducked volume (rounding in LVA, in the sound server and in the player)
+_SENDSPIN_DUCK_ROUNDING_PERCENT = 1
 
 SUPPORTED_MEDIA_PLAYER_FEATURES = (
     MediaPlayerEntityFeature.PLAY
@@ -105,6 +109,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self._sendspin_state = "idle"
         self._sendspin_volume_guard_until = 0.0
         self._sendspin_ignore_until = 0.0
+        self._sendspin_ducking_until = 0.0
         self._announcing = False
         self._ducked_music = False
         self._ducked_sendspin = False
@@ -480,13 +485,20 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
         """
-        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it. Not called with a system volume, see :meth:`_syncs_sendspin_volume`.
+        Take over the group volume and mute of the Sendspin player, also while the player is paused or stopped and while LVA ducks it (the assistant speaks, a timer rings),
+        like a volume set on the ESPHome player. While LVA ducks it, the lowered group volume that the ducking itself causes is not a change and is skipped. Skipped shortly after LVA set the volume.
+        Not called with a system volume, see :meth:`_syncs_sendspin_volume`.
         :param status: Status of the Sendspin player.
         :return: True if the entity changed.
         """
         player = self.sendspin_player
-        if player is None or player.is_ducking or time.monotonic() < self._sendspin_volume_guard_until:
+        now = time.monotonic()
+        if player is None or now < self._sendspin_volume_guard_until:
             return False
+
+        ducking = player.is_ducking
+        if ducking:
+            self._sendspin_ducking_until = now + _SENDSPIN_DUCK_SETTLE_SECONDS
 
         changed = False
         if status.muted != self.muted:
@@ -494,14 +506,32 @@ class MediaPlayerEntity(ESPHomeEntity):
             self._set_muted(status.muted, forward=False)
             changed = True
 
-        if status.volume is not None and not self.muted and status.volume != int(round(self.volume * 100)):
-            self._log.debug("Taking over group volume %d from Sendspin (was %d)", status.volume, int(round(self.volume * 100)))
-            self._apply_volume(status.volume / 100, persist=True)
-            if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
-                self.server.state.persist_volume(self.volume)
-            changed = True
+        current = int(round(self.volume * 100))
+        if status.volume is None or self.muted or status.volume == current:
+            return changed
 
-        return changed
+        if (ducking or now < self._sendspin_ducking_until) and self._is_ducked_volume(status.volume, current, player.duck_factor):
+            return changed
+
+        self._log.debug("Taking over group volume %d from Sendspin (was %d, ducked: %s)", status.volume, current, ducking)
+        self._apply_volume(status.volume / 100, persist=True)
+        if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
+            self.server.state.persist_volume(self.volume)
+        if ducking:
+            # The group stays ducked relative to the new volume, and the new volume is what is restored when ducking ends
+            player.set_volume(status.volume)
+
+        return True
+
+    @staticmethod
+    def _is_ducked_volume(volume: int, real_volume: int, factor: float) -> bool:
+        """
+        Whether a group volume is what LVA's ducking makes of the real volume.
+        :param volume: Group volume 0-100 reported by the Sendspin player.
+        :param real_volume: Volume 0-100 of the entity before ducking.
+        :param factor: Fraction of the volume that ducking leaves, 0.0 to 1.0.
+        """
+        return abs(volume - int(round(real_volume * factor))) <= _SENDSPIN_DUCK_ROUNDING_PERCENT
 
 
 # -----------------------------------------------------------------------------

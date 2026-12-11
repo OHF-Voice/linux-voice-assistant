@@ -125,6 +125,12 @@ class SendspinPlayer:
             return bool(self._duck_owners) or self._ducked_from is not None or self._stopped_by_duck
 
     @property
+    def duck_factor(self) -> float:
+        """Fraction of the volume that ducking leaves, as asked by the last :meth:`duck` (0.5 by default)."""
+        with self._lock:
+            return self._duck_factor
+
+    @property
     def is_connected(self) -> bool:
         """Whether the last check of the status loop reached the control socket. False before the first check."""
         return self._connection.connected is True
