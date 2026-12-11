@@ -495,11 +495,8 @@ async def main() -> None:
 
     # Resolve microphone
     if args.audio_input_device is not None:
-        try:
-            args.audio_input_device = int(args.audio_input_device)
-        except ValueError:
-            pass
-
+        # The device is chosen by name or part of its name, see docs/behavior.md. Keep the value a string:
+        # soundcard's PulseAudio backend matches with `if id in name`, which raises TypeError for an int.
         mic = find_input_device(args.audio_input_device, sc.get_microphone, required=not args.output_only)
     else:
         mic = select_default_microphone(_default_input(), split_input_devices(sc.all_microphones(include_loopback=True)), required=not args.output_only)
