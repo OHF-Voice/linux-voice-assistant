@@ -486,7 +486,8 @@ class MediaPlayerEntity(ESPHomeEntity):
     def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
         """
         Take over the group volume and mute of the Sendspin player, also while the player is paused or stopped and while LVA ducks it (the assistant speaks, a timer rings),
-        like a volume set on the ESPHome player. While LVA ducks it, the lowered group volume that the ducking itself causes is not a change and is skipped. Skipped shortly after LVA set the volume.
+        like a volume set on the ESPHome player. The music stays ducked at its share of the new volume (LVA's own music through its players, the Sendspin player through
+        :meth:`SendspinPlayer.set_volume`) and is restored to it when ducking ends. While LVA lowers the group volume, the lowered volume that the ducking itself causes is not a change and is skipped. Skipped shortly after LVA set the volume.
         Not called with a system volume, see :meth:`_syncs_sendspin_volume`.
         :param status: Status of the Sendspin player.
         :return: True if the entity changed.
@@ -496,8 +497,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         if player is None or now < self._sendspin_volume_guard_until:
             return False
 
-        ducking = player.is_ducking
-        if ducking:
+        lowered = player.lowers_volume
+        if lowered:
             self._sendspin_ducking_until = now + _SENDSPIN_DUCK_SETTLE_SECONDS
 
         changed = False
@@ -510,15 +511,15 @@ class MediaPlayerEntity(ESPHomeEntity):
         if status.volume is None or self.muted or status.volume == current:
             return changed
 
-        if (ducking or now < self._sendspin_ducking_until) and self._is_ducked_volume(status.volume, current, player.duck_factor):
+        if (lowered or now < self._sendspin_ducking_until) and self._is_ducked_volume(status.volume, current, player.duck_factor):
             return changed
 
-        self._log.debug("Taking over group volume %d from Sendspin (was %d, ducked: %s)", status.volume, current, ducking)
+        self._log.debug("Taking over group volume %d from Sendspin (was %d, ducked: %s)", status.volume, current, lowered)
         self._apply_volume(status.volume / 100, persist=True)
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
             self.server.state.persist_volume(self.volume)
-        if ducking:
-            # The group stays ducked relative to the new volume, and the new volume is what is restored when ducking ends
+        if lowered:
+            # The Sendspin player stays ducked at its share of the new volume, and the new volume is what is restored when ducking ends
             player.set_volume(status.volume)
 
         return True

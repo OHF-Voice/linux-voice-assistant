@@ -186,6 +186,50 @@ def test_pulse_mode_ducks_the_stream_and_not_the_group(tmp_path, fake):
     assert not player.is_ducking
 
 
+def test_pulse_mode_volume_set_while_the_stream_is_ducked_goes_to_the_stream_ducker(tmp_path, fake):
+    stream_ducker = MagicMock()
+    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker)
+    player.duck()
+
+    player.set_volume(60)
+    stream_ducker.set_volume.assert_called_once_with(0.6)
+    assert fake.commands() == []
+
+    player.unduck()
+    player.set_volume(70)
+    stream_ducker.set_volume.assert_called_once_with(0.6)
+    assert fake.commands() == ["vol 70"]
+
+
+@pytest.mark.usefixtures("fake")
+def test_lowers_volume_while_the_group_or_the_stream_is_ducked(tmp_path):
+    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=MagicMock())
+    assert not player.lowers_volume
+    player.duck()
+    assert player.lowers_volume
+    player.unduck()
+    assert not player.lowers_volume
+
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    player.duck()
+    assert player.lowers_volume
+    player.unduck()
+    assert not player.lowers_volume
+
+    player = connected_player(tmp_path / "control.sock", duck_mode="stop")
+    player.duck()
+    assert player.is_ducking
+    assert not player.lowers_volume
+
+
+def test_does_not_lower_the_volume_of_a_player_that_does_not_play(tmp_path, fake):
+    fake.state = "paused"
+    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    player.duck()
+    assert player.is_ducking
+    assert not player.lowers_volume
+
+
 def test_pulse_mode_leaves_a_player_alone_that_does_not_play(tmp_path, fake, caplog):
     fake.state = "paused"
     stream_ducker = MagicMock()

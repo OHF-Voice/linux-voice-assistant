@@ -551,6 +551,7 @@ class TestMediaPlayerEntitySendspin:
         entity.sendspin_player = MagicMock(spec=SendspinPlayer)
         entity.sendspin_player.is_ducking = False
         entity.sendspin_player.duck_factor = 0.5
+        entity.sendspin_player.lowers_volume = False
         entity.music_player.is_playing = False
         entity.music_player.is_paused = False
         entity._sendspin_state = sendspin_state  # pylint: disable=protected-access
