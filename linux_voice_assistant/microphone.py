@@ -96,6 +96,10 @@ def find_input_device(requested: Union[str, int], lookup: MicrophoneLookup, requ
             device = lookup(requested, include_loopback=include_monitors)
         except IndexError:
             continue
+        except TypeError:
+            # soundcard's PulseAudio backend matches with `if id in name`, which raises TypeError for a non-string
+            # request. That is no match, not a crash: a number is not a device name.
+            continue
         if is_monitor(device):
             _LOGGER.warning("Input device %r is the monitor source '%s': it records what a speaker plays, not a microphone", requested, device.name)
         else:
