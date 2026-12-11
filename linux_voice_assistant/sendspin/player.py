@@ -55,6 +55,12 @@ class StreamDucker(Protocol):
     def unduck(self) -> None:
         """Restore the stream."""
 
+    def set_volume(self, volume: float) -> None:
+        """
+        Set the volume of the ducked stream: it gets the ducked volume of the new volume and is restored to it afterwards.
+        :param volume: The new volume before ducking, 1.0 is 100 %.
+        """
+
 
 def parse_status(lines: List[str]) -> SendspinStatus:
     """
@@ -125,6 +131,18 @@ class SendspinPlayer:
             return bool(self._duck_owners) or self._ducked_from is not None or self._stopped_by_duck
 
     @property
+    def lowers_volume(self) -> bool:
+        """Whether LVA's ducking lowers the group volume of the player right now (``duck`` mode, or the stream in ``pulse`` mode), so the group reports a lowered volume."""
+        with self._lock:
+            return self._ducked_from is not None or self._stream_ducked
+
+    @property
+    def duck_factor(self) -> float:
+        """Fraction of the volume that ducking leaves, as asked by the last :meth:`duck` (0.5 by default)."""
+        with self._lock:
+            return self._duck_factor
+
+    @property
     def is_connected(self) -> bool:
         """Whether the last check of the status loop reached the control socket. False before the first check."""
         return self._connection.connected is True
@@ -192,11 +210,16 @@ class SendspinPlayer:
 
     def set_volume(self, percent: int) -> None:
         """
-        Set the group volume. While the group is ducked, ``percent`` is the real volume that is restored afterwards, the group stays ducked relative to it.
+        Set the group volume. While the group or the stream is ducked, ``percent`` is the real volume that is restored afterwards, the group stays ducked relative to it.
         :param percent: Volume 0-100.
         """
         percent = max(0, min(100, percent))
         with self._lock:
+            if self._stream_ducked and self._stream_ducker is not None:
+                _LOGGER.debug("Sendspin volume %d set while its stream is ducked, the stream gets the ducked volume of it", percent)
+                self._stream_ducker.set_volume(percent / 100)
+                return
+
             if self._ducked_from is not None:
                 ducked = max(0, min(100, int(percent * self._duck_factor)))
                 if self._send(f"vol {ducked}"):
