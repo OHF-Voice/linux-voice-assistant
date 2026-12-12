@@ -4,7 +4,7 @@ Voice pipeline with wake word verification by Home Assistant (Voice support app,
 A complete copy of the standard pipeline (``standard.py``) with these changes: while Home Assistant asks for wake word audio and
 "Second-verification" is chosen in the select "Voice pipeline", it keeps the last 1.5 s of microphone audio, and a detection starts the run at once
 with that audio, without wake sound and without ducking. Home Assistant accepts the wake word (``WAKE_WORD_END``, the music is
-ducked then) or rejects it (``WAKE_WORD_REJECTED``, LVA goes idle). Without an answer within 2 s the run is aborted. Everything
+ducked then) or rejects it (``WAKE_WORD_REJECTED``, LVA goes idle). Without an answer within ``--wake-word-verification-timeout`` (2 s) the run is aborted. Everything
 else (button, follow-up questions, announcements, stopping) behaves as in the standard pipeline, and a detection without buffered
 audio starts the run as the standard pipeline does. The satellite uses this pipeline while verification is wanted and changes it
 only between conversations. The pure parts (buffer, start request, audio messages) are in ``wake_word_audio.py``.
@@ -26,13 +26,13 @@ from google.protobuf import message
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
+from ..ducking import owners_released_after_disconnect
 from ..models import DetectionResult, ServerState
 from ..peripheral_api import LVAEvent
 from ..wake_word.detection import has_active_wake_word
 from ..wake_word.names import name_for_wake_word_id
 from ..wake_word_audio import (
     ERROR_SHOWN_SECONDS,
-    VERDICT_TIMEOUT_SECONDS,
     VERIFICATION_TIMEOUT_CODE,
     AudioChunk,
     WakeWordAudio,
@@ -381,23 +381,17 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
 
     def duck(self, owner: str = "conversation") -> None:
         """
-        Duck the music and the timer alarm. They stay ducked until every owner has called :meth:`unduck`.
-        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements). A ringing timer ducks only the music, never its own alarm.
+        Duck for an owner. Which players are ducked and how is decided by ``state.ducking``, see ``ducking.py``.
+        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements). Stays until the owner calls :meth:`unduck`.
         """
-        _LOGGER.debug("Duck requested by %s", owner)
-        self.state.duck_music(owner=owner)
-        if owner != "timer":
-            self.state.alarm_player.duck(owner=owner)
+        self.state.ducking.duck(owner=owner)
 
     def unduck(self, owner: str = "conversation") -> None:
         """
-        End the ducking of an owner. The volume is restored when no owner is left.
+        End the ducking of an owner. A player is restored when no owner is left.
         :param owner: The owner that called :meth:`duck`.
         """
-        _LOGGER.debug("Unduck requested by %s", owner)
-        self.state.unduck_music(owner=owner)
-        if owner != "timer":
-            self.state.alarm_player.unduck(owner=owner)
+        self.state.ducking.unduck(owner=owner)
 
     # ------------------------------------------------------------------
     # Mute and connection lifecycle
@@ -428,7 +422,7 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
         Release the ducking of every owner and stop the assistant player after the last connection to Home Assistant was lost.
         :param timer_ringing: A timer rings; it keeps its own ducking (owner ``timer``).
         """
-        for owner in ("conversation", "announce") if timer_ringing else ("conversation", "timer", "announce"):
+        for owner in owners_released_after_disconnect(timer_ringing):
             self.unduck(owner=owner)
 
         try:
@@ -630,7 +624,8 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
         self._send_start_request([start_request(wake_word_phrase, detection, wake_word_audio), *audio_messages(wake_word_audio)])
         self._emit(LVAEvent.LISTENING)
 
-        timer = threading.Timer(VERDICT_TIMEOUT_SECONDS, lambda: self._on_verdict_timeout(timer))
+        timeout = self.state.wake_word_verification_timeout
+        timer = threading.Timer(timeout, lambda: self._on_verdict_timeout(timer))
         timer.daemon = True
         self._verdict_timer = timer
         timer.start()
@@ -653,7 +648,7 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
         if self._verdict_timer is not timer:
             return
         self._verdict_timer = None
-        _LOGGER.warning("Home Assistant neither accepted nor rejected the wake word within %.1f s (%s)", VERDICT_TIMEOUT_SECONDS, VERIFICATION_TIMEOUT_CODE)
+        _LOGGER.warning("Home Assistant neither accepted nor rejected the wake word within %.1f s (%s)", self.state.wake_word_verification_timeout, VERIFICATION_TIMEOUT_CODE)
         self._abort_run()
         self._emit(LVAEvent.PIPELINE_ERROR)
 

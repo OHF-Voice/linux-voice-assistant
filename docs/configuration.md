@@ -10,7 +10,7 @@
 ```sh
 usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-volume-hardware-sync {0,1}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
                    [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND] [--continue-conversation-sound CONTINUE_CONVERSATION_SOUND]
-                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
+                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification}] [--wake-word-verification-timeout SECONDS] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
 ```
 
 </details>
@@ -42,11 +42,12 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
 | `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm. A device name (`pulse/...`) wins over the device chosen in the [Output Device Default](#audio-output-device) select at every start, a bare driver name such as `pulse` does not | `pulse` |
 | `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device). A device name (`pulse/...`) wins over the choice in the [Output Device Music](#music-output-device) select at every start, a bare driver name such as `pulse` does not | `--audio-output-device` |
-| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
+| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume by `--duck-volume-reduction`, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
+| `--duck-volume-reduction` | `DUCK_VOLUME_REDUCTION` | Percent by which ducking lowers the volume, 0 to 100: `0` leaves it unchanged, `50` halves it, `100` silences it. Applies to LVA's music (`--mpv-player-duck-mode duck`), the timer alarm while the assistant speaks and a Sendspin player (`pulse` and `duck` mode), for every reason to duck. Sets the number *Duck volume reduction* and stores it on every start, so a value set in Home Assistant lasts only until the next start. Leave it unset or empty to keep the stored value. See [behavior.md](behavior.md#basics-three-audio-channels) | stored value, else 50 |
 | `--enable-volume-hardware-sync` | `ENABLE_VOLUME_HARDWARE_SYNC` | `1` sets LVA's volume on the sink of the audio (and music) output device in PulseAudio/PipeWire instead of in its own players, and takes over changes of that sink volume (for example from the volume buttons of a USB speaker). The players then stay at 100 % and the sink volume also changes everything else that plays on it; volume and mute are then not synced with a Sendspin group. `0` sets the volume in the players. See [behavior.md](behavior.md#volume) | `0` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
 | `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
-| `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire to 50 % (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group to 50 % | `pulse` |
+| `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire by `--duck-volume-reduction` (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group by `--duck-volume-reduction` | `pulse` |
 | `--mic-volume` | `MIC_VOLUME` | Microphone volume 0 to 100, overrides the stored Mic Volume on every start. Leave it unset or empty to keep the stored value | stored value, else 100 |
 | `--mic-auto-gain` | `MIC_AUTO_GAIN` | Add WebRTC Gain to Mic | 0 |
 | `--mic-noise-suppression` | `MIC_NOISE_SUPPRESSION` | Add WebRTC Noise Suppression to Mic | 0 |
@@ -68,7 +69,8 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
-| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard`, `second_verification` or `incubator`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, `incubator` is a placeholder; otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
+| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard` or `second_verification`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
+| `--wake-word-verification-timeout` | `WAKE_WORD_VERIFICATION_TIMEOUT` | Seconds to wait for Home Assistant to accept or reject a wake word in the *Second-verification* pipeline, counted from the detection. Then LVA aborts the run. Must be above 0. Has no effect with the standard pipeline. See [behavior.md](behavior.md#wake-word-verification-by-home-assistant) | `2` |
 | `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing. `0` turns the limit off: a timer then rings until it is stopped | 900.0 |
 
 </details>
@@ -218,11 +220,10 @@ LVA has several voice pipelines, each runs a whole conversation in its own way (
 | --- | --- | --- |
 | **Standard** (default) | `standard` | The standard pipeline: wake sound, then listening. |
 | **Second-verification** | `second_verification` | The wake word verification pipeline while Home Assistant asks for wake word audio (Voice support app): LVA sends the audio from before each detected wake word, Home Assistant can reject false detections, and no wake sound plays. While Home Assistant does not ask for it (the Voice support integration is not set up, an active wake word is unknown to it, or LVA runs with `--output-only`), the standard pipeline runs. |
-| **Incubator** | `incubator` | A placeholder for the voice incubator, not implemented yet. The standard pipeline runs, LVA logs a warning and the sensor *Active voice pipeline* shows the error below. |
 
-All options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
+Both options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
 
-The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead: always with *Incubator*, and with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
+The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead, that is with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
 
 </details>
 
@@ -266,6 +267,22 @@ The **Output Device Music** select chooses where the music of the satellite play
 Choosing a device moves the music to that device, it keeps playing; the assistant sounds and the timer sound stay where they are. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--music-output-device` (or the audio output) until the device is back.
 
 If `--music-output-device` / `MUSIC_OUTPUT_DEVICE` names a device (for example `pulse/alsa_output.usb`), that device is used on every start and the select shows it. A choice in Home Assistant then applies until the next restart.
+
+</details>
+
+<details id="duck-volume-reduction">
+<summary><b>Duck volume reduction</b> – Number: how much the music is lowered while the assistant talks (0–100 %)</summary>
+
+Matching parameter: `--duck-volume-reduction`<br>
+Matching environment variable: `DUCK_VOLUME_REDUCTION`
+
+While the assistant talks, an announcement plays or a timer rings, LVA lowers (*ducks*) the music. **Duck volume reduction** sets by how many percent of the set volume: `0` leaves the music as loud as it is, `50` (the default) halves it, `100` silences it. The same value is used for:
+
+- LVA's own music (with `--mpv-player-duck-mode duck`, the default; with `pause` the music is paused instead and the value is not used),
+- the sound of a ringing timer while the assistant speaks or an announcement plays,
+- a Sendspin player in the duck modes `pulse` and `duck` (not in `stop`).
+
+The value is stored; if none is stored yet, 50 is stored at startup. A change applies from the next ducking on, music that is ducked right now keeps its volume until the ducking ends. If `--duck-volume-reduction` or `DUCK_VOLUME_REDUCTION` is set, it sets the value at every start, see [behavior.md](behavior.md#basics-three-audio-channels).
 
 </details>
 

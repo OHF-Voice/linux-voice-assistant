@@ -624,7 +624,7 @@ class TimerAlarm:
         self._ringing = True
         self._round += 1
         self._state.stop_word_requests.request(_STOP_WORD_OWNER, self._stop_for_stop_word)
-        self._state.duck_music(owner="timer")
+        self._state.ducking.duck(owner="timer")
         self._play_sound(self._round)
         self._report_ringing_to_home_assistant()
 
@@ -634,7 +634,7 @@ class TimerAlarm:
         self._round += 1
         self._state.stop_word_requests.release(_STOP_WORD_OWNER)
         self._state.alarm_player.stop()
-        self._state.unduck_music(owner="timer")
+        self._state.ducking.unduck(owner="timer")
         self._report_ringing_to_home_assistant()
         if report_idle:
             self._emit(self._events.IDLE)

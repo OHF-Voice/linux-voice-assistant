@@ -99,6 +99,42 @@ Keep in mind that listening while the wake sound is playing can also make the mi
 
 </details>
 
+# Feature: Wake Word Second-Verification (Voice Support)
+
+<details>
+<summary><b>Show details</b></summary>
+
+LVA detects the wake word on the device. With this feature Home Assistant checks it a second time: LVA sends the audio from just before the detection, and the [Voice support](https://www.home-assistant.io/integrations/voice_support/) integration passes it to the Voice Support app, which checks it with a larger model. A false detection (for example from the TV) is rejected and the conversation ends without a sound. The feature is **off by default**.
+
+## Requirements
+
+- Home Assistant 2026.12 or newer with the [Voice support](https://www.home-assistant.io/integrations/voice_support/) integration and the Voice Support app. It is a preview feature in Home Assistant Labs and may still change.
+- Every active wake word is one of the microWakeWord wake words `Okay Nabu`, `Hey Jarvis` or `Hey Mycroft`. openWakeWord variants such as `Hey Mycroft (OWW)` and custom wake words with other names are not supported. If one active wake word is not supported, none of them is verified.
+- LVA is not started with `--output-only`.
+
+## Setup
+
+1. In Home Assistant, go to **Settings > System > Labs** and turn on **Next-generation voice**.
+2. Set up the app and the integration as described on the [Voice support page](https://www.home-assistant.io/integrations/voice_support/). Home Assistant OS installs both for you, with Home Assistant Container you run the app yourself.
+3. In LVA, choose **Second-verification** in the select **Voice pipeline** on the device page, or set `VOICE_PIPELINE="second_verification"` (`--voice-pipeline second_verification`). See [Voice pipeline](configuration.md#voice-pipeline).
+4. Check the sensor **Active voice pipeline** under *Diagnostic*. It shows `Second-verification` when the feature is in use. `ERROR (fallback to standard enabled)` means that Home Assistant does not ask for wake word audio: check the requirements above. The standard pipeline runs in the meantime.
+
+## What changes
+
+- **No wake sound.** Say the wake word and the command in one go. `--listen-during-wake-sound` has no effect.
+- Music is ducked only once Home Assistant has accepted the wake word. Without LEDs or other peripherals nothing shows you that the wake word was detected.
+- If Home Assistant does not answer within 2 s, LVA stops the conversation. `WAKE_WORD_VERIFICATION_TIMEOUT` (`--wake-word-verification-timeout`) changes this time, see [Parameter overview](configuration.md#parameter-overview).
+- A button press, follow-up questions and announcements work as before.
+
+All details are in [behavior.md](behavior.md#wake-word-verification-by-home-assistant).
+
+## Good to know
+
+- Home Assistant and the Voice Support app talk over unencrypted HTTP, including microphone audio. Run the app in a trusted network and do not expose its port to the internet.
+- Home Assistant stable currently has a bug: if the Voice support integration is set up but you do not use the wake word verification, you have to disable the integration, otherwise the answer to a voice command only comes after about 15 seconds. See [home-assistant/core#193459](https://github.com/home-assistant/core/issues/193459).
+
+</details>
+
 # Feature: API Encryption
 
 <details>

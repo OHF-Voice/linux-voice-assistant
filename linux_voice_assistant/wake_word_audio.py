@@ -31,9 +31,6 @@ _LOGGER = logging.getLogger(__name__)
 BUFFER_SECONDS = 1.5
 """How much audio before a detection is sent, the default of ESPHome and the Voice PE."""
 
-VERDICT_TIMEOUT_SECONDS = 2.0
-"""How long LVA waits for Home Assistant to accept or reject a wake word, the default of ESPHome and the Voice PE."""
-
 ERROR_SHOWN_SECONDS = 1.0
 """How long the error of a verification timeout is shown before LVA goes idle, as on the Voice PE."""
 

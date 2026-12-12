@@ -49,6 +49,7 @@ from .entity import (
     ActiveVoicePipelineSensorEntity,
     ButtonEventSensorEntity,
     ButtonLockEntity,
+    DuckVolumeReductionNumberEntity,
     LEDLightEntity,
     MediaPlayerEntity,
     MicSettingEntity,
@@ -65,7 +66,7 @@ from .models import ServerState
 from .network import describe_peer
 from .peripheral_api import LVAEvent
 from .pipeline import StandardPipeline, VoicePipeline
-from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline, warn_if_placeholder
+from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline
 from .pipeline.wake_word_verification import WakeWordVerificationPipeline
 from .player.output_selects import attach_output_device_selects, refresh_output_devices
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
@@ -127,6 +128,7 @@ class VoiceSatelliteProtocol(APIServer):
                 music_player=state.music_player,
                 announce_player=state.tts_player,
                 alarm_player=state.alarm_player,
+                ducking=state.ducking,
                 initial_volume=state.volume,
                 sendspin_player=state.sendspin_player,
                 system_volume=state.system_volume,
@@ -416,6 +418,27 @@ class VoiceSatelliteProtocol(APIServer):
         timer_ringing_switch.update_set_ringing(self._set_timer_ringing)
         timer_ringing_switch.sync_with_state()
 
+        # Add/update duck volume reduction number
+        duck_reduction_entity = self.state.duck_volume_reduction_entity
+        if duck_reduction_entity is None:
+            duck_reduction_entity = DuckVolumeReductionNumberEntity(
+                server=self,
+                key=len(state.entities),
+                name="Duck volume reduction",
+                object_id="duck_volume_reduction",
+                get_value=lambda: self.state.duck_volume_reduction,
+                set_value=self.state.persist_duck_volume_reduction,
+            )
+            self.state.entities.append(duck_reduction_entity)
+            self.state.duck_volume_reduction_entity = duck_reduction_entity
+        elif duck_reduction_entity not in self.state.entities:
+            self.state.entities.append(duck_reduction_entity)
+
+        duck_reduction_entity.server = self
+        duck_reduction_entity.update_get_value(lambda: self.state.duck_volume_reduction)
+        duck_reduction_entity.update_set_value(self.state.persist_duck_volume_reduction)
+        duck_reduction_entity.sync_with_state()
+
         # ---- Instance variables ----
 
         # Flags of this connection's SubscribeVoiceAssistantRequest, None while it is not subscribed.
@@ -659,7 +682,6 @@ class VoiceSatelliteProtocol(APIServer):
             _LOGGER.warning("Unknown voice pipeline '%s' chosen in Home Assistant, keeping %s", name, self.state.voice_pipeline)
             return False
         _LOGGER.debug("Voice pipeline %s chosen in Home Assistant", choice.value)
-        warn_if_placeholder(choice)
         self.state.voice_pipeline = choice.value
         self.state.preferences.voice_pipeline = choice.value
         self.state.preferences.save(self.state.preferences_path)
@@ -1193,9 +1215,7 @@ class VoiceSatelliteProtocol(APIServer):
             if label == self._reported_active_pipeline:
                 return
             self._reported_active_pipeline = label
-        if label == FALLBACK_LABEL and self._chosen_pipeline() == PipelineChoice.INCUBATOR:
-            _LOGGER.debug("Active voice pipeline: %s, incubator is not implemented yet", label)
-        elif label == FALLBACK_LABEL:
+        if label == FALLBACK_LABEL:
             _LOGGER.warning(
                 "Voice pipeline %s is chosen, but Home Assistant does not ask for wake word audio (flags %s, output only %s): the standard pipeline runs",
                 self.state.voice_pipeline,

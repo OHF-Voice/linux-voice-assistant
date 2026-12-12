@@ -9,14 +9,13 @@ A voice pipeline runs one conversation with Home Assistant: wake sound and liste
 | Option | Module | Runs while | Differs from the standard pipeline |
 |--------|--------|------------|------------------------------------|
 | Standard (`standard`) | `pipeline/standard.py` (`StandardPipeline`) | Always when chosen, and whenever another option cannot run | – |
-| Second-verification (`second_verification`) | `pipeline/wake_word_verification.py` (`WakeWordVerificationPipeline`) | `satellite.wake_word_audio_active`: chosen, Home Assistant subscribed with `VoiceAssistantSubscriptionFlag.WAKE_WORD_AUDIO`, not `--output-only` | Keeps the audio before a wake word in `handle_audio()`; `wakeup()` sends it with the start request, without wake sound and ducking; handles `WAKE_WORD_END`, `WAKE_WORD_REJECTED` and a 2 s timeout, see *Wake word audio* in [How the wake word is named towards Home Assistant](communication.md#how-the-wake-word-is-named-towards-home-assistant) and [behavior.md](../behavior.md#wake-word-verification-by-home-assistant) |
-| Incubator (`incubator`) | `pipeline/voice_incubator.py` (placeholder) | Never: the standard pipeline runs instead, with a warning in the log and the error in the sensor | Placeholder, not implemented |
+| Second-verification (`second_verification`) | `pipeline/wake_word_verification.py` (`WakeWordVerificationPipeline`) | `satellite.wake_word_audio_active`: chosen, Home Assistant subscribed with `VoiceAssistantSubscriptionFlag.WAKE_WORD_AUDIO`, not `--output-only` | Keeps the audio before a wake word in `handle_audio()`; `wakeup()` sends it with the start request, without wake sound and ducking; handles `WAKE_WORD_END`, `WAKE_WORD_REJECTED` and a timeout (`--wake-word-verification-timeout`, 2 s), see *Wake word audio* in [How the wake word is named towards Home Assistant](communication.md#how-the-wake-word-is-named-towards-home-assistant) and [behavior.md](../behavior.md#wake-word-verification-by-home-assistant) |
 
-The satellite keeps the standard and the Second-verification pipeline per connection and changes between them only between conversations (`_select_pipeline()`): not while the pipeline in use is active and not while a run of Home Assistant is open (`RUN_START` seen, `RUN_END` not yet). The pipeline it changes to is reset first. The diagnostic sensor *Active voice pipeline* shows the one in use, or `ERROR (fallback to standard enabled)` while Incubator is chosen, or Second-verification is chosen but Home Assistant does not ask for wake word audio (`active_pipeline_label()` in `pipeline/choice.py`; `_report_active_pipeline()` sends it only when it changed). Home Assistant changes its mind without reconnecting: it unsubscribes and subscribes again with the other flags (`_async_wake_word_audio_wanted_changed()` in `esphome/assist_satellite.py`). The variants are copies, not subclasses, so a change to the standard pipeline usually has to be made in the other one too.
+The satellite keeps the standard and the Second-verification pipeline per connection and changes between them only between conversations (`_select_pipeline()`): not while the pipeline in use is active and not while a run of Home Assistant is open (`RUN_START` seen, `RUN_END` not yet). The pipeline it changes to is reset first. The diagnostic sensor *Active voice pipeline* shows the one in use, or `ERROR (fallback to standard enabled)` while Second-verification is chosen but Home Assistant does not ask for wake word audio (`active_pipeline_label()` in `pipeline/choice.py`; `_report_active_pipeline()` sends it only when it changed). Home Assistant changes its mind without reconnecting: it unsubscribes and subscribes again with the other flags (`_async_wake_word_audio_wanted_changed()` in `esphome/assist_satellite.py`). The variants are copies, not subclasses, so a change to the standard pipeline usually has to be made in the other one too.
 
 ## What happens during a voice request
 
-The diagram shows all voice pipelines in one. The steps outside the coloured boxes are the same in every pipeline. Only the start after the wake word differs: the standard pipeline is shown plain, the **Second-verification** pipeline in the **orange** box, and the **Incubator** pipeline in the grey box, which is only a **placeholder**: it is not implemented, and choosing it runs the standard pipeline.
+The diagram shows all voice pipelines in one. The steps outside the coloured boxes are the same in every pipeline. Only the start after the wake word differs: the standard pipeline is shown plain, the **Second-verification** pipeline in the **orange** box.
 
 ```mermaid
 sequenceDiagram
@@ -31,7 +30,7 @@ sequenceDiagram
     U->>A: says the wake word
     A->>L: wakeup() (blocked if muted or a pipeline is active)
     L->>P: wake_word_detected
-    alt Standard (also Second-verification without WAKE_WORD_AUDIO, and Incubator)
+    alt Standard (also Second-verification without WAKE_WORD_AUDIO)
         Note over L: duck music, play wake sound
         L->>H: VoiceAssistantRequest(start=True)
         L->>P: listening
@@ -48,14 +47,10 @@ sequenceDiagram
                 H->>L: WAKE_WORD_REJECTED
                 L->>P: wake_word_rejected (v2), idle
                 Note over L: rest of the run is ignored
-            else no answer within 2 s
+            else no answer in time (2 s)
                 L->>H: VoiceAssistantRequest(start=False)
                 L->>P: pipeline_error, then idle
             end
-        end
-    else Incubator (placeholder only, not implemented)
-        rect rgb(224, 224, 224)
-            Note over L: placeholder for the voice incubator pipeline, runs the standard pipeline today
         end
     end
     loop while listening

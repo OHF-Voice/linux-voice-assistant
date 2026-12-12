@@ -186,7 +186,7 @@ LVA has no voice activity detection (VAD) of its own. While `_is_streaming_audio
 Audio is sent in these windows only:
 
 - From the wake word (after the wake sound, or immediately with `--listen-during-wake-sound`) until HA ends the speech.
-- While Home Assistant verifies wake words: from the detection, starting with the last 1.5 s before it (see below), until HA ends the speech, rejects the wake word, or gives no verdict within 2 s.
+- While Home Assistant verifies wake words: from the detection, starting with the last 1.5 s before it (see below), until HA ends the speech, rejects the wake word, or gives no verdict within `--wake-word-verification-timeout` (2 s).
 - From a button start (`start_listening()`) until HA ends the speech.
 - During a continued conversation, from the end of the settle delay until HA ends the speech.
 
