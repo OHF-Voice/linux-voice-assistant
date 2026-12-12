@@ -68,6 +68,7 @@ from .peripheral_api import LVAEvent
 from .pipeline import StandardPipeline, VoicePipeline
 from .pipeline.choice import FALLBACK_LABEL, PipelineChoice, active_pipeline_label, pipeline_choice_from_name, pipeline_options, running_pipeline
 from .pipeline.wake_word_verification import WakeWordVerificationPipeline
+from .player.output_selects import attach_output_device_selects, refresh_output_devices
 from .timers import GET_TIMERS_TIMEOUT_SECONDS, TimerEvent, TimerSync
 from .wake_word.detection import stored_slot_sensitivities
 from .wake_word.download import describe_external_wake_word, download_external_wake_word, external_wake_word_id, is_supported, wake_words_to_download
@@ -378,6 +379,8 @@ class VoiceSatelliteProtocol(APIServer):
         active_pipeline_sensor.server = self
         active_pipeline_sensor.update_get_active(self._get_active_voice_pipeline_name)
 
+        attach_output_device_selects(self.state, self)
+
         # NOTE: ButtonEventSensorEntity is NOT created here unconditionally.
         # It is only materialised when a peripheral sends the register_button
         # command (see register_pending_button below), mirroring the same
@@ -454,6 +457,7 @@ class VoiceSatelliteProtocol(APIServer):
         self._keep_music_on_disconnect = False
         self._disconnect_event = asyncio.Event()
         self._time_requests: Optional[asyncio.Task] = None
+        self._output_device_refresh: Optional[asyncio.Task] = None
 
     # ------------------------------------------------------------------
     # Peripheral API helper
@@ -903,6 +907,8 @@ class VoiceSatelliteProtocol(APIServer):
         if self not in self.state.connections:
             self.state.connections.append(self)
         _LOGGER.debug("Client %s connected, it now starts the voice pipelines (%d connection(s) open)", self._peer, len(self.state.connections))
+        if self._loop is not None:
+            self._output_device_refresh = self._loop.create_task(refresh_output_devices(self.state))
 
     # ------------------------------------------------------------------
     # Connection lifecycle
@@ -915,6 +921,9 @@ class VoiceSatelliteProtocol(APIServer):
         if self._time_requests is not None:
             self._time_requests.cancel()
             self._time_requests = None
+        if self._output_device_refresh is not None:
+            self._output_device_refresh.cancel()
+            self._output_device_refresh = None
         self._voice_subscription_flags = None
         self._run_open = False
         self._pipeline.reset()

@@ -383,3 +383,36 @@ def test_entity_without_system_volume_still_sends_the_volume_to_sendspin():
     entity, _server, _players = _media_player(None, sendspin_player=sendspin)
     entity.set_volume(0.3)
     sendspin.set_volume.assert_called_once_with(30)
+
+
+def test_new_output_devices_get_the_last_volume(caplog):
+    system_volume = SystemVolume((None,))
+    system_volume._known = 0.4
+    caplog.set_level(logging.INFO)
+
+    system_volume.set_output_devices(("pulse/usb", "pulse/usb"))
+
+    assert system_volume.sinks == ("usb",)
+    assert system_volume._requested == 0.4
+    assert "the volume is now set on sink usb" in caplog.text
+
+
+def test_new_output_devices_keep_a_pending_volume():
+    system_volume = SystemVolume((None,))
+    system_volume._known = 0.4
+    system_volume.set_volume(0.7)
+
+    system_volume.set_output_devices(("pulse/usb",))
+
+    assert system_volume._requested == 0.7
+
+
+def test_same_sinks_request_no_volume(caplog):
+    system_volume = SystemVolume(("usb",))
+    system_volume._known = 0.4
+    caplog.set_level(logging.DEBUG)
+
+    system_volume.set_output_devices(("pulse/usb",))
+
+    assert system_volume._requested is None
+    assert "the volume stays on sink usb" in caplog.text

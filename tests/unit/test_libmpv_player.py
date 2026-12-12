@@ -180,3 +180,13 @@ class TestOnEndFile:
             _wait_for_timer(player)
 
         assert player.state() == PlayerState.IDLE
+
+
+class TestSetAudioDevice:
+    def test_sets_the_device(self, player):
+        player.set_audio_device("pulse/alsa_output.usb")
+        player._mpv.__setitem__.assert_called_with("audio-device", "pulse/alsa_output.usb")
+
+    def test_empty_means_automatic_output(self, player):
+        player.set_audio_device("")
+        player._mpv.__setitem__.assert_called_with("audio-device", "auto")

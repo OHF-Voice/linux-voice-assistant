@@ -7,9 +7,10 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Union
 
 from .ducking import Ducking, clamp_duck_volume_reduction
+from .player.output_choice import FOLLOW_AUDIO_OUTPUT, music_player_device
 from .stop_word import StopWordRequests
 from .timers import TimerAlarm, TimerList, TimerSync
 from .wake_word.reload import WakeWordListReload, initial_step
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
         MediaPlayerEntity,
         MicSettingEntity,
         MuteSwitchEntity,
+        OutputDeviceSelectEntity,
         StopWordSensitivityNumberEntity,
         ThinkingSoundEntity,
         TimerRingingSwitchEntity,
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
         WakeWord2SensitivityNumberEntity,
     )
     from .mpv_player import MpvMediaPlayer
+    from .player.output_devices import OutputDevice, OutputDeviceList
     from .player.system_volume import SystemVolume
     from .satellite import VoiceSatelliteProtocol
     from .sendspin.player import SendspinPlayer
@@ -122,6 +125,10 @@ class LightRegistration:
 @dataclass
 class Preferences:
     active_wake_words: List[Union[WakeWordSelection, str, None]] = field(default_factory=list)  # a plain string is a value of an older version, see migrations.py
+    # mpv output device chosen in Home Assistant (Output Device Default), None = none chosen. Not used while --audio-output-device names a device (pulse/...).
+    audio_output_device: Optional[str] = None
+    # Choice of the Output Device Music select (a device or "Same as Output Device Default"), None = none chosen. Not used while --music-output-device names a device.
+    music_output_device: Optional[str] = None
     volume: Optional[float] = None
     thinking_sound: int = 0  # 0 = disabled, 1 = enabled
     button_controls_locked: int = 0  # 0 = buttons enabled (default), 1 = buttons locked
@@ -214,6 +221,20 @@ class ServerState:
     sendspin_player: "Optional[SendspinPlayer]" = None
 
     continue_conversation_sound: str = ""
+    # mpv output device the players use now, shown by the Output Device Default select.
+    audio_output_device: str = "pulse"
+    # Value of --audio-output-device, always offered by the Output Device Default select.
+    configured_audio_output_device: str = "pulse"
+    # Output devices mpv reported last, None if it did not report them.
+    output_devices: "Optional[List[OutputDevice]]" = None
+    # Reads the output devices again (blocking, run in a thread), None to keep the list of the start.
+    output_device_lister: "Optional[Callable[[], OutputDeviceList]]" = None
+    # Choice the music player uses now, a device or FOLLOW_AUDIO_OUTPUT. Shown by the Output Device Music select.
+    music_output_device: str = FOLLOW_AUDIO_OUTPUT
+    # Value of --music-output-device, None if not set. Always offered by the Output Device Music select.
+    configured_music_output_device: Optional[str] = None
+    audio_output_device_entity: "Optional[OutputDeviceSelectEntity]" = None
+    music_output_device_entity: "Optional[OutputDeviceSelectEntity]" = None
     media_player_entity: "Optional[MediaPlayerEntity]" = None
     satellite: "Optional[VoiceSatelliteProtocol]" = None
     connections: "List[VoiceSatelliteProtocol]" = field(default_factory=list)
@@ -404,6 +425,42 @@ class ServerState:
         self.preferences.mic_volume = volume_int
         _LOGGER.info("Saving mic_volume %s to %s", volume_int, self.preferences_path)
         self.preferences.save(self.preferences_path)
+
+    def persist_audio_output_device(self, device: str) -> None:
+        """
+        Set and store the output device chosen in Home Assistant.
+        :param device: mpv device name, as offered by the Output Device Default select.
+        """
+        if self.audio_output_device == device and self.preferences.audio_output_device == device:
+            return
+
+        self.audio_output_device = device
+        self.preferences.audio_output_device = device
+        _LOGGER.info("Saving audio_output_device %s to %s", device, self.preferences_path)
+        self.preferences.save(self.preferences_path)
+
+    def persist_music_output_device(self, choice: str) -> None:
+        """
+        Set and store the choice of the Output Device Music select.
+        :param choice: mpv device name or ``FOLLOW_AUDIO_OUTPUT``, as offered by the select.
+        """
+        if self.music_output_device == choice and self.preferences.music_output_device == choice:
+            return
+
+        self.music_output_device = choice
+        self.preferences.music_output_device = choice
+        _LOGGER.info("Saving music_output_device %s to %s", choice, self.preferences_path)
+        self.preferences.save(self.preferences_path)
+
+    @property
+    def music_follows_audio_output(self) -> bool:
+        """Whether the music player plays on the device of the assistant sounds."""
+        return self.music_output_device == FOLLOW_AUDIO_OUTPUT
+
+    @property
+    def music_player_device(self) -> str:
+        """Device the music player plays on."""
+        return music_player_device(self.music_output_device, self.audio_output_device)
 
     def persist_duck_volume_reduction(self, reduction: float) -> None:
         """

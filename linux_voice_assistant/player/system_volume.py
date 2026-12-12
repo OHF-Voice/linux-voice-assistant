@@ -3,8 +3,8 @@ Sets LVA's volume on its output device in PulseAudio/PipeWire instead of in its 
 
 With this, the volume of the output device (the sink) is LVA's volume: a volume set in Home Assistant or by a peripheral is set on the
 sink, and a change of the sink volume by someone else (a USB speaker with its own volume buttons, ``pactl``, a desktop mixer) is taken
-over as LVA's volume. The mpv players then stay at 100 %; ducking still lowers them. The sink is found from ``--audio-output-device``
-(and ``--music-output-device``, if it names another sink).
+over as LVA's volume. The mpv players then stay at 100 %; ducking still lowers them. The sink is found from the active output device of
+the assistant sounds (and of the music, if it is another sink), and follows a device chosen in Home Assistant.
 """
 
 import asyncio
@@ -52,7 +52,7 @@ def sink_name_for_output_device(device: Optional[str]) -> Optional[str]:
 def output_sinks(devices: Iterable[Optional[str]]) -> Tuple[Optional[str], ...]:
     """
     The distinct sinks of LVA's output devices, in the given order.
-    :param devices: mpv names of the output devices (``--audio-output-device``, ``--music-output-device``), None for one that is not set.
+    :param devices: mpv names of the output devices (assistant sounds, music), None for the default of mpv.
     :return: Sink names, None stands for the default sink.
     """
     sinks: List[Optional[str]] = []
@@ -110,7 +110,7 @@ def create_system_volume(enabled: bool, devices: Sequence[Optional[str]], sendsp
     """
     Create the volume of the sinks for ``--enable-volume-hardware-sync``.
     :param enabled: Whether the sinks get the volume. If not, the players get it.
-    :param devices: ``--audio-output-device`` and ``--music-output-device`` (None if not set).
+    :param devices: Active output devices of the assistant sounds and of the music.
     :param sendspin_bridge: Whether the Sendspin bridge is on. When enabled, its volume and mute are no longer synced, which is logged as a warning.
     :return: The volume of the sinks, None when not enabled.
     """
@@ -176,6 +176,22 @@ class SystemVolume:
         """Names of the sinks, None stands for the default sink."""
         return self._sinks
 
+    def set_output_devices(self, devices: Iterable[Optional[str]]) -> None:
+        """
+        Move the volume to the sinks of other output devices. The new sinks get LVA's volume, the old ones keep theirs. Thread-safe.
+        :param devices: Active output devices of the assistant sounds and of the music.
+        """
+        sinks = output_sinks(devices)
+        with self._lock:
+            if sinks == self._sinks:
+                _LOGGER.debug("Output devices changed, the volume stays on %s", _describe_sinks(sinks))
+                return
+            _LOGGER.info("Volume hardware sync: the volume is now set on %s (was %s)", _describe_sinks(sinks), _describe_sinks(self._sinks))
+            self._sinks = sinks
+            if self._requested is None:
+                self._requested = self._known
+        self._wake_up()
+
     def start(self, on_changed: Callable[[float], None]) -> "asyncio.Task[None]":
         """
         Start :meth:`run` as a task. Must be called on the event loop.
@@ -193,8 +209,7 @@ class SystemVolume:
         with self._lock:
             self._requested = max(0.0, min(1.0, volume))
         _LOGGER.debug("Sink volume %.3f requested for %s", volume, _describe_sinks(self._sinks))
-        if self._loop is not None and self._wake is not None:
-            self._loop.call_soon_threadsafe(self._wake.set)
+        self._wake_up()
 
     async def run(self) -> None:
         """Connect to the sound server and keep the sinks at LVA's volume. Runs until cancelled."""
@@ -218,6 +233,10 @@ class SystemVolume:
                     _LOGGER.debug("Sound server still not reachable for the volume (%s), retrying in %.0f s", err, retry)
             await asyncio.sleep(retry)
             retry = min(retry * 2, _RETRY_MAX_SECONDS)
+
+    def _wake_up(self) -> None:
+        if self._loop is not None and self._wake is not None:
+            self._loop.call_soon_threadsafe(self._wake.set)
 
     async def _follow(self, pulse: Any) -> None:
         """Set a requested volume now and whenever one is requested, and check the sinks whenever the sound server reports a change."""
