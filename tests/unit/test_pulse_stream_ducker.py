@@ -13,6 +13,7 @@ from linux_voice_assistant.sendspin.pulse_stream_ducker import (
     StreamPlan,
     StreamVolume,
     is_application_stream,
+    plan_rebased_streams,
     plan_stream_volumes,
 )
 
@@ -82,6 +83,30 @@ def test_end_of_ducking_without_stream_keeps_the_ducking_for_a_later_stream():
 
 def test_nothing_to_do_without_ducking():
     assert plan_stream_volumes([StreamVolume(index=7, volume=0.8)], duck=None, wanted=False, factor=0.5) == StreamPlan(changes=(), duck=None)
+
+
+# ---------------------------------------------------------------------------
+# plan_rebased_streams
+# ---------------------------------------------------------------------------
+
+
+def test_rebased_stream_gets_the_ducked_volume_of_the_new_volume():
+    plan = plan_rebased_streams([StreamVolume(index=7, volume=0.4)], original=0.6, factor=0.5)
+    assert plan == StreamPlan(changes=((7, 0.3),), duck=StreamDuck(original=0.6, ducked=0.3))
+
+
+def test_rebased_stream_that_the_player_already_set_to_the_new_volume_is_ducked_again():
+    plan = plan_rebased_streams([StreamVolume(index=7, volume=0.6)], original=0.6, factor=0.5)
+    assert plan.changes == ((7, 0.3),)
+
+
+def test_rebased_stream_already_at_the_new_ducked_volume_is_left_alone():
+    plan = plan_rebased_streams([StreamVolume(index=7, volume=0.3)], original=0.6, factor=0.5)
+    assert plan == StreamPlan(changes=(), duck=StreamDuck(original=0.6, ducked=0.3))
+
+
+def test_rebased_without_stream_remembers_the_new_ducking():
+    assert plan_rebased_streams([], original=0.6, factor=0.5) == StreamPlan(changes=(), duck=StreamDuck(original=0.6, ducked=0.3))
 
 
 # ---------------------------------------------------------------------------
@@ -256,3 +281,54 @@ async def test_apply_logs_the_remembered_ducking(caplog):
 
     assert "Remembered ducking of sendspin-cli: none -> 0.800 -> 0.400" in caplog.text
     assert "Streams of sendspin-cli: [1], remembered ducking: none, changes: 1 -> 0.400" in caplog.text
+
+
+async def test_volume_set_while_ducked_keeps_the_stream_ducked_and_is_restored_afterwards():
+    pulse = FakePulse([_sink_input(1, 0.8)])
+    saved = MagicMock()
+    ducker = PulseStreamDucker("sendspin-cli")
+    ducker._on_duck_changed = saved  # pylint: disable=protected-access
+
+    ducker.duck()
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    ducker.set_volume(0.6)
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.4), (1, 0.3)]
+    saved.assert_called_with(StreamDuck(original=0.6, ducked=0.3))
+
+    ducker.unduck()
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.4), (1, 0.3), (1, 0.6)]
+    saved.assert_called_with(None)
+
+
+async def test_volume_set_while_ducked_is_applied_once():
+    pulse = FakePulse([_sink_input(1, 0.8)])
+    ducker = PulseStreamDucker("sendspin-cli")
+    ducker.duck()
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    ducker.set_volume(0.6)
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.4), (1, 0.3)]
+
+
+async def test_volume_set_while_not_ducked_is_ignored():
+    pulse = FakePulse([_sink_input(1, 0.8)])
+    ducker = PulseStreamDucker("sendspin-cli")
+    ducker.set_volume(0.6)
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == []
+
+
+async def test_volume_set_for_a_stream_that_starts_later_ducks_it():
+    pulse = FakePulse([])
+    ducker = PulseStreamDucker("sendspin-cli")
+    ducker.duck()
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    ducker.set_volume(0.6)
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+
+    pulse.sink_inputs.append(_sink_input(1, 0.6))
+    await ducker._apply(pulse)  # pylint: disable=protected-access
+    assert pulse.set_volumes == [(1, 0.3)]

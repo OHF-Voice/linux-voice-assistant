@@ -550,6 +550,8 @@ class TestMediaPlayerEntitySendspin:
         entity = make_media_player(key=1, initial_volume=volume)
         entity.sendspin_player = MagicMock(spec=SendspinPlayer)
         entity.sendspin_player.is_ducking = False
+        entity.sendspin_player.duck_factor = 0.5
+        entity.sendspin_player.lowers_volume = False
         entity.music_player.is_playing = False
         entity.music_player.is_paused = False
         entity._sendspin_state = sendspin_state  # pylint: disable=protected-access
@@ -630,13 +632,8 @@ class TestMediaPlayerEntitySendspin:
         entity.music_player.set_volume.assert_called_with(30)
         entity.sendspin_player.set_volume.assert_not_called()
 
-    def test_volume_is_not_taken_over_while_ducked_or_just_set(self):
+    def test_volume_is_not_taken_over_right_after_lva_set_it(self):
         entity = self._make(volume=1.0)
-        entity.sendspin_player.is_ducking = True
-        entity.on_sendspin_status(self._status("playing", volume=50))
-        assert entity.volume == 1.0
-
-        entity.sendspin_player.is_ducking = False
         list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_volume=True, volume=0.8)))
         entity.on_sendspin_status(self._status("playing", volume=50))
         assert entity.volume == pytest.approx(0.8)
