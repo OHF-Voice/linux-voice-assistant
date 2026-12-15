@@ -10,7 +10,7 @@
 ```sh
 usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-volume-hardware-sync {0,1}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
                    [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND] [--continue-conversation-sound CONTINUE_CONVERSATION_SOUND]
-                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
+                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--wake-sound-after-verification] [--debug]
 ```
 
 </details>
@@ -65,6 +65,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--stop-model` | `STOP_MODEL` | Stop model to use | `stop` |
 | `--refractory-seconds` | `REFACTORY_SECONDS` | Seconds after an accepted wake word during which further detections of any wake word are blocked and discarded (logged at debug level). `0` turns it off. See [behavior](behavior.md#talking-to-the-assistant) | 0.0 |
 | `--listen-during-wake-sound` | `LISTEN_DURING_WAKE_SOUND` | For wake-word detections, start listening immediately without waiting for the wake sound to finish (peripheral `start_listening` commands still wait) | False |
+| `--wake-sound-after-verification` | `WAKE_SOUND_AFTER_VERIFICATION` | *Second-verification* pipeline: play the wake sound once Home Assistant accepts the wake word. LVA keeps listening while it plays | False |
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |

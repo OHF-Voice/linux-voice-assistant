@@ -295,6 +295,7 @@ class ServerState:
     # Requests for the timer list of Home Assistant, see TimerSync in timers.py.
     timer_sync: TimerSync = field(default_factory=TimerSync)
     listen_during_wake_sound: bool = False
+    wake_sound_after_verification: bool = False
     # Download of wake words chosen in Home Assistant, see wake_word/download.py. A newer selection cancels it, also from a new connection.
     wake_word_download: "Optional[asyncio.Task]" = None
 

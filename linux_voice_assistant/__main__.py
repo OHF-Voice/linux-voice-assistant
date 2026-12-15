@@ -368,6 +368,11 @@ async def main() -> None:
         help="Start listening immediately after wake word detection, without waiting for the wake sound to finish",
     )
     parser.add_argument(
+        "--wake-sound-after-verification",
+        action="store_true",
+        help="Second-verification pipeline: play the wake sound once Home Assistant accepts the wake word",
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Add this to enable debug logging",
@@ -659,6 +664,7 @@ async def main() -> None:
         audio_input_channels=args.audio_input_channels,
         timer_max_ring_seconds=args.timer_max_ring_seconds,
         listen_during_wake_sound=args.listen_during_wake_sound,
+        wake_sound_after_verification=args.wake_sound_after_verification,
     )
 
     if default_wake_words_loaded:

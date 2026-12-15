@@ -140,6 +140,8 @@ class WakeWordVerificationPipeline:  # pylint: disable=too-many-instance-attribu
             if self._stop_waiting_for_verdict("accepted"):
                 # As on the Voice PE, media is ducked once the wake word is accepted, not on the detection
                 self.duck()
+                if self.state.wake_sound_after_verification:
+                    self.state.tts_player.play(self.state.wakeup_sound)
 
         elif event_type == VoiceAssistantEventType.VOICE_ASSISTANT_WAKE_WORD_REJECTED:  # pylint: disable=no-member
             if not self._stop_waiting_for_verdict("rejected"):

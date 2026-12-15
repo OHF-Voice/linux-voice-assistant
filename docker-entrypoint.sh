@@ -177,6 +177,10 @@ if [ "$LISTEN_DURING_WAKE_SOUND" = "1" ]; then
   EXTRA_ARGS+=( "--listen-during-wake-sound" )
 fi
 
+if [ "$WAKE_SOUND_AFTER_VERIFICATION" = "1" ]; then
+  EXTRA_ARGS+=( "--wake-sound-after-verification" )
+fi
+
 if [ -n "${WAKE_WORD_ROOT_DIR}" ]; then
   EXTRA_ARGS+=( "--wake-word-root-dir" "$WAKE_WORD_ROOT_DIR" )
 fi

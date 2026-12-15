@@ -244,6 +244,27 @@ class TestVerdict:
 
         pipeline.duck.assert_called_once_with()
         assert FakeTimer.created[0].cancelled
+        pipeline.state.tts_player.play.assert_not_called()
+
+    def test_accepted_plays_the_wake_sound_with_wake_sound_after_verification(self, tmp_path):
+        pipeline = make_pipeline(tmp_path)
+        pipeline.state.wake_sound_after_verification = True
+        detect(pipeline)
+        pipeline.state.tts_player.play.assert_not_called()
+
+        event(pipeline, VoiceAssistantEventType.VOICE_ASSISTANT_WAKE_WORD_END)
+
+        pipeline.state.tts_player.play.assert_called_once_with(pipeline.state.wakeup_sound)
+        assert pipeline._is_streaming_audio
+
+    def test_rejected_plays_no_wake_sound_with_wake_sound_after_verification(self, tmp_path):
+        pipeline = make_pipeline(tmp_path)
+        pipeline.state.wake_sound_after_verification = True
+        detect(pipeline)
+
+        event(pipeline, VoiceAssistantEventType.VOICE_ASSISTANT_WAKE_WORD_REJECTED)  # pylint: disable=no-member
+
+        pipeline.state.tts_player.play.assert_not_called()
 
     def test_wake_word_end_without_verification_does_not_duck(self, tmp_path):
         pipeline = make_pipeline(tmp_path)
