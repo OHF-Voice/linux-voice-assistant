@@ -712,6 +712,43 @@ class TestMediaPlayerEntitySendspin:
         entity.sendspin_player.play.assert_called_once()
 
 
+class TestMediaPlayerEntitySendspinWithoutVolumeSync:
+    """``--sendspin-volume-sync 0``: the Sendspin player plays on its own output, so voice replies keep LVA's own volume."""
+
+    @staticmethod
+    def _make(sendspin_state="playing", volume=1.0):
+        entity = TestMediaPlayerEntitySendspin._make(sendspin_state, volume)
+        entity.sendspin_volume_sync = False
+        return entity
+
+    _status = staticmethod(TestMediaPlayerEntitySendspin._status)
+
+    def test_volume_command_stays_local_without_volume_sync(self):
+        entity = self._make()
+        list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_volume=True, volume=0.4)))
+        entity.announce_player.set_volume.assert_called_with(40)
+        entity.sendspin_player.set_volume.assert_not_called()
+
+    def test_mute_command_stays_local_without_volume_sync(self):
+        entity = self._make()
+        list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_command=True, command=MediaPlayerCommand.MUTE)))
+        assert entity.muted is True
+        entity.sendspin_player.set_muted.assert_not_called()
+
+    def test_volume_and_mute_are_not_taken_over_without_volume_sync(self):
+        entity = self._make(volume=1.0)
+        entity.on_sendspin_status(self._status("playing", volume=46, muted=True))
+        assert entity.volume == 1.0
+        assert entity.muted is False
+
+    def test_playback_still_follows_sendspin_without_volume_sync(self):
+        entity = self._make("idle")
+        entity.on_sendspin_status(self._status("playing", volume=46))
+        assert entity.state == MediaPlayerState.PLAYING
+        list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_command=True, command=MediaPlayerCommand.PAUSE)))
+        entity.sendspin_player.pause_playback.assert_called_once()
+
+
 class TestMediaPlayerEntitySendspinVolumeWhileIdle:
     def test_volume_follows_sendspin_while_it_is_idle(self):
         entity = TestMediaPlayerEntitySendspin._make("idle", volume=1.0)

@@ -207,6 +207,8 @@ class ServerState:
     noise_psk: Optional[bytes] = None
     # Sendspin player controlled through its control socket, None if the Sendspin bridge is off.
     sendspin_player: "Optional[SendspinPlayer]" = None
+    # False keeps the volume and mute of LVA apart from the Sendspin player (--sendspin-volume-sync 0).
+    sendspin_volume_sync: bool = True
 
     continue_conversation_sound: str = ""
     media_player_entity: "Optional[MediaPlayerEntity]" = None

@@ -32,6 +32,14 @@ class TestInit:
         assert sat.state.media_player_entity is not None
         assert isinstance(sat.state.media_player_entity, MediaPlayerEntity)
 
+    def test_media_player_entity_shares_the_sendspin_volume_by_default(self, tmp_path):
+        sat = make_satellite(tmp_path)
+        assert sat.state.media_player_entity.sendspin_volume_sync is True
+
+    def test_media_player_entity_gets_the_sendspin_volume_sync_setting(self, tmp_path):
+        sat = make_satellite(tmp_path, state_overrides={"sendspin_volume_sync": False})
+        assert sat.state.media_player_entity.sendspin_volume_sync is False
+
     def test_mute_switch_entity_created(self, tmp_path):
         from linux_voice_assistant.entity import MuteSwitchEntity
 
