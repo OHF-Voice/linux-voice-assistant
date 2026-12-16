@@ -374,3 +374,22 @@ class TestIsPaused:
         player = make_player()
         player._mock.state.return_value = PlayerState.PLAYING
         assert player.is_paused is False
+
+
+# ---------------------------------------------------------------------------
+# set_audio_device()
+# ---------------------------------------------------------------------------
+
+
+class TestSetAudioDevice:
+    def test_switches_device_and_keeps_playing(self):
+        player = make_player()
+        callback = MagicMock()
+        player._done_callback = callback
+
+        player.set_audio_device("pulse/alsa_output.usb")
+
+        callback.assert_not_called()
+        player._mock.stop.assert_not_called()
+        player._mock.set_audio_device.assert_called_once_with("pulse/alsa_output.usb")
+        assert player._done_callback is callback

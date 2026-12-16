@@ -100,6 +100,13 @@ class MpvMediaPlayer:
         self._release_pause_by_duck()
         self._player.resume()
 
+    def set_audio_device(self, device: str) -> None:
+        """
+        Switch the audio output device. What is playing moves to the new device and keeps playing.
+        :param device: mpv device name, empty for mpv's automatic output.
+        """
+        self._player.set_audio_device(device)
+
     def stop(self) -> None:
         """Stop playback and invoke the done callback if present."""
         self._log.debug("stop() called")
