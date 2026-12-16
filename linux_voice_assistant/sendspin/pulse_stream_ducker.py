@@ -100,6 +100,19 @@ def plan_stream_volumes(streams: Sequence[StreamVolume], duck: Optional[StreamDu
     return StreamPlan(changes=changes, duck=duck if not streams else None)
 
 
+def plan_rebased_streams(streams: Sequence[StreamVolume], original: float, factor: float) -> StreamPlan:
+    """
+    Decide the volumes of the streams when the volume before ducking changed while ducking is requested.
+    :param streams: The streams of the application.
+    :param original: The new volume before ducking, restored afterwards.
+    :param factor: Fraction of the volume while ducked, 0.0 to 1.0.
+    :return: Every stream that is not at the new ducked volume gets it, and the new ducking is the one to restore afterwards.
+    """
+    duck = StreamDuck(original=original, ducked=original * factor)
+    changes = tuple((stream.index, duck.ducked) for stream in streams if not _same_volume(stream.volume, duck.ducked))
+    return StreamPlan(changes=changes, duck=duck)
+
+
 class PulseStreamDucker:
     """
     Lowers the streams of an application in the sound server while ducking is requested.
@@ -121,6 +134,7 @@ class PulseStreamDucker:
         self._on_duck_changed: Optional[Callable[[Optional[StreamDuck]], None]] = None
         self._lock = threading.Lock()
         self._wanted = False
+        self._rebased: Optional[float] = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._wake: Optional[asyncio.Event] = None
 
@@ -145,6 +159,20 @@ class PulseStreamDucker:
     def unduck(self) -> None:
         """Give the streams of the application their volume back."""
         self._request(False)
+
+    def set_volume(self, volume: float) -> None:
+        """
+        Set the volume of the streams while they are ducked: they get the ducked volume of the new volume, and the new volume is what
+        :meth:`unduck` restores. Ignored when ducking is not requested.
+        :param volume: The new volume before ducking, 1.0 is 100 %.
+        """
+        with self._lock:
+            if not self._wanted:
+                return
+            self._rebased = volume
+        _LOGGER.debug("Stream volume of %s set to %.3f while ducked", self._application_name, volume)
+        if self._loop is not None and self._wake is not None:
+            self._loop.call_soon_threadsafe(self._wake.set)
 
     async def run(self) -> None:
         """Connect to the sound server and keep the streams of the application at the requested volume. Runs until cancelled."""
@@ -196,6 +224,7 @@ class PulseStreamDucker:
     async def _apply(self, pulse: Any) -> None:
         with self._lock:
             wanted = self._wanted
+            rebased, self._rebased = self._rebased, None
 
         all_inputs = await pulse.sink_input_list()
         _LOGGER.debug(
@@ -207,7 +236,10 @@ class PulseStreamDucker:
         )
         sink_inputs = {item.index: item for item in all_inputs if is_application_stream(item.proplist, self._application_name)}
         streams = [StreamVolume(index=index, volume=item.volume.value_flat) for index, item in sink_inputs.items()]
-        plan = plan_stream_volumes(streams, self._duck, wanted, self._factor)
+        if rebased is not None and wanted:
+            plan = plan_rebased_streams(streams, rebased, self._factor)
+        else:
+            plan = plan_stream_volumes(streams, self._duck, wanted, self._factor)
         _LOGGER.debug(
             "Streams of %s: %s, remembered ducking: %s, changes: %s",
             self._application_name,
