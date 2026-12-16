@@ -170,7 +170,7 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
             self._intent_started = True
             self._emit(LVAEvent.THINKING)
             # Play optional audible thinking sound
-            if self.state.thinking_sound_enabled:
+            if self.state.thinking_sound_enabled and not self.state.muted:
                 processing = getattr(self.state, "processing_sound", None)
                 if processing:
                     _LOGGER.debug("Playing processing sound: %s", processing)
@@ -364,6 +364,10 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         """Play the spoken reply of the run once, as soon as Home Assistant has sent its URL."""
         if (not self._tts_url) or self._tts_played:
             return
+        if self.state.muted:
+            # Muting ends the conversation: RUN_END finishes it, so no reply waits for a callback a later sound could replace
+            _LOGGER.info("Skipping TTS response: muted")
+            return
 
         self._tts_played = True
         _LOGGER.debug("Playing TTS response: %s", self._tts_url)
@@ -477,7 +481,10 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
                 self.duck(owner="conversation")
             self.unduck(owner="announce")
 
-        if self._continue_conversation:
+        if self._continue_conversation and self.state.muted:
+            _LOGGER.debug("Skipping continued conversation: muted")
+
+        if self._continue_conversation and not self.state.muted:
             self._continue_conversation = False
             # Keep pipeline active during the settle delay so the mic stays closed
             # and does not capture the tail end of the TTS audio from the speaker.
@@ -510,7 +517,7 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
                     self.state.tts_player.play(self.state.continue_conversation_sound, done_callback=self._on_continued_conversation_sound_finished)
 
             threading.Timer(self.state.continue_conversation_delay, _start_continued_conversation).start()
-        elif pipeline_ended and self.state.pipeline_ended_sound:
+        elif pipeline_ended and self.state.pipeline_ended_sound and not self.state.muted:
             _LOGGER.debug("Playing pipeline ended sound")
             # Keep the pipeline active so the sound can't trigger the wake word.
             self._pipeline_active = True
