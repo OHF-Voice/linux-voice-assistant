@@ -1097,7 +1097,8 @@ def _float_to_pcm16(samples: np.ndarray, scalar: float) -> bytes:
     scaled = samples * scalar
     np.clip(scaled, -1.0, 1.0, out=scaled)
     scaled *= 32767.0
-    return scaled.astype("<i2").tobytes()
+    pcm: bytes = scaled.astype("<i2").tobytes()
+    return pcm
 
 
 def _default_input():
