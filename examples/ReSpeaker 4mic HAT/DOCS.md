@@ -234,7 +234,8 @@ DEFAULT_R, DEFAULT_G, DEFAULT_B = 24, 187, 242
 
 | Component | Driver needed | Where to install | How |
 |---|---|---|---|
- Microphone array (AC108) | **respeaker-4mic-mainline** *(recommended on 6.6+)* or **seeed-voicecard** | **Host Pi** | `install-4mic-mainline.sh` (no kernel build) or `seeed-voicecard/install.sh`, then reboot |
+| Microphone array (AC108) | **respeaker-4mic-mainline** *(recommended on 6.6+)* or **seeed-voicecard** | **Host Pi** | `install-4mic-mainline.sh` (no kernel build) or `seeed-voicecard/install.sh`, then reboot |
+| LED ring (APA102) | SPI overlay | **Host Pi** | `dtparam=spi=on` in `config.txt`, then reboot |
 
 ---
 
