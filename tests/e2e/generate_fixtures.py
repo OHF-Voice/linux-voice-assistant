@@ -67,7 +67,8 @@ def _resample(samples: np.ndarray, source_rate: int) -> np.ndarray:
 def _tone(frequency: int, seconds: float) -> np.ndarray:
     t = np.arange(int(SAMPLE_RATE * seconds)) / SAMPLE_RATE
     fade = np.minimum(1.0, np.minimum(t, seconds - t) / 0.05)
-    return (np.sin(2 * np.pi * frequency * t) * fade * 20000).astype(np.int16)
+    tone: np.ndarray = (np.sin(2 * np.pi * frequency * t) * fade * 20000).astype(np.int16)
+    return tone
 
 
 def _write(name: str, samples: np.ndarray, silence: bool = True) -> None:
