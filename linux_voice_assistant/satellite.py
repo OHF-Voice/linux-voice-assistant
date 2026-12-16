@@ -49,6 +49,7 @@ from .entity import (
     ActiveVoicePipelineSensorEntity,
     ButtonEventSensorEntity,
     ButtonLockEntity,
+    DuckVolumeReductionNumberEntity,
     LEDLightEntity,
     MediaPlayerEntity,
     MicSettingEntity,
@@ -126,6 +127,7 @@ class VoiceSatelliteProtocol(APIServer):
                 music_player=state.music_player,
                 announce_player=state.tts_player,
                 alarm_player=state.alarm_player,
+                ducking=state.ducking,
                 initial_volume=state.volume,
                 sendspin_player=state.sendspin_player,
                 system_volume=state.system_volume,
@@ -412,6 +414,27 @@ class VoiceSatelliteProtocol(APIServer):
         timer_ringing_switch.update_get_ringing(lambda: self.timer_ringing)
         timer_ringing_switch.update_set_ringing(self._set_timer_ringing)
         timer_ringing_switch.sync_with_state()
+
+        # Add/update duck volume reduction number
+        duck_reduction_entity = self.state.duck_volume_reduction_entity
+        if duck_reduction_entity is None:
+            duck_reduction_entity = DuckVolumeReductionNumberEntity(
+                server=self,
+                key=len(state.entities),
+                name="Duck volume reduction",
+                object_id="duck_volume_reduction",
+                get_value=lambda: self.state.duck_volume_reduction,
+                set_value=self.state.persist_duck_volume_reduction,
+            )
+            self.state.entities.append(duck_reduction_entity)
+            self.state.duck_volume_reduction_entity = duck_reduction_entity
+        elif duck_reduction_entity not in self.state.entities:
+            self.state.entities.append(duck_reduction_entity)
+
+        duck_reduction_entity.server = self
+        duck_reduction_entity.update_get_value(lambda: self.state.duck_volume_reduction)
+        duck_reduction_entity.update_set_value(self.state.persist_duck_volume_reduction)
+        duck_reduction_entity.sync_with_state()
 
         # ---- Instance variables ----
 

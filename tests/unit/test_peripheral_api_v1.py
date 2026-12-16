@@ -496,6 +496,7 @@ def _ring(state):
     state.timer_alarm.handle_event(TimerEvent(VoiceAssistantTimerEventType.VOICE_ASSISTANT_TIMER_FINISHED, "t1", "pasta", 60, 0, True))
     state.tts_player.reset_mock()
     state.music_player.reset_mock()
+    state.ducking.calls.reset_mock()
 
 
 class TestDispatchStopTimerRinging:
@@ -512,7 +513,7 @@ class TestDispatchStopTimerRinging:
         assert not state.stop_word_requests.active
         state.alarm_player.stop.assert_called_once()
         state.tts_player.stop.assert_not_called()
-        state.music_player.unduck.assert_called_once_with(owner="timer")
+        state.ducking.unduck.assert_called_once_with(owner="timer")
 
     @pytest.mark.asyncio
     async def test_noop_when_not_ringing(self, tmp_path):

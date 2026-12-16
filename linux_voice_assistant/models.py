@@ -9,6 +9,7 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
+from .ducking import Ducking, clamp_duck_volume_reduction
 from .stop_word import StopWordRequests
 from .timers import TimerAlarm, TimerList, TimerSync
 from .wake_word.reload import WakeWordListReload, initial_step
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
         ActiveVoicePipelineSensorEntity,
         ButtonEventSensorEntity,
         ButtonLockEntity,
+        DuckVolumeReductionNumberEntity,
         ESPHomeEntity,
         LEDLightEntity,
         MediaPlayerEntity,
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
     from .player.system_volume import SystemVolume
     from .satellite import VoiceSatelliteProtocol
     from .sendspin.player import SendspinPlayer
+    from .sendspin.pulse_stream_ducker import PulseStreamDucker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -131,6 +134,8 @@ class Preferences:
     mic_auto_gain: int = 0
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
+    # Percent by which ducking lowers the music, see ducking.py. None until main() stores the first value.
+    duck_volume_reduction: Optional[int] = None
     applied_migrations: List[int] = field(default_factory=list)  # numbers of the one-time migrations that already ran
     # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word/reload.py.
     wake_word_names_changed: bool = False
@@ -255,6 +260,7 @@ class ServerState:
     mic_gain_entity: "Optional[MicSettingEntity]" = None
     mic_noise_suppression_entity: "Optional[MicSettingEntity]" = None
     mic_volume_entity: "Optional[MicSettingEntity]" = None
+    duck_volume_reduction_entity: "Optional[DuckVolumeReductionNumberEntity]" = None
     wake_words_changed: bool = False
     refractory_seconds: float = 0.0
     thinking_sound_enabled: bool = False
@@ -281,6 +287,14 @@ class ServerState:
     mic_auto_gain: int = 0
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
+    # Percent by which ducking lowers the music and the alarm, see ducking.py. Read when a ducking starts.
+    duck_volume_reduction: int = 50
+    # --mpv-player-duck-mode: duck (lower) or pause LVA's music, see ducking.py
+    music_duck_mode: str = "duck"
+    # --sendspin-player-duck-mode: pulse, stop or duck, see ducking.py
+    sendspin_duck_mode: str = "pulse"
+    # Lowers the sound stream of the Sendspin player in pulse mode, None in the other modes or without the bridge
+    sendspin_stream_ducker: "Optional[PulseStreamDucker]" = None
     audio_input_channels: int = 1  # number of mic channels to capture
     timer_max_ring_seconds: float = 900.0
     # The timer list. It outlives the connection to Home Assistant and is stored in the preferences.
@@ -290,6 +304,8 @@ class ServerState:
 
     # Rings the timers of the list. Created with the state, see __post_init__.
     timer_alarm: TimerAlarm = field(init=False, repr=False)
+    # The switch that ducks the players for every reason to duck, see ducking.py. Created with the state, see __post_init__.
+    ducking: Ducking = field(init=False, repr=False)
     # Seconds the clock of Home Assistant is ahead of the own clock, see home_assistant_time.py. Not stored.
     home_assistant_time_offset: float = 0.0
     # Requests for the timer list of Home Assistant, see TimerSync in timers.py.
@@ -303,6 +319,7 @@ class ServerState:
 
     def __post_init__(self) -> None:
         self.timer_alarm = TimerAlarm(self)
+        self.ducking = Ducking(self)
         self.wake_word_list_reload = initial_step(
             wake_word_names_changed=self.preferences.wake_word_names_changed,
             default_wake_words_pending=self.preferences.default_wake_words_pending,
@@ -322,24 +339,6 @@ class ServerState:
             return
         for connection in list(self.connections):
             connection.send_messages(messages)
-
-    def duck_music(self, owner: str) -> None:
-        """
-        Duck the music: LVA's own music player and a Sendspin player. It stays ducked until every owner has called :meth:`unduck_music`.
-        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements).
-        """
-        self.music_player.duck(owner=owner)
-        if self.sendspin_player is not None:
-            self.sendspin_player.duck(owner=owner)
-
-    def unduck_music(self, owner: str) -> None:
-        """
-        End the ducking of an owner. The music returns when no owner is left.
-        :param owner: The owner that called :meth:`duck_music`.
-        """
-        self.music_player.unduck(owner=owner)
-        if self.sendspin_player is not None:
-            self.sendspin_player.unduck(owner=owner)
 
     def persist_volume(self, volume: float) -> None:
         """Persist the normalized media volume (0.0 - 1.0)."""
@@ -402,6 +401,20 @@ class ServerState:
         self.mic_volume = volume_int
         self.preferences.mic_volume = volume_int
         _LOGGER.info("Saving mic_volume %s to %s", volume_int, self.preferences_path)
+        self.preferences.save(self.preferences_path)
+
+    def persist_duck_volume_reduction(self, reduction: float) -> None:
+        """
+        Set and store how much ducking lowers the music and the alarm. It applies from the next ducking on.
+        :param reduction: Reduction in percent, clamped to 0 to 100.
+        """
+        reduction_int = clamp_duck_volume_reduction(reduction)
+        if self.duck_volume_reduction == reduction_int and self.preferences.duck_volume_reduction == reduction_int:
+            return
+
+        self.duck_volume_reduction = reduction_int
+        self.preferences.duck_volume_reduction = reduction_int
+        _LOGGER.info("Saving duck_volume_reduction %s to %s", reduction_int, self.preferences_path)
         self.preferences.save(self.preferences_path)
 
     def persist_timers(self) -> None:
