@@ -86,9 +86,34 @@ Matching the HA Voice PE LED Ring, the Light defaults off, so the LEDs stay dark
 
 ## Installation
 
-### Step 1 — Install the seeed-voicecard audio driver
+### Step 1 — Install the audio driver
 
 > **This must be done on the host Raspberry Pi, not inside Docker.**
+
+#### Option A — Kernel-independent mainline setup (recommended on Bookworm / Trixie, kernels 6.6+ / 6.18+)
+
+The original `seeed-voicecard` out-of-tree driver no longer compiles cleanly on modern Raspberry Pi OS kernels. For an LVA satellite (which consumes a single mono stream rather than 4 raw TDM channels for DoA/beamforming), you can avoid compiling any kernel module using [respeaker-4mic-mainline](https://github.com/morvaivor/respeaker-4mic-mainline) (mainline `simple-audio-card` overlay + userspace I2C initialization of the AC108 with its internal 4→2 hardware mic mixer, tested on Raspberry Pi Zero 2 W / Debian Trixie kernel `6.18.65`):
+
+```bash
+git clone https://github.com/morvaivor/respeaker-4mic-mainline.git
+cd respeaker-4mic-mainline
+sudo bash driver/install-4mic-mainline.sh
+sudo reboot
+```
+
+After rebooting, verify the capture card and PipeWire source:
+
+```bash
+arecord -l
+# Expected: card X: seeed4mici2s [seeed-4mic-i2s]
+
+pactl list sources short
+# Expected: alsa_input.platform-seeed-4mic-sound.stereo-fallback
+```
+
+> **Note:** This installer also enables SPI (`dtparam=spi=on`) and installs a WirePlumber rule locking the card to the AC108's fixed clock (`48000 Hz`, `S32LE`, 2ch), which PipeWire resamples transparently to 16 kHz mono for LVA. Because it uses only mainline kernel modules, it survives Raspberry Pi OS kernel upgrades.
+
+#### Option B — Legacy `seeed-voicecard` kernel driver (older kernels / 4 raw TDM channels)
 
 ```bash
 git clone https://github.com/respeaker/seeed-voicecard
@@ -106,7 +131,7 @@ arecord -l
 
 > **Note:** The seeed-voicecard installer modifies `/boot/firmware/config.txt` automatically. Check the file after running `install.sh` — SPI may already be enabled.
 
-> **Pi 5 note:** The standard seeed-voicecard repository may not support the Pi 5 kernel (6.6+). Check the [seeed-voicecard GitHub issues](https://github.com/respeaker/seeed-voicecard/issues) for a compatible branch or fork before proceeding.
+> **Pi 5 / newer kernel note:** The standard seeed-voicecard repository does not support newer kernels (6.6+) or Pi 5 out of the box. Check the [seeed-voicecard GitHub issues](https://github.com/respeaker/seeed-voicecard/issues) (or [HinTak/seeed-voicecard](https://github.com/HinTak/seeed-voicecard)) for a compatible branch.
 
 ### Step 2 — Enable SPI in config.txt
 
@@ -209,7 +234,7 @@ DEFAULT_R, DEFAULT_G, DEFAULT_B = 24, 187, 242
 
 | Component | Driver needed | Where to install | How |
 |---|---|---|---|
-| Microphone array (AC108) | **seeed-voicecard** | **Host Pi** | `git clone` + `sudo ./install.sh`, then reboot |
+| Microphone array (AC108) | **respeaker-4mic-mainline** *(recommended on 6.6+)* or **seeed-voicecard** | **Host Pi** | `install-4mic-mainline.sh` (no kernel build) or `seeed-voicecard/install.sh`, then reboot |
 | LED ring (APA102) | SPI overlay | **Host Pi** | `dtparam=spi=on` in `config.txt`, then reboot |
 
 ---
