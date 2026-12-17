@@ -30,9 +30,6 @@ DUCK_MODE_DUCK = "duck"
 _LOGGER = logging.getLogger(__name__)
 
 _TIMEOUT_SECONDS = 1.0
-_POLL_INTERVAL_SECONDS = 1.0
-# (unreachable for at least this many seconds, poll interval in seconds), longest first
-_UNREACHABLE_POLL_STEPS = ((600.0, 60.0), (120.0, 30.0), (30.0, 5.0))
 
 
 @dataclass(frozen=True)
@@ -97,8 +94,6 @@ class SendspinPlayer:
         self._lock = threading.Lock()
         self._ducked_from: Optional[int] = None
         self._poll_thread: Optional[threading.Thread] = None
-        self._reachable: Optional[bool] = None
-        self._unreachable_since: Optional[float] = None
         self._connection = SendspinConnection()
         self._on_duck_changed: Optional[Callable[[Optional[int], Optional[int]], None]] = None
         self._recover: Optional[Tuple[int, int]] = None
@@ -412,3 +407,23 @@ class SendspinPlayer:
             return None
 
         return lines
+
+    def _exchange(self, command: str) -> List[str]:
+        """
+        Send one request line and read the reply.
+        :return: The reply lines.
+        :raises OSError: If the socket cannot be opened or the player does not answer within the timeout.
+        """
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(_TIMEOUT_SECONDS)
+            sock.connect(self._socket_path)
+            sock.sendall(f"{command}\n".encode("utf-8"))
+
+            chunks = []
+            while True:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+
+        return b"".join(chunks).decode("utf-8", errors="replace").splitlines()
