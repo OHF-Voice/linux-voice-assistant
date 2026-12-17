@@ -143,31 +143,30 @@ class TestWakeWordRefractory:
 
 
 class TestStopWordLogic:
-    def test_stop_word_only_triggers_when_in_active_set(self, tmp_path):
+    def test_stop_word_only_triggers_when_requested(self, tmp_path):
         state = make_state(tmp_path)
-        # Stop word not in active set → should not trigger stop
-        state.active_wake_words = set()
+        # Nobody requested the stop word → should not trigger stop
         stopped = True  # simulating detection
 
-        should_stop = stopped and (state.stop_word.id in state.active_wake_words) and not state.muted
+        should_stop = stopped and state.stop_word_requests.active and not state.muted
         assert should_stop is False
 
-    def test_stop_word_triggers_when_in_active_set_and_not_muted(self, tmp_path):
+    def test_stop_word_triggers_when_requested_and_not_muted(self, tmp_path):
         state = make_state(tmp_path)
-        state.active_wake_words = {state.stop_word.id}
+        state.stop_word_requests.request("timer", lambda: None)
         state.muted = False
         stopped = True
 
-        should_stop = stopped and (state.stop_word.id in state.active_wake_words) and not state.muted
+        should_stop = stopped and state.stop_word_requests.active and not state.muted
         assert should_stop is True
 
     def test_stop_word_does_not_trigger_when_muted(self, tmp_path):
         state = make_state(tmp_path)
-        state.active_wake_words = {state.stop_word.id}
+        state.stop_word_requests.request("timer", lambda: None)
         state.muted = True
         stopped = True
 
-        should_stop = stopped and (state.stop_word.id in state.active_wake_words) and not state.muted
+        should_stop = stopped and state.stop_word_requests.active and not state.muted
         assert should_stop is False
 
 
@@ -270,126 +269,3 @@ class TestFloatToPcm16:
         _float_to_pcm16(samples, 1.0)
 
         assert np.array_equal(samples, original)
-
-
-# ---------------------------------------------------------------------------
-# _ReconnectingRecorder — recovery from a failed microphone stream
-# ---------------------------------------------------------------------------
-
-
-class TestReconnectingRecorder:
-    @pytest.fixture(autouse=True)
-    def _fresh_soundcard(self, monkeypatch):
-        """Give every test its own soundcard module so patches on it cannot leak between tests."""
-        monkeypatch.setitem(sys.modules, "soundcard", MagicMock())
-        from linux_voice_assistant import __main__ as main_mod
-
-        monkeypatch.setattr(main_mod, "sc", MagicMock())
-
-    @staticmethod
-    def _make_mic(*recorders):
-        mic = MagicMock()
-        mic.name = "Test Mic"
-        mic.id = "test-mic-id"
-        mic.recorder.side_effect = list(recorders)
-        return mic
-
-    @staticmethod
-    def _make_recorder(**kwargs):
-        recorder = MagicMock()
-        recorder.configure_mock(**kwargs)
-        return recorder
-
-    def test_record_passes_through_when_healthy(self):
-        from linux_voice_assistant import __main__ as main_mod
-
-        block = make_audio_chunk()
-        recorder = self._make_recorder(**{"record.return_value": block})
-        mic = self._make_mic(recorder)
-
-        with main_mod._ReconnectingRecorder(mic, 1, 1024) as rec:
-            assert rec.record(1024) is block
-
-        mic.recorder.assert_called_once_with(samplerate=16000, channels=1, blocksize=1024)
-        recorder.__exit__.assert_called_once()
-
-    def test_reopens_stream_after_failure(self, monkeypatch):
-        from linux_voice_assistant import __main__ as main_mod
-
-        monkeypatch.setattr(main_mod.time, "sleep", lambda _s: None)
-        monkeypatch.setattr(main_mod.sc, "get_microphone", lambda mic_id: mic)
-
-        block = make_audio_chunk()
-        failed = self._make_recorder(**{"record.side_effect": RuntimeError("Recording failed, stream is in status FAILED")})
-        healthy = self._make_recorder(**{"record.return_value": block})
-        mic = self._make_mic(failed, healthy)
-
-        with main_mod._ReconnectingRecorder(mic, 1, 1024) as rec:
-            assert rec.record(1024) is block
-
-        failed.__exit__.assert_called_once()
-        assert mic.recorder.call_count == 2
-
-    def test_retries_until_open_succeeds(self, monkeypatch):
-        from linux_voice_assistant import __main__ as main_mod
-
-        monkeypatch.setattr(main_mod.time, "sleep", lambda _s: None)
-        monkeypatch.setattr(main_mod.sc, "get_microphone", lambda mic_id: mic)
-
-        block = make_audio_chunk()
-        failed = self._make_recorder(**{"record.side_effect": RuntimeError("Recording failed, stream is in status FAILED")})
-        healthy = self._make_recorder(**{"record.return_value": block})
-        mic = self._make_mic(failed, OSError("device busy"), healthy)
-
-        with main_mod._ReconnectingRecorder(mic, 1, 1024) as rec:
-            assert rec.record(1024) is block
-
-        assert mic.recorder.call_count == 3
-
-    def test_first_retry_is_immediate_second_waits(self, monkeypatch):
-        from linux_voice_assistant import __main__ as main_mod
-
-        sleeps = []
-        monkeypatch.setattr(main_mod.time, "sleep", sleeps.append)
-        monkeypatch.setattr(main_mod.sc, "get_microphone", lambda mic_id: mic)
-
-        block = make_audio_chunk()
-        failed = self._make_recorder(**{"record.side_effect": RuntimeError("Recording failed, stream is in status FAILED")})
-        healthy = self._make_recorder(**{"record.return_value": block})
-        mic = self._make_mic(failed, OSError("device busy"), healthy)
-
-        with main_mod._ReconnectingRecorder(mic, 1, 1024) as rec:
-            assert rec.record(1024) is block
-
-        assert sleeps == [2.0]
-
-    def test_raises_after_two_failed_reconnects(self, monkeypatch):
-        from linux_voice_assistant import __main__ as main_mod
-
-        sleeps = []
-        monkeypatch.setattr(main_mod.time, "sleep", sleeps.append)
-        monkeypatch.setattr(main_mod.sc, "get_microphone", lambda mic_id: mic)
-
-        failed = self._make_recorder(**{"record.side_effect": RuntimeError("Recording failed, stream is in status FAILED")})
-        mic = self._make_mic(failed, OSError("gone"), OSError("still gone"))
-
-        with main_mod._ReconnectingRecorder(mic, 1, 1024) as rec:
-            with pytest.raises(RuntimeError, match="Test Mic.*did not recover"):
-                rec.record(1024)
-
-        assert sleeps == [2.0]
-        assert mic.recorder.call_count == 3
-
-    def test_keeps_old_mic_object_without_id(self, monkeypatch):
-        from linux_voice_assistant import __main__ as main_mod
-
-        get_mic = MagicMock()
-        monkeypatch.setattr(main_mod.sc, "get_microphone", get_mic)
-
-        mic = MagicMock(spec=["name", "recorder"])
-        mic.name = "Test Mic"
-        mic.recorder.return_value = self._make_recorder()
-
-        main_mod._ReconnectingRecorder(mic, 1, 1024)._refresh_mic()
-
-        get_mic.assert_not_called()

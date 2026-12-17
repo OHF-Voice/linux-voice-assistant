@@ -118,6 +118,10 @@
         <span class="meta-value" id="meta-ha">—</span>
       </div>
       <div class="meta-item">
+        <span class="meta-label">LVA Status</span>
+        <span class="meta-value" id="meta-lva-status">—</span>
+      </div>
+      <div class="meta-item">
         <span class="meta-label">Buttons Locked</span>
         <span class="meta-value" id="meta-locked">—</span>
       </div>      
@@ -197,6 +201,7 @@
   const metaVol   = document.getElementById('meta-vol');
   const metaMuted = document.getElementById('meta-muted');
   const metaHa    = document.getElementById('meta-ha');
+  const metaLvaStatus = document.getElementById('meta-lva-status');
 
   const timerBox = document.getElementById('timer-box');
   const timerName = document.getElementById('timer-name');
@@ -284,6 +289,11 @@
     updateTimerDisplay();  // Immediate update
   }
 
+  function sendStatus(status) {
+    ws.send(JSON.stringify({command: 'peripheral_status', data: {status: status}}));
+    log('sent', '↑ peripheral_status', JSON.stringify({status: status}));
+  }
+
   function connect() {
     const url = document.getElementById('url').value.trim();
     log('system', '→ connecting to ' + url);
@@ -292,6 +302,10 @@
     ws.onopen = () => {
       setConnected(true, false);
       log('system', '→ connected');
+
+      // Status handshake: report started, register the entities, then report
+      // connected, so LVA knows when everything is registered.
+      sendStatus('started');
 
       // Register the LED Light entity with LVA so HA can control it.
       // LVA treats repeat registrations for the same object_id as a
@@ -318,6 +332,8 @@
 
       ws.send(JSON.stringify({command: 'register_button_lock'}));
       log('sent', '↑ register_button_lock');
+
+      sendStatus('connected');
     };
 
     ws.onclose = () => {
@@ -349,6 +365,7 @@
         volBar.style.width    = (data.volume !== undefined ? data.volume * 100 : 0).toFixed(0) + '%';
         buttonsLocked = !!data.button_controls_locked;
         applyButtonLockUI();
+        metaLvaStatus.textContent = data.lva_status || '—';
 
         // Restore last conversation context
         if (data.last_stt_text) {
@@ -383,6 +400,9 @@
         // directions. A bare event without data reads as muted.
         const isMuted = data && data.muted !== undefined ? !!data.muted : true;
         metaMuted.textContent = isMuted ? 'yes' : 'no';
+      }
+      if (ev === 'lva_status' && data) {
+        metaLvaStatus.textContent = data.status;
       }
       if (ev === 'zeroconf' && data) {
         metaHa.textContent = data.status === 'connected' ? 'yes' : 'connecting…';

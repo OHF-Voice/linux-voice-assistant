@@ -18,6 +18,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     ListEntitiesRequest,
     ListEntitiesSelectResponse,
     ListEntitiesSwitchResponse,
+    ListEntitiesTextSensorResponse,
     MediaPlayerCommandRequest,
     MediaPlayerStateResponse,
     NumberCommandRequest,
@@ -27,6 +28,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     SubscribeHomeAssistantStatesRequest,
     SwitchCommandRequest,
     SwitchStateResponse,
+    TextSensorStateResponse,
 )
 from aioesphomeapi.model import (
     ColorMode,
@@ -40,6 +42,7 @@ from google.protobuf import message
 
 from .api_server import APIServer
 from .mpv_player import MpvMediaPlayer
+from .player.system_volume import SystemVolume, apply_volume
 from .sendspin.player import SendspinPlayer, SendspinStatus
 from .util import call_all
 
@@ -79,9 +82,11 @@ class MediaPlayerEntity(ESPHomeEntity):
         object_id: str,
         music_player: MpvMediaPlayer,
         announce_player: MpvMediaPlayer,
+        alarm_player: MpvMediaPlayer,
         initial_volume: float = 1.0,
         on_volume_changed: Optional[Callable[[float], None]] = None,
         sendspin_player: Optional[SendspinPlayer] = None,
+        system_volume: Optional[SystemVolume] = None,
     ) -> None:
         ESPHomeEntity.__init__(self, server)
 
@@ -94,7 +99,9 @@ class MediaPlayerEntity(ESPHomeEntity):
         self.previous_volume = 1.0
         self.music_player = music_player
         self.announce_player = announce_player
+        self.alarm_player = alarm_player
         self.sendspin_player = sendspin_player
+        self.system_volume = system_volume
         self._sendspin_state = "idle"
         self._sendspin_volume_guard_until = 0.0
         self._sendspin_ignore_until = 0.0
@@ -182,6 +189,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         """
         Set the volume of the players, save it and send it to a Sendspin player as its group volume. Also used for peripheral commands.
         :param volume: Volume 0.0 to 1.0.
+
+        With a system volume (``--enable-volume-hardware-sync 1``) nothing is sent to the Sendspin player, see :meth:`_syncs_sendspin_volume`.
         """
         self._apply_volume(volume, persist=True)
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
@@ -189,9 +198,21 @@ class MediaPlayerEntity(ESPHomeEntity):
             self.server.state.persist_volume(self.volume)
         else:
             self._log.warning("Cannot persist volume - server.state not available")
-        if self.sendspin_player is not None:
+        if self._syncs_sendspin_volume():
+            assert self.sendspin_player is not None
             self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
             self.sendspin_player.set_volume(int(round(self.volume * 100)))
+
+    def on_system_volume_changed(self, volume: float) -> None:
+        """
+        Take over the volume of the sink that someone else changed (``--enable-volume-hardware-sync 1``), like a volume set in Home Assistant.
+        Ends a mute. Called on the event loop.
+        :param volume: Volume 0.0 to 1.0.
+        """
+        self._log.debug("Taking over sink volume %.3f (was %.3f, muted: %s)", volume, self.volume, self.muted)
+        self.muted = False
+        self.set_volume(volume)
+        self._broadcast_state([self._get_state_message()])
 
     def on_sendspin_status(self, status: Optional[SendspinStatus]) -> None:
         """
@@ -215,7 +236,7 @@ class MediaPlayerEntity(ESPHomeEntity):
             new_state = MediaPlayerState.PLAYING if self._sendspin_state == "playing" else MediaPlayerState.IDLE
             changed = self._set_sendspin_playback_state(new_state)
 
-        if status is not None and self._sync_volume_from_sendspin(status):
+        if status is not None and self._syncs_sendspin_volume() and self._sync_volume_from_sendspin(status):
             changed = True
 
         if changed:
@@ -324,10 +345,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         remember: bool = True,
     ) -> None:
         normalized = max(0.0, min(1.0, float(volume)))
-        volume_percent = int(round(normalized * 100))
-
-        self.music_player.set_volume(volume_percent)
-        self.announce_player.set_volume(volume_percent)
+        self._set_output_volume(normalized)
 
         self.volume = normalized
 
@@ -337,9 +355,21 @@ class MediaPlayerEntity(ESPHomeEntity):
         if self._on_volume_changed and persist:
             self._on_volume_changed(normalized)
 
+    def _syncs_sendspin_volume(self) -> bool:
+        """
+        Whether volume and mute are kept in step with the group of a Sendspin player. Not with a system volume: the player plays on the
+        sink whose volume is LVA's volume, so its group volume would lower it a second time.
+        """
+        if self.sendspin_player is None:
+            return False
+        return self.system_volume is None
+
+    def _set_output_volume(self, volume: float) -> None:
+        apply_volume(volume, (self.music_player, self.announce_player, self.alarm_player), self.system_volume)
+
     def _begin_announcement(self, done_callback: Optional[Callable[[], None]]) -> Callable[[], None]:
         """
-        Duck the music while an announcement plays and report ``announcing``.
+        Duck the music and the alarm while an announcement plays and report ``announcing``.
         :param done_callback: Callback of the announcement.
         :return: The callback, extended to restore the volume and the state when the announcement is over.
         """
@@ -348,6 +378,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         self._log.debug("Announcement starts (music playing: %s, paused: %s, Sendspin: %s)", self.music_player.is_playing, self.music_player.is_paused, self._sendspin_state)
         if self._ducked_music:
             self.music_player.duck(owner="media_announcement")
+        self.alarm_player.duck(owner="media_announcement")
         if self.sendspin_player is not None:
             self.sendspin_player.duck(owner="media_announcement")
             self._ducked_sendspin = True
@@ -363,6 +394,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         if self._ducked_music:
             self._ducked_music = False
             self.music_player.unduck(owner="media_announcement")
+        self.alarm_player.unduck(owner="media_announcement")
         if self._ducked_sendspin and self.sendspin_player is not None:
             self._ducked_sendspin = False
             self.sendspin_player.unduck(owner="media_announcement")
@@ -381,7 +413,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         :param muted: True to mute.
         :param forward: Also mute a Sendspin player. False when the change came from the Sendspin player.
         """
-        if forward and self.sendspin_player is not None:
+        if forward and self._syncs_sendspin_volume():
+            assert self.sendspin_player is not None
             self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
             self.sendspin_player.set_muted(muted)
 
@@ -391,12 +424,9 @@ class MediaPlayerEntity(ESPHomeEntity):
         if muted:
             self.previous_volume = self.volume
             self.volume = 0
-            self.music_player.set_volume(0)
-            self.announce_player.set_volume(0)
         else:
             self.volume = self.previous_volume
-            self.music_player.set_volume(int(self.volume * 100))
-            self.announce_player.set_volume(int(self.volume * 100))
+        self._set_output_volume(self.volume)
         self.muted = muted
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
             self.server.state.persist_volume(self.volume)
@@ -450,7 +480,7 @@ class MediaPlayerEntity(ESPHomeEntity):
 
     def _sync_volume_from_sendspin(self, status: SendspinStatus) -> bool:
         """
-        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it.
+        Take over the group volume and mute of the Sendspin player. Also taken over while the player is paused or stopped. Skipped while LVA ducks it (in every duck mode) and shortly after LVA set it. Not called with a system volume, see :meth:`_syncs_sendspin_volume`.
         :param status: Status of the Sendspin player.
         :return: True if the entity changed.
         """
@@ -602,6 +632,161 @@ class ThinkingSoundEntity(ESPHomeEntity):
             # Always return our internal switch state
             self.sync_with_state()
             yield SwitchStateResponse(key=self.key, state=self._switch_state)
+
+
+class TimerRingingSwitchEntity(ESPHomeEntity):
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        get_ringing: Callable[[], bool],
+        set_ringing: Callable[[bool], None],
+    ) -> None:
+        """
+        The "Timer ringing" switch in Home Assistant. It is on while a timer rings on the device. Turning it on adds a timer that is due
+        now, turning it off stops the ringing.
+        :param get_ringing: Returns whether a timer rings now.
+        :param set_ringing: Adds the timer of the switch (True) or stops the ringing (False).
+        """
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self._get_ringing = get_ringing
+        self._set_ringing = set_ringing
+        self._switch_state = self._get_ringing()
+
+    def update_get_ringing(self, get_ringing: Callable[[], bool]) -> None:
+        # Update the callback used to read the ringing state.
+        self._get_ringing = get_ringing
+
+    def update_set_ringing(self, set_ringing: Callable[[bool], None]) -> None:
+        # Update the callback used to start or stop the alarm.
+        self._set_ringing = set_ringing
+
+    def sync_with_state(self) -> None:
+        # Sync internal switch state with the actual ringing state.
+        self._switch_state = self._get_ringing()
+
+    def state_message(self) -> SwitchStateResponse:
+        """The current ringing state, to send to Home Assistant."""
+        return SwitchStateResponse(key=self.key, state=self._switch_state)
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, SwitchCommandRequest) and (msg.key == self.key):
+            self._set_ringing(bool(msg.state))
+            # Report what the device does now, not what was asked: the alarm may have stopped on its own in the meantime.
+            self.sync_with_state()
+            yield self.state_message()
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesSwitchResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                icon="mdi:timer-alert",
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield self.state_message()
+
+
+class VoicePipelineSelectEntity(ESPHomeEntity):
+    """Select "Voice pipeline": which voice pipeline LVA uses (Standard, Second-verification, Incubator), see ``pipeline/choice.py``."""
+
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        options: List[str],
+        get_choice: Callable[[], str],
+        set_choice: Callable[[str], bool],
+    ) -> None:
+        """
+        Create the entity.
+        :param options: The names of the options, in the order Home Assistant shows them.
+        :param get_choice: Reads the name of the chosen option.
+        :param set_choice: Changes the choice to an option, returns False if the name is unknown.
+        """
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self.options = options
+        self._get_choice = get_choice
+        self._set_choice = set_choice
+        self._state = self._get_choice()
+
+    def update_get_choice(self, get_choice: Callable[[], str]) -> None:
+        """Replace the callback that reads the choice, after a reconnect."""
+        self._get_choice = get_choice
+
+    def update_set_choice(self, set_choice: Callable[[str], bool]) -> None:
+        """Replace the callback that changes the choice, after a reconnect."""
+        self._set_choice = set_choice
+
+    def sync_with_state(self) -> None:
+        """Take the state from the stored choice."""
+        self._state = self._get_choice()
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, SelectCommandRequest) and (msg.key == self.key):
+            self._set_choice(msg.state)
+            self.sync_with_state()
+            yield SelectStateResponse(key=self.key, state=self._state)
+        elif isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesSelectResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                options=self.options,
+                entity_category=EntityCategory.CONFIG,
+                icon="mdi:source-branch",
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield SelectStateResponse(key=self.key, state=self._state)
+
+
+class ActiveVoicePipelineSensorEntity(ESPHomeEntity):
+    """Text sensor "Active voice pipeline": the voice pipeline that runs, which can differ from the select "Voice pipeline"."""
+
+    def __init__(self, server: APIServer, key: int, name: str, object_id: str, get_active: Callable[[], str]) -> None:
+        """
+        Create the entity.
+        :param get_active: Reads the name of the pipeline that runs.
+        """
+        ESPHomeEntity.__init__(self, server)
+
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self._get_active = get_active
+
+    def update_get_active(self, get_active: Callable[[], str]) -> None:
+        """Replace the callback that reads the running pipeline, after a reconnect."""
+        self._get_active = get_active
+
+    def state_message(self) -> TextSensorStateResponse:
+        """The name of the pipeline that runs, to send to Home Assistant."""
+        return TextSensorStateResponse(key=self.key, state=self._get_active())
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesTextSensorResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                entity_category=EntityCategory.DIAGNOSTIC,
+                icon="mdi:source-branch",
+            )
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            yield self.state_message()
 
 
 class MicSettingEntity(ESPHomeEntity):
@@ -1087,6 +1272,9 @@ __all__ = [
     "MediaPlayerEntity",
     "MuteSwitchEntity",
     "ThinkingSoundEntity",
+    "TimerRingingSwitchEntity",
+    "VoicePipelineSelectEntity",
+    "ActiveVoicePipelineSensorEntity",
     "LEDLightEntity",
     "ButtonEventSensorEntity",
     "ButtonLockEntity",

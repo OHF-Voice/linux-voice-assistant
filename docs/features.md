@@ -121,6 +121,21 @@ To change the key, replace the content of the file, restart LVA, and enter the n
 
 </details>
 
+# Feature: Timer List from Home Assistant
+
+<details>
+<summary><b>Show details</b></summary>
+
+To get its timer list back from Home Assistant after a reconnect, LVA calls the action `timer_list.get_timers` (see "Merge with the list of Home Assistant" in [behavior.md](behavior.md#timers)). Home Assistant performs it only if *Allow the device to perform Home Assistant actions* is turned on in the options of the ESPHome integration for this device (Settings → Devices & services → ESPHome → the LVA device → Configure). If it is off, Home Assistant rejects the call and logs an error on every connect, for example:
+
+```
+ERROR (MainThread) [homeassistant.components.esphome.manager] LVA - 4c77cbd4bc00: Service call timer_list.get_timers: with data {} rejected; If you trust this device and want to allow access for it to make Home Assistant service calls, you can enable this functionality in the options flow
+```
+
+Timers still work without it. Only timer events that Home Assistant sent while LVA was disconnected are missed. Turn the option on to stop the error and get the timer list after every connect.
+
+</details>
+
 # Use own soundfiles
 
 <details>

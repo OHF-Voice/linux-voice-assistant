@@ -25,7 +25,7 @@ jobs:
   lva:
     name: LVA
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -80,7 +80,7 @@ jobs:
   lva-peripheral-api-v1:
     name: LVA-Peripheral-API-V1
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:

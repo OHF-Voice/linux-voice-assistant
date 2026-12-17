@@ -9,7 +9,7 @@ from aioesphomeapi.api_pb2 import AuthenticationRequest, GetTimeRequest, GetTime
 
 from linux_voice_assistant.api_server import PROTO_TO_MESSAGE_TYPE
 from linux_voice_assistant.home_assistant_time import MAX_CLOCK_OFFSET_SECONDS, check_clock_offset, clock_offset, request_time_periodically
-from linux_voice_assistant.timer_alarm import TimerAlarm
+from linux_voice_assistant.timers import TimerAlarm
 
 from .conftest import make_satellite, make_state
 
@@ -49,7 +49,7 @@ def test_timer_alarm_uses_the_time_of_home_assistant(tmp_path):
     state = make_state(tmp_path)
     alarm = TimerAlarm(state)
     state.home_assistant_time_offset = 3600.0
-    with patch("linux_voice_assistant.timer_alarm.time.time", return_value=1000.0):
+    with patch("linux_voice_assistant.timers.time.time", return_value=1000.0):
         assert alarm.now() == 4600.0
 
 

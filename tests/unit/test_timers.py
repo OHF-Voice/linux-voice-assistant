@@ -1,18 +1,32 @@
 """Tests for the timer list (linux_voice_assistant/timers.py)."""
 
+import asyncio
 import json
 import logging
 import threading
+from datetime import datetime, timezone
+from unittest.mock import MagicMock, call, patch
 
+import pytest
+from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
+    HomeassistantActionRequest,
+    HomeassistantActionResponse,
+    SubscribeHomeassistantServicesRequest,
+)
 from aioesphomeapi.model import VoiceAssistantTimerEventType
 
 from linux_voice_assistant.models import Preferences
+from linux_voice_assistant.peripheral_api import LVAEvent
 from linux_voice_assistant.timers import (
     ARCHIVE_SECONDS,
+    GET_TIMERS_ACTION,
+    SOUND_PAUSE_SECONDS,
     Timer,
+    TimerAlarm,
     TimerEvent,
     TimerList,
     TimerStatus,
+    TimerSync,
     apply_timer_event,
     auto_stopped_timers,
     cleanup_timers,
@@ -27,7 +41,7 @@ from linux_voice_assistant.timers import (
     timers_to_dicts,
 )
 
-from .conftest import make_state
+from .conftest import make_satellite, make_state
 
 STARTED = VoiceAssistantTimerEventType.VOICE_ASSISTANT_TIMER_STARTED
 UPDATED = VoiceAssistantTimerEventType.VOICE_ASSISTANT_TIMER_UPDATED
@@ -394,3 +408,542 @@ def test_timer_list_from_several_threads():
     for thread in threads:
         thread.join()
     assert len(timer_list.timers) == 20
+
+
+# ---------------------------------------------------------------------------
+# TimerAlarm
+# ---------------------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _alarm(tmp_path, **state_overrides):
+    clock = Clock()
+    state = make_state(tmp_path, timer_max_ring_seconds=10.0, **state_overrides)
+    state.peripheral_api = MagicMock()
+    state.timer_alarm = TimerAlarm(state, clock=clock)
+    return state, state.timer_alarm, clock
+
+
+def _alarm_event(event_type, timer_id="t1", seconds_left=60, is_active=True):
+    return TimerEvent(event_type, timer_id, "pasta", 60, seconds_left, is_active)
+
+
+def _emitted(state):
+    return [c.args for c in state.peripheral_api.emit_event_sync.call_args_list]
+
+
+def _data(timer_id="t1", seconds_left=60):
+    return {"id": timer_id, "name": "pasta", "total_seconds": 60, "seconds_left": seconds_left}
+
+
+# ---------------------------------------------------------------- events
+
+
+def test_started_reports_the_countdown_and_stores_the_list(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(STARTED))
+
+    assert _emitted(state) == [(LVAEvent.TIMER_TICKING, _data())]
+    stored = json.loads(state.preferences_path.read_text(encoding="utf-8"))
+    assert [timer["timer_id"] for timer in stored["timers"]] == ["t1"]
+    assert not alarm.ringing
+
+
+def test_updated_reports_the_new_time(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(STARTED))
+    alarm.handle_event(_alarm_event(UPDATED, seconds_left=30, is_active=False))
+
+    assert _emitted(state)[-1] == (LVAEvent.TIMER_UPDATED, _data(seconds_left=30))
+    assert state.timers.timers["t1"].status == TimerStatus.PAUSED
+
+
+def test_finished_rings_at_once(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+
+    assert alarm.ringing
+    assert state.stop_word_requests.active
+    state.music_player.duck.assert_called_once_with(owner="timer")
+    state.alarm_player.play.assert_called_once()
+    assert state.alarm_player.play.call_args.args == (state.timer_finished_sound,)
+    state.tts_player.play.assert_not_called()
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, _data(seconds_left=0))]
+
+
+def test_cancelled_reports_zero_and_idle_when_no_timer_is_left(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(STARTED))
+    alarm.handle_event(_alarm_event(CANCELLED, seconds_left=42))
+
+    assert _emitted(state)[1:] == [(LVAEvent.TIMER_UPDATED, _data(seconds_left=0)), (LVAEvent.IDLE, None)]
+
+
+def test_cancelled_shows_the_timer_that_still_runs(tmp_path, caplog):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(STARTED, timer_id="t1"))
+    alarm.handle_event(_alarm_event(STARTED, timer_id="t2", seconds_left=30))
+    clock.now += 10
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.timers"):
+        alarm.handle_event(_alarm_event(CANCELLED, timer_id="t1"))
+
+    assert _emitted(state)[2:] == [(LVAEvent.TIMER_UPDATED, _data(seconds_left=0)), (LVAEvent.TIMER_TICKING, _data("t2", seconds_left=20))]
+    assert "Timer 't1' cancelled, timer 't2' still runs" in caplog.text
+
+
+def test_cancelling_the_ringing_timer_stops_the_ringing(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    alarm.handle_event(_alarm_event(CANCELLED))
+
+    assert not alarm.ringing
+    state.music_player.unduck.assert_called_once_with(owner="timer")
+    assert _emitted(state)[1:] == [(LVAEvent.TIMER_UPDATED, _data(seconds_left=0)), (LVAEvent.IDLE, None)]
+
+
+def test_cancelling_a_timer_while_another_rings_keeps_the_ringing(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(STARTED, timer_id="t2"))
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    alarm.handle_event(_alarm_event(CANCELLED, timer_id="t2"))
+
+    assert alarm.ringing
+    assert _emitted(state)[-1] == (LVAEvent.TIMER_UPDATED, _data("t2", seconds_left=0))
+
+
+# ---------------------------------------------------------------- countdown
+
+
+def test_countdown_rings_a_timer_when_its_time_is_up(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(STARTED, seconds_left=10))
+    clock.now += 9
+    alarm.tick()
+    assert not alarm.ringing
+
+    clock.now += 1
+    alarm.tick()
+    assert alarm.ringing
+    assert _emitted(state)[-1] == (LVAEvent.TIMER_RINGING, _data(seconds_left=0))
+
+
+def test_a_second_timer_rings_with_the_same_sound(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, timer_id="t1", seconds_left=0))
+    alarm.handle_event(_alarm_event(FINISHED, timer_id="t2", seconds_left=0))
+
+    state.alarm_player.play.assert_called_once()
+    state.music_player.duck.assert_called_once_with(owner="timer")
+    assert [event for event, _ in _emitted(state)] == [LVAEvent.TIMER_RINGING, LVAEvent.TIMER_RINGING]
+
+
+def test_auto_stop_reports_how_long_it_rang_then_idle(tmp_path, caplog):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    clock.now += 10
+    with caplog.at_level(logging.INFO, logger="linux_voice_assistant.timers"):
+        alarm.tick()
+
+    assert not alarm.ringing
+    assert _emitted(state)[1:] == [(LVAEvent.TIMER_AUTO_STOPPED, {"seconds": 10}), (LVAEvent.IDLE, None)]
+    assert "Timer auto-stopped after 10 seconds (max=10)" in caplog.text
+    assert not state.stop_word_requests.active
+    state.music_player.unduck.assert_called_once_with(owner="timer")
+
+
+def test_auto_stop_counts_for_each_timer(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, timer_id="t1", seconds_left=0))
+    clock.now += 5
+    alarm.handle_event(_alarm_event(FINISHED, timer_id="t2", seconds_left=0))
+    clock.now += 5
+    alarm.tick()
+
+    assert alarm.ringing
+    assert _emitted(state)[-1] == (LVAEvent.TIMER_AUTO_STOPPED, {"seconds": 10})
+
+
+def test_ringing_goes_on_before_the_limit(tmp_path):
+    state, alarm, clock = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    clock.now += 9
+    alarm.tick()
+
+    assert alarm.ringing
+    assert len(_emitted(state)) == 1
+
+
+def test_a_finished_timer_does_not_ring_again_on_a_new_finished_event(tmp_path):
+    _, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    alarm.stop_ringing()
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+
+    assert not alarm.ringing
+
+
+# ---------------------------------------------------------------- stop
+
+
+def test_stop_ringing_restores_everything(tmp_path, caplog):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.timers"):
+        assert alarm.stop_ringing()
+
+    assert not alarm.ringing
+    assert not state.stop_word_requests.active
+    state.alarm_player.stop.assert_called_once()
+    state.tts_player.stop.assert_not_called()
+    state.music_player.unduck.assert_called_once_with(owner="timer")
+    assert _emitted(state)[-1] == (LVAEvent.IDLE, None)
+    assert "Stopping timer finished sound" in caplog.text
+    assert state.timers.timers["t1"].status == TimerStatus.FINISHED
+    assert not state.timers.timers["t1"].ringing
+
+
+def test_stop_ringing_without_idle(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    assert alarm.stop_ringing(report_idle=False)
+    assert (LVAEvent.IDLE, None) not in _emitted(state)
+
+
+def test_stop_ringing_without_a_ringing_timer_does_nothing(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    assert not alarm.stop_ringing()
+    state.alarm_player.stop.assert_not_called()
+    state.music_player.unduck.assert_not_called()
+
+
+# ---------------------------------------------------------------- sound
+
+
+def test_sound_repeats_after_a_pause(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    with patch("linux_voice_assistant.timers.threading.Timer") as timer:
+        state.alarm_player.play.call_args.kwargs["done_callback"]()
+    assert timer.call_args.args[0] == SOUND_PAUSE_SECONDS
+
+    repeat, args = timer.call_args.args[1], timer.call_args.kwargs["args"]
+    repeat(*args)
+    assert state.alarm_player.play.call_count == 2
+
+
+def test_pending_repeat_does_not_play_after_the_ringing_ended(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    with patch("linux_voice_assistant.timers.threading.Timer") as timer:
+        state.alarm_player.play.call_args.kwargs["done_callback"]()
+    alarm.stop_ringing()
+    alarm.handle_event(_alarm_event(FINISHED, timer_id="t2", seconds_left=0))
+    assert state.alarm_player.play.call_count == 2
+
+    repeat, args = timer.call_args.args[1], timer.call_args.kwargs["args"]
+    repeat(*args)
+    assert state.alarm_player.play.call_count == 2
+
+
+# ---------------------------------------------------------------- restart
+
+
+def test_restore_rings_a_timer_that_rang_before_the_restart(tmp_path):
+    timers = {"t1": Timer("t1", "pasta", 60, TimerStatus.FINISHED, NOW - 100, ended_at=NOW - 100, ringing_since=NOW - 100)}
+    state, alarm, _ = _alarm(tmp_path, timers=TimerList(timers))
+    alarm.restore()
+
+    assert alarm.ringing
+    assert state.timers.timers["t1"].ringing_since == NOW
+    assert _emitted(state) == [(LVAEvent.TIMER_RINGING, _data(seconds_left=0))]
+
+
+def test_restore_without_a_ringing_timer_does_nothing(tmp_path):
+    state, alarm, _ = _alarm(tmp_path, timers=TimerList({"t1": Timer("t1", "pasta", 60, TimerStatus.ACTIVE, NOW, finishes_at=NOW + 50)}))
+    alarm.restore()
+
+    assert not alarm.ringing
+    state.alarm_player.play.assert_not_called()
+
+
+async def test_countdown_restores_then_rings_overdue_timers(tmp_path):
+    state, alarm, _ = _alarm(tmp_path, timers=TimerList({"t1": Timer("t1", "pasta", 60, TimerStatus.ACTIVE, NOW - 100, finishes_at=NOW - 30)}))
+    with patch("linux_voice_assistant.timers.asyncio.sleep", side_effect=asyncio.CancelledError):
+        with pytest.raises(asyncio.CancelledError):
+            await alarm.run_countdown()
+
+    assert alarm.ringing
+    assert call(LVAEvent.TIMER_RINGING, _data(seconds_left=0)) in state.peripheral_api.emit_event_sync.call_args_list
+
+
+async def test_countdown_goes_on_after_an_error(tmp_path, caplog):
+    _, alarm, _ = _alarm(tmp_path)
+    with (
+        patch.object(alarm, "tick", side_effect=[RuntimeError("boom"), None]) as tick,
+        patch("linux_voice_assistant.timers.asyncio.sleep", side_effect=[None, asyncio.CancelledError]),
+        caplog.at_level(logging.ERROR, logger="linux_voice_assistant.timers"),
+    ):
+        with pytest.raises(asyncio.CancelledError):
+            await alarm.run_countdown()
+
+    assert tick.call_count == 2
+    assert "Unexpected error in the timer countdown" in caplog.text
+
+
+def test_without_peripheral_api(tmp_path):
+    state, alarm, _ = _alarm(tmp_path)
+    state.peripheral_api = None
+    alarm.handle_event(_alarm_event(FINISHED, seconds_left=0))
+    assert alarm.stop_ringing()
+
+
+# ---------------------------------------------------------------------------
+# TimerSync: the timer list of Home Assistant
+# ---------------------------------------------------------------------------
+
+
+HA_NOW = 1_800_000_000.0
+NOW_ISO = "2027-01-15T08:00:00+00:00"
+
+
+def _item(**overrides):
+    item = {"timer_id": "t1", "name": "pasta", "status": "active", "total_duration": 300, "finishes_at": HA_NOW + 60}
+    item.update(overrides)
+    return item
+
+
+def _response(*items):
+    return json.dumps({"timer_list.kitchen_satellite_timers": {"timers": list(items)}}).encode()
+
+
+# ---------------------------------------------------------------- request
+
+
+def test_request_asks_for_the_timer_list_with_a_response():
+    request = TimerSync.get_timers_request(7)
+    assert isinstance(request, HomeassistantActionRequest)
+    assert (request.service, request.wants_response, request.call_id) == (GET_TIMERS_ACTION, True, 7)
+
+
+# ---------------------------------------------------------------- times and durations
+
+
+def test_times_are_read_as_epoch_seconds():
+    reference = datetime(2027, 1, 15, 8, 0, tzinfo=timezone.utc).timestamp()
+    assert TimerSync.parse_time(HA_NOW) == HA_NOW
+    assert TimerSync.parse_time(int(HA_NOW)) == HA_NOW
+    for text in ("2027-01-15T08:00:00+00:00", "2027-01-15T09:00:00+01:00", "2027-01-15T08:00:00Z", "2027-01-15T08:00:00"):
+        assert TimerSync.parse_time(text) == reference, text
+
+
+@pytest.mark.parametrize("value", [None, "", "soon", True, [1]])
+def test_unreadable_times_are_none(value):
+    assert TimerSync.parse_time(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(90, 90.0), (12.5, 12.5), ("0:05:00", 300.0), ("01:00:30.5", 3630.5), ("1 day, 2:00:00", 93600.0), ("2 days, 0:00:01", 172801.0), ("45", 45.0), ({"minutes": 5, "seconds": 3}, 303.0)],
+)
+def test_durations_are_read_as_seconds(value, expected):
+    assert TimerSync.parse_duration(value) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("value", [None, "five minutes", False, {"minutes": "x"}, [5]])
+def test_unreadable_durations_are_none(value):
+    assert TimerSync.parse_duration(value) is None
+
+
+# ---------------------------------------------------------------- items
+
+
+def test_active_item():
+    assert TimerSync.timer_from_item(_item(), HA_NOW) == Timer("t1", "pasta", 300, TimerStatus.ACTIVE, HA_NOW, finishes_at=HA_NOW + 60)
+
+
+def test_paused_item_with_paused_remaining_or_remaining():
+    expected = Timer("t1", "pasta", 300, TimerStatus.PAUSED, HA_NOW, paused_remaining=42.0)
+    assert TimerSync.timer_from_item(_item(status="paused", finishes_at=None, paused_remaining="0:00:42"), HA_NOW) == expected
+    assert TimerSync.timer_from_item(_item(status="paused", finishes_at=None, remaining=42), HA_NOW) == expected
+
+
+@pytest.mark.parametrize("status", ["finished", "cancelled"])
+def test_ended_item_keeps_only_its_end(status):
+    timer = TimerSync.timer_from_item(_item(status=status, ended_at=NOW_ISO), HA_NOW)
+    assert timer is not None
+    assert (timer.status.value, timer.finishes_at, timer.ended_at) == (status, None, TimerSync.parse_time(NOW_ISO))
+
+
+def test_created_duration_is_used_without_total_duration():
+    assert TimerSync.timer_from_item(_item(total_duration=None, created_duration="0:01:00"), HA_NOW).total_seconds == 60
+
+
+@pytest.mark.parametrize(
+    "item",
+    [_item(status="ringing"), _item(timer_id=""), _item(status="active", finishes_at=None), _item(status="paused", finishes_at=None)],
+)
+def test_unreadable_items_are_none(item):
+    assert TimerSync.timer_from_item(item, HA_NOW) is None
+
+
+# ---------------------------------------------------------------- answer
+
+
+def test_timers_are_found_wherever_they_are_nested():
+    assert [timer.timer_id for timer in TimerSync.parse_timer_list(_response(_item(), _item(timer_id="t2")), HA_NOW)] == ["t1", "t2"]
+    assert [timer.timer_id for timer in TimerSync.parse_timer_list(json.dumps([_item()]).encode(), HA_NOW)] == ["t1"]
+
+
+def test_empty_answer_is_an_empty_list():
+    assert TimerSync.parse_timer_list(b"", HA_NOW) == []
+    assert TimerSync.parse_timer_list(_response(), HA_NOW) == []
+
+
+def test_answer_that_is_not_json_is_none(caplog):
+    with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.timers"):
+        assert TimerSync.parse_timer_list(b"<html>", HA_NOW) is None
+    assert "Ignoring the timer list of Home Assistant, it is not JSON" in caplog.text
+
+
+def test_unreadable_item_is_skipped(caplog):
+    with caplog.at_level(logging.WARNING, logger="linux_voice_assistant.timers"):
+        timers = TimerSync.parse_timer_list(_response(_item(), _item(timer_id="t2", status="ringing")), HA_NOW)
+    assert [timer.timer_id for timer in timers] == ["t1"]
+    assert "Ignoring a timer of Home Assistant that cannot be read" in caplog.text
+
+
+# ---------------------------------------------------------------- TimerSync
+
+
+def test_answer_to_the_open_request_returns_the_timers_and_their_ids():
+    sync = TimerSync()
+    call_id = sync.start_request()
+    timers = sync.handle_response(call_id, True, "", _response(_item()), HA_NOW)
+    assert [timer.timer_id for timer in timers] == ["t1"]
+    assert sync.known_timer_ids == {"t1"}
+
+
+def test_answer_to_an_old_request_is_ignored():
+    sync = TimerSync()
+    old = sync.start_request()
+    new = sync.start_request()
+    assert new != old
+    assert sync.handle_response(old, True, "", _response(_item()), HA_NOW) is None
+    assert sync.known_timer_ids is None
+
+
+def test_failure_logs_a_hint_once(caplog):
+    sync = TimerSync()
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.timers"):
+        assert sync.handle_response(sync.start_request(), False, "Service not found", b"", HA_NOW) is None
+        assert sync.handle_response(sync.start_request(), False, "Service not found", b"", HA_NOW) is None
+    infos = [record for record in caplog.records if record.levelno == logging.INFO]
+    assert len(infos) == 1
+    assert "Home Assistant could not perform timer_list.get_timers: Service not found. LVA keeps its own timer list" in infos[0].getMessage()
+
+
+def test_no_answer_in_time_logs_a_hint(caplog):
+    sync = TimerSync()
+    call_id = sync.start_request()
+    with caplog.at_level(logging.INFO, logger="linux_voice_assistant.timers"):
+        sync.give_up(call_id)
+    assert "Home Assistant did not answer timer_list.get_timers within 10 s" in caplog.text
+    assert sync.handle_response(call_id, True, "", _response(_item()), HA_NOW) is None
+
+
+def test_give_up_after_the_answer_does_nothing(caplog):
+    sync = TimerSync()
+    call_id = sync.start_request()
+    sync.handle_response(call_id, True, "", _response(), HA_NOW)
+    with caplog.at_level(logging.INFO, logger="linux_voice_assistant.timers"):
+        sync.give_up(call_id)
+    assert not caplog.records
+
+
+# ---------------------------------------------------------------- merge through the timer alarm
+
+
+def _ha_alarm(tmp_path, timers=None):
+    state = make_state(tmp_path, timers=TimerList(timers or {}))
+    state.peripheral_api = MagicMock()
+    state.timer_alarm = TimerAlarm(state, clock=lambda: HA_NOW)
+    return state, state.timer_alarm
+
+
+def test_merge_takes_over_a_new_timer_and_tells_the_peripherals(tmp_path):
+    state, alarm = _ha_alarm(tmp_path)
+    alarm.merge([Timer("t1", "pasta", 300, TimerStatus.ACTIVE, HA_NOW, finishes_at=HA_NOW + 60)])
+
+    assert "t1" in state.timers.timers
+    assert json.loads(state.preferences_path.read_text(encoding="utf-8"))["timers"]
+    state.peripheral_api.emit_event_sync.assert_called_once_with(LVAEvent.TIMER_TICKING, {"id": "t1", "name": "pasta", "total_seconds": 300, "seconds_left": 60})
+    state.peripheral_api.refresh_status_sync.assert_called_once()
+
+
+def test_merge_rings_a_timer_that_finished_in_home_assistant(tmp_path):
+    state, alarm = _ha_alarm(tmp_path, {"t1": Timer("t1", "pasta", 300, TimerStatus.ACTIVE, HA_NOW, finishes_at=HA_NOW + 60)})
+    alarm.merge([Timer("t1", "pasta", 300, TimerStatus.FINISHED, HA_NOW, ended_at=HA_NOW - 5)])
+
+    assert alarm.ringing
+    assert state.peripheral_api.emit_event_sync.call_args_list[0].args[0] == LVAEvent.TIMER_RINGING
+
+
+def test_merge_stops_a_timer_cancelled_in_home_assistant(tmp_path):
+    state, alarm = _ha_alarm(tmp_path)
+    alarm.merge([Timer("t1", "pasta", 300, TimerStatus.ACTIVE, HA_NOW, finishes_at=HA_NOW)])
+    assert alarm.ringing
+
+    alarm.merge([Timer("t1", "pasta", 300, TimerStatus.CANCELLED, HA_NOW, ended_at=HA_NOW)])
+    assert not alarm.ringing
+    assert state.peripheral_api.emit_event_sync.call_args_list[-1].args == (LVAEvent.IDLE, None)
+
+
+def test_merge_without_change_tells_nobody(tmp_path):
+    timer = Timer("t1", "pasta", 300, TimerStatus.ACTIVE, HA_NOW, finishes_at=HA_NOW + 60)
+    state, alarm = _ha_alarm(tmp_path, {"t1": timer})
+    alarm.merge([timer])
+
+    state.peripheral_api.emit_event_sync.assert_not_called()
+    state.peripheral_api.refresh_status_sync.assert_not_called()
+
+
+def test_cleanup_keeps_paused_timers_that_home_assistant_knows(tmp_path):
+    old = HA_NOW - 8 * 24 * 3600
+    paused = {"t1": Timer("t1", "pasta", 300, TimerStatus.PAUSED, old, paused_remaining=30.0), "t2": Timer("t2", "rice", 300, TimerStatus.PAUSED, old, paused_remaining=30.0)}
+    state, alarm = _ha_alarm(tmp_path, paused)
+    state.timer_sync.known_timer_ids = {"t1"}
+    alarm.tick()
+
+    assert set(state.timers.timers) == {"t1"}
+
+
+# ---------------------------------------------------------------- satellite
+
+
+def test_satellite_asks_for_the_timer_list_once_actions_are_subscribed(tmp_path):
+    sat = make_satellite(tmp_path)
+    sat.send_messages = MagicMock()
+    list(sat.handle_message(SubscribeHomeassistantServicesRequest()))
+
+    request = sat.send_messages.call_args.args[0][0]
+    assert isinstance(request, HomeassistantActionRequest)
+    assert request.service == GET_TIMERS_ACTION
+
+
+def test_satellite_merges_the_answer(tmp_path):
+    sat = make_satellite(tmp_path)
+    sat.send_messages = MagicMock()
+    sat.state.timer_alarm = TimerAlarm(sat.state, clock=lambda: HA_NOW)
+    list(sat.handle_message(SubscribeHomeassistantServicesRequest()))
+    call_id = sat.send_messages.call_args.args[0][0].call_id
+
+    list(sat.handle_message(HomeassistantActionResponse(call_id=call_id, success=True, response_data=_response(_item()))))
+
+    assert sat.state.timers.timers["t1"].finishes_at == HA_NOW + 60

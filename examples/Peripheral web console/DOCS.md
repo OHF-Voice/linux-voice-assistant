@@ -51,7 +51,7 @@ When the page loads, you'll see the **CONNECTION & STATUS** section at the top w
 2. By default, it points to `ws://localhost:6055`
 3. Change this if your LVA server is running on a different host or port:
    - Local development: `ws://localhost:6055`
-   - Remote server: `ws://your-server-ip:6055`
+   - Remote server: `ws://your-server-ip:6055` (LVA must be started with `--peripheral-host 0.0.0.0`, the default `127.0.0.1` accepts local connections only)
    - Docker container: `ws://lva-container:6055` (if using Docker networking)
 
 ### Step 4: Connect to LVA
@@ -125,6 +125,10 @@ Send commands to LVA by clicking buttons:
 **Button Presses:**
 - **Single press**, **Double press**, **Triple press**, **Long press** - Simulate physical button inputs
 - Useful for testing button-based interactions if LVA is connected to hardware buttons
+
+### Status handshake
+
+On connect the console reports its status `started` to LVA, sends its `register_*` commands and then reports `connected` (command `peripheral_status`, see [v1.md](../../docs/peripheral_api/v1.md#status-handshake)). Both are shown in the log. The **LVA Status** field shows the status LVA reports (`starting`, `started`, `connected` while Home Assistant is connected, `disconnected`), from the `snapshot` and the `lva_status` events.
 
 ### Button Lock Testing
 

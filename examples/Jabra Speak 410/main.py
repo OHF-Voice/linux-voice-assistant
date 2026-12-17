@@ -306,6 +306,9 @@ current_state: None | LVAEvent = None
 muted: bool = False
 
 buttons_locked: bool = False
+# Status handshake with LVA (see docs/peripheral_api/v1.md): own status and the status LVA reported
+peripheral_status: str = "starting"
+lva_status: None | str = None
 
 
 async def run_cmd(cmd: list[str]):
@@ -343,6 +346,28 @@ async def wpctl_vol(vol_mod: str):
         await run_cmd(["wpctl", "set-mute", pw_sink, "0"])
 
 
+def set_status(status: str):
+    """Remember the status of this peripheral (starting, started, connected, disconnected) and print a change."""
+    global peripheral_status
+    if status != peripheral_status:
+        print(f"Peripheral status: {peripheral_status} -> {status}")
+        peripheral_status = status
+
+
+async def report_status(websocket, status: str):
+    """Set the status of this peripheral and report it to LVA."""
+    set_status(status)
+    await websocket.send(json.dumps({"command": "peripheral_status", "data": {"status": status}}))
+
+
+def track_lva_status(status):
+    """Remember the status LVA reported and print a change."""
+    global lva_status
+    if status and status != lva_status:
+        print(f"LVA status: {status}")
+        lva_status = status
+
+
 async def wsloop():
     global lva_sock
     while True:
@@ -350,12 +375,20 @@ async def wsloop():
             async with websockets.connect(LVA_WS_URL) as websocket:
                 print(f"Connected to LVA at {LVA_WS_URL}")
                 lva_sock = websocket
+                # Status handshake: report started, register, then connected, so LVA
+                # knows when everything is registered.
+                await report_status(websocket, "started")
                 await websocket.send(json.dumps({"command": "register_button_lock"}))
+                await report_status(websocket, "connected")
                 while True:
                     data = await websocket.recv()
                     print(f"from lva: {data}")
                     json_data = json.loads(data)
+                    if json_data["event"] == "lva_status":
+                        track_lva_status(json_data["data"].get("status"))
+                        continue
                     if json_data["event"] == "snapshot":
+                        track_lva_status(json_data["data"].get("lva_status"))
                         await set_mute(json_data["data"]["muted"], write_lva=False)
                         global buttons_locked
                         buttons_locked = json_data["data"].get("button_controls_locked", False)
@@ -408,6 +441,7 @@ async def wsloop():
         except Exception as e:
             print("fatal error in lva loop: ", e)
             lva_sock = None
+            set_status("disconnected")
             await asyncio.sleep(1)
 
 

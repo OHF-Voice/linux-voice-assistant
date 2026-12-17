@@ -16,6 +16,14 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
 
 [![A project from the Open Home Foundation](https://www.openhomefoundation.org/badges/ohf-project.png)](https://www.openhomefoundation.org/)
 
+## Overview
+
+![LVA talks to Home Assistant over the ESPHome API, to the Linux Peripheral Controller (LED ring, buttons, sensor) over the peripheral WebSocket API and to the Local Audio add-on over the Sendspin control socket](docs/images/overview_architecture.svg)
+
+- **Home Assistant:** LVA is an ESPHome device for it and streams the voice to Assist ([Communication](./docs/development/communication.md)).
+- **[Linux Peripheral Controller](https://github.com/OHF-Voice/linux-peripherals-controller) (LPC):** shows the state of LVA on LEDs (for example a ring that lights up while LVA listens) and passes button presses to LVA ([peripheral API](./docs/peripheral_api/readme.md)). LPC is also its own ESPHome device: its sensors (for example temperature, humidity and light) send their data directly to Home Assistant.
+- **[Local Audio add-on](https://github.com/music-assistant/local-audio-addon):** plays Music Assistant audio on the same machine. LVA lowers or pauses it while it talks ([Sendspin](./docs/docker/README.md)).
+
 ## Features
 
 - **Home Assistant**
@@ -29,6 +37,7 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Two wake words or languages active at the same time (two slots, selectable in Home Assistant)
   - Stop word independent of Home Assistant, only active during TTS, announcements and a ringing timer
   - Sensitivity of both wake words and the stop word adjustable at runtime
+  - Optional second wake word verification by Home Assistant (Voice support app): LVA sends the audio before a detected wake word, Home Assistant can reject false detections. Off by default, chosen with the select *Voice pipeline* or `--voice-pipeline second_verification`, see [Voice pipelines](./docs/behavior.md#voice-pipelines-different-ways-a-conversation-runs)
 - **Audio**
   - Separate players for music (own output device with `--music-output-device`) and voice
   - Music is ducked or paused while the assistant talks (`--mpv-player-duck-mode`)
@@ -42,6 +51,12 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
   - Settings and states are stored locally and restored on startup
   - Docker images for linux/amd64, linux/aarch64 and linux/arm/v7 on the [GitHub Container Registry](https://github.com/OHF-Voice/linux-voice-assistant/pkgs/container/linux-voice-assistant), built automatically with artifact attestation
   - Tested with Python 3.11 and 3.13
+
+> [!NOTE]
+> Home Assistant stable currently has a bug with the Voice Support app: if you do not use its wake word verification, you have to disable the Voice Support integration, otherwise the answer to a voice command only comes after about 15 seconds. See [home-assistant/core#193459](https://github.com/home-assistant/core/issues/193459).
+
+> [!NOTE]
+> *Second-verification* currently only supports the microWakeWord wake words with exactly these names: `Hey Jarvis`, `Okay Nabu` and `Hey Mycroft`. Other wake words, including openWakeWord variants such as `Hey Mycroft (OWW)`, are not supported: if one of the active wake words is not supported, nothing is verified and the standard pipeline runs.
 
 ## Requirements
 
@@ -113,7 +128,7 @@ The documentation for the build process can be found in the [GitHub Actions Work
 <summary><b>Docker Compose files</b></summary>
 
 - `docker-compose.yml` is for operation, and for checking a built image as it is (a release, `nightly` or the image of a pull request).
-- `docker-compose.dev.yml` is for checking the local state of your checkout: it mounts the source code, sounds, internal wake words, scripts and the entrypoint into the image and installs the dependencies of the local `pyproject.toml`. It runs the image of a pull request by default, so set `LVA_IMAGE_TAG` to the pull request number in `.env`, or use `LVA_IMAGE="ghcr.io/ohf-voice/linux-voice-assistant"` with `LVA_IMAGE_TAG="nightly"`.
+- `docker-compose.dev.yml` is for checking the local state of your checkout: it mounts the source code, sounds, internal wake words, scripts and the entrypoint into the image and installs the dependencies of the local `pyproject.toml`. It runs the image of a pull request by default, so set `LVA_IMAGE_TAG` to the pull request number in `.env`, or use `LVA_IMAGE="ghcr.io/ohf-voice/linux-voice-assistant"` with `LVA_IMAGE_TAG="nightly"`. The version LVA reports is read from the `.git` of your checkout (mounted read-only), see [Version](docs/behavior.md#version).
 
 ```bash
 docker compose -f docker-compose.dev.yml up -d

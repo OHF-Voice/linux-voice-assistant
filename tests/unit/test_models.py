@@ -1,6 +1,7 @@
 """Unit tests for shared models."""
 
 import json
+import logging
 from unittest.mock import Mock, patch
 
 import pytest
@@ -375,22 +376,25 @@ class TestInitialStopWordThreshold:
     def test_saved_sensitivity_is_restored(self):
         from linux_voice_assistant.models import initial_stop_word_threshold
 
-        assert initial_stop_word_threshold(0.9) == pytest.approx(0.9)
+        assert initial_stop_word_threshold(0.9, 0.5) == pytest.approx(0.9)
 
-    def test_falls_back_to_server_state_default_when_never_set(self):
-        from linux_voice_assistant.models import ServerState, initial_stop_word_threshold
+    def test_falls_back_to_model_cutoff_when_never_set(self, caplog):
+        from linux_voice_assistant.models import initial_stop_word_threshold
 
-        assert initial_stop_word_threshold(None) == pytest.approx(ServerState.stop_word_threshold)
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.models"):
+            assert initial_stop_word_threshold(None, 0.6) == pytest.approx(0.6)
+
+        assert "No stop word sensitivity stored, using the cutoff 0.600 of the stop word model" in caplog.text
 
     def test_clamped_to_one_when_above(self):
         from linux_voice_assistant.models import initial_stop_word_threshold
 
-        assert initial_stop_word_threshold(1.5) == pytest.approx(1.0)
+        assert initial_stop_word_threshold(1.5, 0.5) == pytest.approx(1.0)
 
     def test_clamped_to_zero_when_below(self):
         from linux_voice_assistant.models import initial_stop_word_threshold
 
-        assert initial_stop_word_threshold(-0.5) == pytest.approx(0.0)
+        assert initial_stop_word_threshold(-0.5, 0.5) == pytest.approx(0.0)
 
 
 # ---------------------------------------------------------------------------

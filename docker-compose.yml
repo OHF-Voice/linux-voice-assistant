@@ -28,6 +28,8 @@ services:
     network_mode: "host"
     user: "${LVA_USER_ID:-1000}:${LVA_USER_GROUP:-1000}"
     environment:
+      # Layout of this Compose file, checked by the image at start. Part of the Compose file, do not set it in .env.
+      - LVA_COMPOSE_VERSION=2
       # Pulseaudio
       - XDG_RUNTIME_DIR=${LVA_XDG_RUNTIME_DIR:-/run/user/1000}
       - PULSE_SERVER=${LVA_PULSE_SERVER:-/run/user/1000/pulse/native}
@@ -52,7 +54,7 @@ services:
       - ${LVA_XDG_RUNTIME_DIR:-/run/user/1000}:${LVA_XDG_RUNTIME_DIR:-/run/user/1000}
       # Control socket of a Sendspin player, see SENDSPIN_CONTROL_DIR in .env. The directory is mounted at the same path, not the
       # socket, so that the player can create the socket again when it restarts.
-      - ${SENDSPIN_CONTROL_DIR:-/run/sendspin-cli}:${SENDSPIN_CONTROL_DIR:-/run/sendspin-cli}
+      - ${SENDSPIN_CONTROL_DIR:-/run/sendspin-cli/socket}:${SENDSPIN_CONTROL_DIR:-/run/sendspin-cli/socket}
     depends_on:
       - fix-permissions
     # Health check for process

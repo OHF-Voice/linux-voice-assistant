@@ -14,6 +14,7 @@ from linux_voice_assistant.network import (
     KeepaliveSettings,
     apply_keepalive,
     changed_address,
+    describe_peer,
     follow_interface_address,
     keepalive_socket_options,
     next_retry_delay,
@@ -110,6 +111,18 @@ class TestApplyKeepalive:
         with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.network"):
             apply_keepalive(MagicMock(), SETTINGS)
         assert "TCP keepalive enabled (idle 7 s, interval 3 s, 2 probes, user timeout 15000 ms)" in caplog.text
+
+
+class TestDescribePeer:
+    def test_ipv4_peer(self):
+        assert describe_peer(("192.168.1.5", 41000)) == "192.168.1.5:41000"
+
+    def test_ipv6_peer_has_more_fields(self):
+        assert describe_peer(("fe80::1", 41000, 0, 2)) == "fe80::1:41000"
+
+    @pytest.mark.parametrize("peername", [None, "", ("only-host",)])
+    def test_no_address_is_unknown(self, peername):
+        assert describe_peer(peername) == "unknown"
 
 
 BOUND = "192.168.1.10"

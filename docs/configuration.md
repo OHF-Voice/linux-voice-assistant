@@ -8,9 +8,9 @@
 <summary><b>Usage (<code>--help</code>)</b></summary>
 
 ```sh
-usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
-                   [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND]
-                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
+usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-volume-hardware-sync {0,1}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
+                   [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND] [--continue-conversation-sound CONTINUE_CONVERSATION_SOUND]
+                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
 ```
 
 </details>
@@ -37,19 +37,20 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Soundcard name for input device | Autodetected |
+| `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-three-audio-channels) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
-| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`) | `pulse` |
+| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm | `pulse` |
 | `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device) | `--audio-output-device` |
-| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the voice player | `duck` |
+| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
+| `--enable-volume-hardware-sync` | `ENABLE_VOLUME_HARDWARE_SYNC` | `1` sets LVA's volume on the sink of `--audio-output-device` (and `--music-output-device`) in PulseAudio/PipeWire instead of in its own players, and takes over changes of that sink volume (for example from the volume buttons of a USB speaker). The players then stay at 100 % and the sink volume also changes everything else that plays on it; volume and mute are then not synced with a Sendspin group. `0` sets the volume in the players. See [behavior.md](behavior.md#volume) | `0` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
-| `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli` |
+| `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
 | `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire to 50 % (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group to 50 % | `pulse` |
 | `--mic-volume` | `MIC_VOLUME` | Microphone volume 0 to 100, overrides the stored Mic Volume on every start. Leave it unset or empty to keep the stored value | stored value, else 100 |
 | `--mic-auto-gain` | `MIC_AUTO_GAIN` | Add WebRTC Gain to Mic | 0 |
 | `--mic-noise-suppression` | `MIC_NOISE_SUPPRESSION` | Add WebRTC Noise Suppression to Mic | 0 |
-| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode | False |
+| `--output-only` | `ENABLE_OUTPUT_ONLY` | Enable output only mode. The microphone is optional: without one, LVA logs a warning and runs without recording (no wake word, no stop word), see [behavior.md](behavior.md#basics-three-audio-channels) | False |
 
 </details>
 
@@ -63,10 +64,12 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--wake-model-2` | `WAKE_MODEL_2` | Wake word model for the second slot (empty = no second wake word). Used only when no wake words are stored yet, see [Custom Wake Word](features.md#custom-wake-word) | empty |
 | `--stop-model` | `STOP_MODEL` | Stop model to use | `stop` |
 | `--refractory-seconds` | `REFACTORY_SECONDS` | Seconds after an accepted wake word during which further detections of any wake word are blocked and discarded (logged at debug level). `0` turns it off. See [behavior](behavior.md#talking-to-the-assistant) | 0.0 |
-| `--listen-during-wake-sound` | `LISTEN_DURING_WAKE_SOUND` | Start listening immediately after wake word detection, without waiting for the wake sound to finish | False |
+| `--listen-during-wake-sound` | `LISTEN_DURING_WAKE_SOUND` | For wake-word detections, start listening immediately without waiting for the wake sound to finish (peripheral `start_listening` commands still wait) | False |
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
-| `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing | 900.0 |
+| `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
+| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard`, `second_verification` or `incubator`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, `incubator` is a placeholder; otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
+| `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing. `0` turns the limit off: a timer then rings until it is stopped | 900.0 |
 
 </details>
 
@@ -79,6 +82,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--start-listening-sound` | `START_LISTENING_SOUND` | Sound file played when button is pressed to start listening | `sounds/start_listening_button.flac` |
 | `--timer-finished-sound` | `TIMER_FINISHED_SOUND` | Sound file played when timer finishes | `sounds/timer_finished.flac` |
 | `--processing-sound` | `PROCESSING_SOUND` | Sound played while assistant is processing | `sounds/processing.wav` |
+| `--continue-conversation-sound` | `CONTINUE_CONVERSATION_SOUND` | Sound file played when the microphone opens again for a follow-up question, if enabled | `sounds/wake_word_triggered.flac` |
 | `--mute-sound` | `MUTE_SOUND` | Sound played when muting the assistant | `sounds/mute_switch_on.flac` |
 | `--unmute-sound` | `UNMUTE_SOUND` | Sound played when unmuting the assistant | `sounds/mute_switch_off.flac` |
 | `--button-double-press-sound` | `BUTTON_DOUBLE_PRESS_SOUND` | Sound played on button double press | `sounds/button_double_press.flac` |
@@ -93,10 +97,9 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API | 0.0.0.0 |
+| `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API. The default accepts connections from this machine only; `0.0.0.0` accepts them from every device on the network (no authentication) | 127.0.0.1 |
 | `--peripheral-port` | `PERIPHERAL_PORT` | Port for the peripheral WebSocket API | 6055 |
 | `--peripheral-volume-step` | `PERIPHERAL_VOLUME_STEP` | Volume change per button press, 0.0–1.0 | 0.05 |
-| `--peripheral-startup-wait` | `PERIPHERAL_STARTUP_WAIT` | Seconds to wait for peripherals to register entities before Home Assistant enumerates them (0 to skip) | 2.0 |
 | `--enable-remote-unmute` | `ENABLE_REMOTE_UNMUTE` | `1`: Home Assistant can mute and unmute the microphone, like a peripheral. `0`: only a peripheral can unmute; Home Assistant has no Mute switch and only shows the mute state | 1 |
 | `--disable-peripheral-api` | `DISABLE_PERIPHERAL_API` | Disable the peripheral WebSocket API entirely | False |
 
@@ -194,15 +197,47 @@ The **Thinking Sound** switch turns on a short chime that plays while the assist
 
 </details>
 
+<details id="timer-ringing">
+<summary><b>Timer ringing</b> – Switch: ring or stop the timer alarm</summary>
+
+Matching parameters: `--timer-finished-sound`, `--timer-max-ring-seconds`
+
+The **Timer ringing** switch is on while the alarm rings on the device: because a timer has finished, or because the switch was turned on. Turn it off in Home Assistant to stop the ringing; saying the stop word or pressing a button that stops the ringing turns it off as well. Turn it on to ring the alarm without a finished timer, for example to find the device or to test the sound: LVA then adds a timer that is due now to its timer list, which rings like any other timer and also stops on its own after `--timer-max-ring-seconds`. See [behavior.md](behavior.md#timers).
+
+</details>
+
+<details id="voice-pipeline">
+<summary><b>Voice pipeline</b> – Select: which pipeline runs a conversation, with the sensor <b>Active voice pipeline</b></summary>
+
+Matching parameters: `--voice-pipeline`<br>
+Matching environment variables: `VOICE_PIPELINE`
+
+> **Note:** *Second-verification* currently only supports the microWakeWord wake words with exactly these names: `Hey Jarvis`, `Okay Nabu` and `Hey Mycroft`. Other wake words, including openWakeWord variants such as `Hey Mycroft (OWW)`, are not supported: if one of the active wake words is not supported, nothing is verified and the standard pipeline runs.
+
+LVA has several voice pipelines, each runs a whole conversation in its own way (see [Voice pipelines](behavior.md#voice-pipelines-different-ways-a-conversation-runs)). The **Voice pipeline** select under *Configuration* chooses one:
+
+| Option | Value for `--voice-pipeline` | What runs |
+| --- | --- | --- |
+| **Standard** (default) | `standard` | The standard pipeline: wake sound, then listening. |
+| **Second-verification** | `second_verification` | The wake word verification pipeline while Home Assistant asks for wake word audio (Voice support app): LVA sends the audio from before each detected wake word, Home Assistant can reject false detections, and no wake sound plays. While Home Assistant does not ask for it (the Voice support integration is not set up, an active wake word is unknown to it, or LVA runs with `--output-only`), the standard pipeline runs. |
+| **Incubator** | `incubator` | A placeholder for the voice incubator, not implemented yet. The standard pipeline runs, LVA logs a warning and the sensor *Active voice pipeline* shows the error below. |
+
+All options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
+
+The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead: always with *Incubator*, and with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
+
+</details>
+
 <details id="media-player">
 <summary><b>Media Player</b> – Media player: play media, control the volume of music and voice</summary>
 
 The **Media Player** entity controls playback (play, pause, stop) and volume of:
 
-- music and media played through the satellite, and
-- the assist pipeline itself (wake word chime, TTS responses, thinking and processing sound).
+- music and media played through the satellite,
+- the assist pipeline itself (wake word chime, TTS responses, thinking and processing sound), and
+- the sound of a ringing timer.
 
-Both share one volume. The slider changes both at once, and the value is restored on the next startup.
+All of them share one volume. The slider changes all of them at once, and the value is restored on the next startup.
 
 ![Media player entity](images/media_player.png)
 
@@ -248,6 +283,8 @@ Values range from `0.0` to `1.0`:
 - **Lower** (e.g. `0.50`): more responsive, but triggers more often on similar-sounding words.
 
 The defaults come from the `probability_cutoff` field in each model's `.json` manifest, for example `okay_nabu` (0.85) and `hey_jarvis` (0.97).
+
+The values are stored in the preferences file. A missing value is taken from the model's manifest and stored. A value you set is kept, also across restarts. When you select another wake word for a slot, its value is replaced by the cutoff of the new model. Selecting "No wake word" for a slot keeps its value.
 
 **Tuning:**
 

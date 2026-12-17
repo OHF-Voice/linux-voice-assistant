@@ -2,14 +2,14 @@
 
 import pytest
 
-from linux_voice_assistant.peripheral_api.v2.status import StatusInputs, V2Status, derive_status, pipeline_state_after, status_messages
+from linux_voice_assistant.peripheral_api.v2.status import StatusInputs, V2Status, derive_status, lva_status_after, parse_peripheral_status, pipeline_state_after, status_messages
 from linux_voice_assistant.peripheral_api.v2.timers import TimerEntry, TimerSummary
 
 IDLE_TIMER = TimerSummary("idle", 0, 0)
 
 
 def make_inputs(**overrides) -> StatusInputs:
-    values = dict(connected=True, muted=False, volume=0.5, announcing=False, pipeline_state="idle", media_state="idle", timer=IDLE_TIMER)
+    values = dict(lva_status="connected", muted=False, volume=0.5, announcing=False, pipeline_state="idle", media_state="idle", timer=IDLE_TIMER)
     values.update(overrides)
     return StatusInputs(**values)  # type: ignore[arg-type]
 
@@ -26,6 +26,7 @@ class TestPipelineStateAfter:
             ("tts_finished", "idle"),
             ("idle", "idle"),
             ("pipeline_error", "pipeline_error"),
+            ("wake_word_rejected", "wake_word_rejected"),
         ],
     )
     def test_events_move_the_pipeline(self, event, expected):
@@ -45,8 +46,9 @@ class TestDeriveStatus:
         status = derive_status(make_inputs(), None)
         assert status == V2Status("connected", "idle", False, 50, "idle", 0, 0, "idle")
 
-    def test_not_connected(self):
-        assert derive_status(make_inputs(connected=False), None).lva_status == "disconnected"
+    @pytest.mark.parametrize("lva_status", ["starting", "started", "connected", "disconnected"])
+    def test_lva_status_is_passed_on(self, lva_status):
+        assert derive_status(make_inputs(lva_status=lva_status), None).lva_status == lva_status
 
     def test_volume_is_a_percentage(self):
         assert derive_status(make_inputs(volume=0.37), None).volume == 37
@@ -148,3 +150,26 @@ class TestStatusMessages:
         first = derive_status(make_inputs(timer=TimerSummary("active", 150, 50, (TimerEntry("t1", "tea", "active", 300, 150, 50),))), None)
         second = derive_status(make_inputs(timer=TimerSummary("active", 149, 50, (TimerEntry("t1", "tea", "active", 300, 149, 50),))), first)
         assert "timer_full_data_set" in [m["event"] for m in status_messages(first, second)]
+
+
+class TestLvaStatusAfter:
+    @pytest.mark.parametrize("status", ["starting", "started", "connected", "disconnected"])
+    def test_lva_status_event_sets_it(self, status):
+        assert lva_status_after("lva_status", {"status": status}, "starting") == status
+
+    def test_other_events_keep_it(self):
+        assert lva_status_after("zeroconf", {"status": "connected"}, "started") == "started"
+
+    @pytest.mark.parametrize("data", [None, {}, {"status": "ready"}])
+    def test_invalid_data_keeps_it(self, data):
+        assert lva_status_after("lva_status", data, "started") == "started"
+
+
+class TestParsePeripheralStatus:
+    @pytest.mark.parametrize("status", ["starting", "started", "connected", "disconnected"])
+    def test_known_status(self, status):
+        assert parse_peripheral_status({"status": status}) == status
+
+    @pytest.mark.parametrize("data", [None, "connected", {}, {"status": "ready"}, {"status": 1}])
+    def test_invalid_status(self, data):
+        assert parse_peripheral_status(data) is None

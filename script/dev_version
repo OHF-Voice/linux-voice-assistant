@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""
+Prints the package version for docker-compose.dev.yml: the version setuptools-scm derives from the Git tags of the
+checkout, marked as a development build in the local part (2.1.2.dev26+g9d24569.development). Without a readable Git
+repository (a git worktree, whose .git is only a file pointing to a path of the host) it prints 0+development.
+
+The date setuptools-scm adds for uncommitted changes is left out: the container only has part of the files of the
+checkout, so it would always be there.
+
+Usage: script/dev_version [root]
+  root: the checkout, default: the current directory. Needs setuptools-scm.
+"""
+
+import sys
+from typing import Any
+
+FALLBACK_VERSION = "0+development"
+DEVELOPMENT_LABEL = "development"
+
+
+def development_local_scheme(version: Any) -> str:
+    """
+    Local part of the version: the commit when the checkout is past a tag, and the development label.
+    :param version: The ScmVersion of setuptools-scm.
+    """
+    parts = [version.short_node] if version.distance and version.short_node else []
+    parts.append(DEVELOPMENT_LABEL)
+    return "+" + ".".join(parts)
+
+
+def main() -> None:
+    """Print the development version of the checkout given as first argument."""
+    from setuptools_scm import get_version  # pylint: disable=import-outside-toplevel
+
+    root = sys.argv[1] if len(sys.argv) > 1 else "."
+    print(get_version(root=root, local_scheme=development_local_scheme, fallback_version=FALLBACK_VERSION))
+
+
+if __name__ == "__main__":
+    main()

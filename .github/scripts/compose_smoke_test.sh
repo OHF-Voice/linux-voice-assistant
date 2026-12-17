@@ -7,10 +7,14 @@
 # 3. Writes an env file from .env.example with the paths of that server and the user running the test.
 # 4. Starts docker-compose.yml and waits until fix-permissions has finished, LVA records from the sound server,
 #    listens on its ESPHome port and answers an ESPHome Hello. LVA must not restart or exit in that time.
+#    With COMPOSE_TEST_EXPECT_LOG it also checks that the log of LVA contains that text.
 # 5. Saves the Compose log and removes the containers, volumes and the PulseAudio server again.
 #
 # Usage: LVA_IMAGE=<image> LVA_IMAGE_TAG=<tag> .github/scripts/compose_smoke_test.sh
-# Optional: COMPOSE_TEST_LOG_DIR (where lva.log is written, default a temporary directory),
+# Optional: COMPOSE_TEST_FILE (Compose file to start, default docker-compose.yml of the checkout; for example the one of an
+#           older release, to check that it still works with the image),
+#           COMPOSE_TEST_EXPECT_LOG (text the log of LVA must contain, for example the compose version line),
+#           COMPOSE_TEST_LOG_DIR (where lva.log is written, default a temporary directory),
 #           COMPOSE_TEST_PORT / COMPOSE_TEST_PERIPHERAL_PORT (default 6053 / 6055, change them when an LVA already runs),
 #           COMPOSE_TEST_TIMEOUT (seconds to wait for the start, default 120).
 # Needs docker with the compose plugin, pulseaudio, pactl, ss and python3 on the host.
@@ -26,13 +30,15 @@ LOG_DIR=${COMPOSE_TEST_LOG_DIR:-$WORK_DIR/logs}
 PORT=${COMPOSE_TEST_PORT:-6053}
 PERIPHERAL_PORT=${COMPOSE_TEST_PERIPHERAL_PORT:-6055}
 TIMEOUT=${COMPOSE_TEST_TIMEOUT:-120}
+COMPOSE_FILE=${COMPOSE_TEST_FILE:-$REPO_DIR/docker-compose.yml}
+EXPECT_LOG=${COMPOSE_TEST_EXPECT_LOG:-}
 PROJECT=lva-compose-test
 PULSE_DIR=$WORK_DIR/xdg
 ENV_FILE=$WORK_DIR/lva.env
 export ENV_FILE
 
 compose() {
-  docker compose -f "$REPO_DIR/docker-compose.yml" -p "$PROJECT" --env-file "$ENV_FILE" "$@"
+  docker compose -f "$COMPOSE_FILE" -p "$PROJECT" --env-file "$ENV_FILE" "$@"
 }
 
 cleanup() {
@@ -151,6 +157,12 @@ done
 [ $recording -eq 1 ] || fail "LVA did not record from the sound server within $TIMEOUT s"
 [ $listening -eq 1 ] || fail "LVA did not listen on port $PORT within $TIMEOUT s"
 [ $hello -eq 1 ] || fail "LVA did not answer an ESPHome Hello within $TIMEOUT s"
+
+if [ -n "$EXPECT_LOG" ]; then
+  lva_log=$(compose logs --no-color linux-voice-assistant)
+  grep -qF -- "$EXPECT_LOG" <<< "$lva_log" || fail "The log of LVA does not contain: $EXPECT_LOG"
+  echo "The log of LVA contains: $EXPECT_LOG"
+fi
 
 fix_permissions_exit=$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet fix-permissions)")
 [ "$fix_permissions_exit" = "0" ] || fail "fix-permissions exited with code $fix_permissions_exit"

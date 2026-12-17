@@ -9,10 +9,9 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set, Union
 
-from .home_assistant_timers import TimerSync
-from .timer_alarm import TimerAlarm
-from .timers import TimerList
-from .wake_word_reload import WakeWordListReload
+from .stop_word import StopWordRequests
+from .timers import TimerAlarm, TimerList, TimerSync
+from .wake_word.reload import WakeWordListReload, initial_step
 
 if TYPE_CHECKING:
     from google.protobuf import message
@@ -20,6 +19,7 @@ if TYPE_CHECKING:
     from pyopen_wakeword import OpenWakeWord
 
     from .entity import (
+        ActiveVoicePipelineSensorEntity,
         ButtonEventSensorEntity,
         ButtonLockEntity,
         ESPHomeEntity,
@@ -29,10 +29,13 @@ if TYPE_CHECKING:
         MuteSwitchEntity,
         StopWordSensitivityNumberEntity,
         ThinkingSoundEntity,
+        TimerRingingSwitchEntity,
+        VoicePipelineSelectEntity,
         WakeWord1SensitivityNumberEntity,
         WakeWord2SensitivityNumberEntity,
     )
     from .mpv_player import MpvMediaPlayer
+    from .player.system_volume import SystemVolume
     from .satellite import VoiceSatelliteProtocol
     from .sendspin.player import SendspinPlayer
 
@@ -46,11 +49,12 @@ class WakeWordType(str, Enum):
 
 @dataclass(frozen=True)
 class DetectionResult:
-    """Outcome of one wake word detection, common to both engines."""
+    """Outcome of one wake word detection, common to both engines: the score and the threshold it crossed."""
 
     wake_word_id: str
     slot: int
     score: Optional[float] = None
+    threshold: Optional[float] = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +123,7 @@ class Preferences:
     thinking_sound: int = 0  # 0 = disabled, 1 = enabled
     button_controls_locked: int = 0  # 0 = buttons enabled (default), 1 = buttons locked
     muted: int = 0  # 0 = microphone active (default), 1 = muted
+    voice_pipeline: str = "standard"  # standard (default), second_verification or incubator, see pipeline/choice.py
     wake_word_1_sensitivity: Optional[float] = None
     wake_word_2_sensitivity: Optional[float] = None
     stop_word_sensitivity: Optional[float] = None
@@ -127,8 +132,10 @@ class Preferences:
     mic_noise_suppression: int = 0
     mic_volume: int = 100  # 0–100, default maximum
     applied_migrations: List[int] = field(default_factory=list)  # numbers of the one-time migrations that already ran
-    # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word_reload.py.
+    # Set when the names of the wake words in Home Assistant changed and its selection still has to be restored, see wake_word/reload.py.
     wake_word_names_changed: bool = False
+    # Set when LVA fell back to its default wake words and Home Assistant has not shown them in its wake word select yet, see wake_word/reload.py.
+    default_wake_words_pending: bool = False
     timers: List[Dict[str, Any]] = field(default_factory=list)  # the timer list, see timers.py
     # Group volume of a Sendspin player before and after ducking (``duck`` mode). Set only while ducked, so that a restart can restore it.
     sendspin_ducked_from: Optional[int] = None
@@ -181,6 +188,7 @@ class ServerState:
     stop_word: "MicroWakeWord"
     music_player: "MpvMediaPlayer"
     tts_player: "MpvMediaPlayer"
+    alarm_player: "MpvMediaPlayer"
     wakeup_sound: str
     start_listening_sound: str
     processing_sound: str
@@ -200,6 +208,7 @@ class ServerState:
     # Sendspin player controlled through its control socket, None if the Sendspin bridge is off.
     sendspin_player: "Optional[SendspinPlayer]" = None
 
+    continue_conversation_sound: str = ""
     media_player_entity: "Optional[MediaPlayerEntity]" = None
     satellite: "Optional[VoiceSatelliteProtocol]" = None
     connections: "List[VoiceSatelliteProtocol]" = field(default_factory=list)
@@ -210,6 +219,9 @@ class ServerState:
     hardware_muted: Optional[bool] = None
     hardware_mute_type: Optional[str] = None  # none, changeable or read_only
     thinking_sound_entity: "Optional[ThinkingSoundEntity]" = None
+    timer_ringing_entity: "Optional[TimerRingingSwitchEntity]" = None
+    voice_pipeline_entity: "Optional[VoicePipelineSelectEntity]" = None
+    active_voice_pipeline_entity: "Optional[ActiveVoicePipelineSensorEntity]" = None
     button_event_sensor_entity: "Optional[ButtonEventSensorEntity]" = None
 
     # Lights declared by peripherals via register_light. Survives HA
@@ -246,13 +258,20 @@ class ServerState:
     wake_words_changed: bool = False
     refractory_seconds: float = 0.0
     thinking_sound_enabled: bool = False
+    # Select "Voice pipeline": the chosen pipeline (a PipelineChoice value), see pipeline/choice.py
+    voice_pipeline: str = "standard"
+    continue_conversation_sound_enabled: bool = False
     button_controls_locked: bool = False
     output_only: bool = False
     muted: bool = False
     # --enable-remote-unmute: Home Assistant may mute and unmute. If False, only a peripheral can unmute.
     remote_unmute_enabled: bool = True
     connected: bool = False
+    # Number of entities in the entity list Home Assistant read last, to see whether peripherals added entities it misses
+    entities_read_by_home_assistant: int = 0
     volume: float = 1.0
+    # The volume of the sinks in the sound server (--enable-volume-hardware-sync 1), None when the mpv players get the volume. See player/system_volume.py.
+    system_volume: "Optional[SystemVolume]" = None
     oww_probability_cutoff: float = 0.7  # Dynamic threshold for OpenWakeWord
     oww_second_probability_cutoff: float = 0.7  # Dynamic threshold for second OpenWakeWord
     oww_stop_probability_cutoff: float = 0.5  # Dynamic threshold for Stop word
@@ -266,23 +285,28 @@ class ServerState:
     timer_max_ring_seconds: float = 900.0
     # The timer list. It outlives the connection to Home Assistant and is stored in the preferences.
     timers: TimerList = field(default_factory=TimerList)
+    # Who wants the stop word right now (reply, announcement, ringing timer)
+    stop_word_requests: StopWordRequests = field(default_factory=StopWordRequests, repr=False)
+
     # Rings the timers of the list. Created with the state, see __post_init__.
     timer_alarm: TimerAlarm = field(init=False, repr=False)
     # Seconds the clock of Home Assistant is ahead of the own clock, see home_assistant_time.py. Not stored.
     home_assistant_time_offset: float = 0.0
-    # Requests for the timer list of Home Assistant, see home_assistant_timers.py.
+    # Requests for the timer list of Home Assistant, see TimerSync in timers.py.
     timer_sync: TimerSync = field(default_factory=TimerSync)
     listen_during_wake_sound: bool = False
-    # Download of wake words chosen in Home Assistant, see wake_word_download.py. A newer selection cancels it, also from a new connection.
+    # Download of wake words chosen in Home Assistant, see wake_word/download.py. A newer selection cancels it, also from a new connection.
     wake_word_download: "Optional[asyncio.Task]" = None
 
-    # Step of making Home Assistant read the wake word list again, see wake_word_reload.py. Not stored; starts from the preferences.
+    # Step of making Home Assistant read the wake word list again, see wake_word/reload.py. Not stored; starts from the preferences.
     wake_word_list_reload: WakeWordListReload = WakeWordListReload.NONE
 
     def __post_init__(self) -> None:
         self.timer_alarm = TimerAlarm(self)
-        if self.preferences.wake_word_names_changed:
-            self.wake_word_list_reload = WakeWordListReload.NAMES_CHANGED
+        self.wake_word_list_reload = initial_step(
+            wake_word_names_changed=self.preferences.wake_word_names_changed,
+            default_wake_words_pending=self.preferences.default_wake_words_pending,
+        )
 
     def broadcast(self, msgs: "Iterable[message.Message]") -> None:
         """Send messages to every connected API client.
@@ -386,12 +410,14 @@ class ServerState:
         self.preferences.save(self.preferences_path)
 
 
-def initial_stop_word_threshold(saved_sensitivity: Optional[float]) -> float:
+def initial_stop_word_threshold(saved_sensitivity: Optional[float], model_cutoff: float) -> float:
     """
     Resolve the stop word probability cutoff to start from, clamped to 0.0-1.0.
     :param saved_sensitivity: Value persisted in preferences, or None if it has never been set.
+    :param model_cutoff: ``probability_cutoff`` of the stop word model, used when nothing is persisted.
     """
     if saved_sensitivity is None:
-        return ServerState.stop_word_threshold
+        _LOGGER.debug("No stop word sensitivity stored, using the cutoff %.3f of the stop word model", model_cutoff)
+        return max(0.0, min(1.0, float(model_cutoff)))
 
     return max(0.0, min(1.0, float(saved_sensitivity)))

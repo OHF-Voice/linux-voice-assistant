@@ -1,8 +1,10 @@
 ---
 name: Build PR
 
+# Only pull requests from this repository are built: `pull_request` gives a fork only a read-only token, and the build
+# needs to write packages. Code of a fork is never built with that right.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     paths-ignore:
       - "**.md"
@@ -17,6 +19,7 @@ env:
 
 jobs:
   build-and-push-64:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -33,8 +36,8 @@ jobs:
       - name: Checkout PR code
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
 
       - name: Set variables
         run: |
@@ -75,17 +78,21 @@ jobs:
             org.opencontainers.image.vendor="Open Home Foundation"
             org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
 
-      - name: Create version files
+      # The Docker build context has no .git, so the version of the package is derived here and passed to the build
+      - name: Determine package version
+        id: version
         run: |
-          echo "${{ env.PR_NUMBER }}" > version.txt
-          echo "${{ github.sha }}" > version_githash.txt
-          ls -ltr
+          version="$(.github/scripts/package_version.sh "pr${{ env.PR_NUMBER }}")"
+          echo "Package version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           platforms: linux/amd64,linux/aarch64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -99,6 +106,7 @@ jobs:
           push-to-registry: true
 
   build-and-push-32:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.push.outputs.digest }}
@@ -114,8 +122,8 @@ jobs:
       - name: Checkout PR code
         uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
-          allow-unsafe-pr-checkout: true
 
       - name: Set variables
         run: |
@@ -156,17 +164,21 @@ jobs:
             org.opencontainers.image.vendor="Open Home Foundation"
             org.opencontainers.image.revision=${{ github.event.pull_request.head.sha }}
 
-      - name: Create version files
+      # The Docker build context has no .git, so the version of the package is derived here and passed to the build
+      - name: Determine package version
+        id: version
         run: |
-          echo "${{ env.PR_NUMBER }}" > version.txt
-          echo "${{ github.sha }}" > version_githash.txt
-          ls -ltr
+          version="$(.github/scripts/package_version.sh "pr${{ env.PR_NUMBER }}")"
+          echo "Package version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           platforms: linux/arm/v7
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.REGISTRY_LOWER }}/${{ env.REPOSITORY_LOWER }}-pr,push-by-digest=true,name-canonical=true,push=true

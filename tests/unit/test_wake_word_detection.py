@@ -1,18 +1,20 @@
-"""Unit tests for the wake word selection, thresholds and scoring in wake_word_detection.py."""
+"""Unit tests for the wake word selection, thresholds and scoring in wake_word/detection.py."""
 
+import logging
 from unittest.mock import MagicMock
 
 import numpy as np
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
-from linux_voice_assistant.wake_word_detection import (
+from linux_voice_assistant.wake_word.detection import (
     ActiveWakeWord,
     apply_sensitivities,
     gate_wake_words,
     has_active_wake_word,
     process_wake_words,
     select_active_wake_words,
+    stored_slot_sensitivities,
     wake_words_need_refresh,
 )
 from tests.unit.conftest import make_state
@@ -169,6 +171,42 @@ class TestApplySensitivities:
         assert state.wake_word_1_threshold == 0.7
 
 
+class TestStoredSlotSensitivities:
+    AVAILABLE = {"a": MagicMock(probability_cutoff=0.85), "b": MagicMock(probability_cutoff=0.97), "c": MagicMock(probability_cutoff=0.6)}
+
+    def test_slot_with_another_wake_word_gets_its_cutoff(self, caplog):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.detection"):
+            result = stored_slot_sensitivities(["a", "b"], ["c", "b"], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6)
+
+        assert result == (0.6, 0.6)
+        assert "Wake Word 1 sensitivity 0.500 replaced by 0.600, the cutoff of 'c' (slot changed from 'a')" in caplog.text
+
+    def test_unchanged_slots_keep_their_sensitivity(self):
+        assert stored_slot_sensitivities(["a", "b"], ["a", "b"], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6) == (0.5, 0.6)
+
+    def test_missing_sensitivity_is_filled_with_the_cutoff(self, caplog):
+        with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.wake_word.detection"):
+            result = stored_slot_sensitivities(["a", "b"], ["a", "b"], self.AVAILABLE, first_sensitivity=None, second_sensitivity=0.6)
+
+        assert result == (0.85, 0.6)
+        assert "Wake Word 1 sensitivity set to 0.850, the cutoff of 'a' (none stored)" in caplog.text
+
+    def test_emptied_slot_keeps_its_sensitivity(self):
+        assert stored_slot_sensitivities(["a", "b"], ["a", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6) == (0.5, 0.6)
+
+    def test_empty_slot_without_sensitivity_stays_unset(self):
+        assert stored_slot_sensitivities(["a", None], ["a", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=None) == (0.5, None)
+
+    def test_wake_word_in_empty_slot_gets_its_cutoff(self):
+        assert stored_slot_sensitivities(["a", None], ["a", "b"], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=0.6) == (0.5, 0.97)
+
+    def test_short_old_layout_counts_as_empty_slots(self):
+        assert stored_slot_sensitivities([], ["a", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=None) == (0.85, None)
+
+    def test_unknown_wake_word_gets_the_fallback_cutoff(self):
+        assert stored_slot_sensitivities(["a", None], ["x", None], self.AVAILABLE, first_sensitivity=0.5, second_sensitivity=None) == (0.7, None)
+
+
 class TestProcessWakeWords:
     def test_detects_above_threshold_and_reports_slot(self, tmp_path):
         state = make_state(tmp_path)
@@ -182,6 +220,7 @@ class TestProcessWakeWords:
         assert detections[0][1].wake_word_id == "b"
         assert detections[0][1].slot == 1
         assert detections[0][1].score == 0.8
+        assert detections[0][1].threshold == 0.5
         assert last_active == 10.0
         assert model.probability_cutoff == 0.5
 
@@ -297,7 +336,7 @@ class TestGateWakeWords:
         state.refractory_seconds = 2.0
         words = [ActiveWakeWord("a", 0, make_micro(0.99))]
 
-        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word_detection"):
+        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word.detection"):
             process_wake_words(state, words, make_inputs(), [], 9.0, now=10.0)
 
         assert "blocked by refractory period" in caplog.text
@@ -306,7 +345,7 @@ class TestGateWakeWords:
         state = make_state(tmp_path)
         state.muted = True
 
-        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word_detection"):
+        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word.detection"):
             process_wake_words(state, [ActiveWakeWord("a", 0, make_micro(0.99))], make_inputs(), [], None, now=1.0)
 
         assert "ignored (muted" in caplog.text
@@ -314,13 +353,13 @@ class TestGateWakeWords:
     def test_accepted_detection_is_logged_with_slot(self, tmp_path, caplog):
         state = make_state(tmp_path)
 
-        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word_detection"):
+        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word.detection"):
             process_wake_words(state, [ActiveWakeWord("a", 1, make_micro(0.99))], make_inputs(), [], None, now=1.0)
 
         assert "accepted (slot 1" in caplog.text
 
     def test_resume_is_logged_with_dead_zone(self, caplog):
-        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word_detection"):
+        with caplog.at_level("DEBUG", logger="linux_voice_assistant.wake_word.detection"):
             gate_wake_words([ActiveWakeWord("a", 0, make_micro())], None, pipeline_active=False, running=False)
 
         assert "resumed" in caplog.text

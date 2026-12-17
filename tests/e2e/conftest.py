@@ -108,6 +108,20 @@ def auto_stop_lva(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPath
         _store_log(process, "lva-auto-stop.log")
 
 
+@pytest.fixture
+def fresh_lva(virtual_audio: VirtualAudio, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[LvaProcess]:
+    """An LVA for one test that starts with an empty preferences file, like a new installation, so Home Assistant sets it up for the first time."""
+    process = LvaProcess(_free_port(), _free_port(), tmp_path)
+    process.start()
+    try:
+        if not process.wait_for_log("Server started", LVA_START_TIMEOUT):
+            raise RuntimeError(f"LVA did not start:\n{process.full_log()}")
+        yield process
+    finally:
+        process.stop()
+        _store_log(process, f"lva-{request.node.name}.log")
+
+
 @dataclass
 class SendspinSetup:
     """An LVA instance that controls a fake Sendspin player in one duck mode."""

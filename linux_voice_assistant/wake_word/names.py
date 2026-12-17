@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Dict, List, Optional, Tuple
 
-from .models import AvailableWakeWord, WakeWordType
+from ..models import AvailableWakeWord, WakeWordType
 
 if TYPE_CHECKING:
     from aioesphomeapi.api_pb2 import VoiceAssistantExternalWakeWord  # type: ignore[attr-defined]

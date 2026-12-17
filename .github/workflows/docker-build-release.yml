@@ -25,6 +25,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set lowercase registry and repository
+        run: |
+          echo "REGISTRY_LOWER=$(echo '${{ env.REGISTRY }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "REPOSITORY_LOWER=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
       - name: Log in to the Container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -42,7 +48,7 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          images: ${{ env.REGISTRY_LOWER }}/${{ env.REPOSITORY_LOWER }}
           # E.g. tag v1.2.0 produces 3 tags: '1.2.0', '1.2', and 'latest'
           # https://github.com/docker/metadata-action?tab=readme-ov-file#semver
           tags: |
@@ -60,17 +66,21 @@ jobs:
             org.opencontainers.image.url="https://github.com/OHF-Voice/linux-voice-assistant"
             org.opencontainers.image.vendor="Open Home Foundation"
 
-      - name: Create version files
+      # The Docker build context has no .git, so the version of the package is derived here and passed to the build
+      - name: Determine package version
+        id: version
         run: |
-          echo "${{ steps.meta.outputs.version }}" > version.txt
-          echo "${{ github.sha }}" > version_githash.txt
-          ls -ltr
+          version="$(.github/scripts/package_version.sh)"
+          echo "Package version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           platforms: linux/amd64,linux/aarch64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -79,7 +89,7 @@ jobs:
       - name: Generate artifact attestation
         uses: actions/attest-build-provenance@v4
         with:
-          subject-name: ${{ env.REGISTRY }}/${{ github.repository }}
+          subject-name: ${{ env.REGISTRY_LOWER }}/${{ env.REPOSITORY_LOWER }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
@@ -96,6 +106,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set lowercase registry and repository
+        run: |
+          echo "REGISTRY_LOWER=$(echo '${{ env.REGISTRY }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
+          echo "REPOSITORY_LOWER=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
       - name: Log in to the Container registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -113,7 +129,7 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          images: ${{ env.REGISTRY_LOWER }}/${{ env.REPOSITORY_LOWER }}
           # E.g. tag v1.2.0 produces 3 tags: '1.2.0', '1.2', and 'latest'
           # https://github.com/docker/metadata-action?tab=readme-ov-file#semver
           tags: |
@@ -131,20 +147,24 @@ jobs:
             org.opencontainers.image.url="https://github.com/OHF-Voice/linux-voice-assistant"
             org.opencontainers.image.vendor="Open Home Foundation"
 
-      - name: Create version files
+      # The Docker build context has no .git, so the version of the package is derived here and passed to the build
+      - name: Determine package version
+        id: version
         run: |
-          echo "${{ steps.meta.outputs.version }}" > version.txt
-          echo "${{ github.sha }}" > version_githash.txt
-          ls -ltr
+          version="$(.github/scripts/package_version.sh)"
+          echo "Package version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           platforms: linux/arm/v7
           labels: ${{ steps.meta.outputs.labels }}
-          outputs: type=image,name=${{ env.REGISTRY }}/${{ github.repository }},push-by-digest=true,name-canonical=true,push=true
+          outputs: type=image,name=${{ env.REGISTRY_LOWER }}/${{ env.REPOSITORY_LOWER }},push-by-digest=true,name-canonical=true,push=true
 
   merge-32:
     needs: [build-and-push-64, build-and-push-32]

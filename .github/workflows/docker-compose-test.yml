@@ -2,7 +2,8 @@ name: Docker-Compose-Test
 
 # Builds the image of the commit (amd64 only, not pushed) and starts it with docker-compose.yml, the way users run LVA,
 # with a private PulseAudio server as the sound server. Validates docker-compose.yml and docker-compose.dev.yml first.
-# Checks that LVA starts, records from the sound server and answers on its ESPHome port.
+# Checks that LVA starts, records from the sound server and answers on its ESPHome port. Then does the same with the
+# docker-compose.yml of 1.1.18, which the image must still support (compose version 1).
 # See .github/scripts/compose_smoke_test.sh. Runs on pull requests only, not on main or version tags.
 
 on:
@@ -45,6 +46,23 @@ jobs:
           LVA_IMAGE: lva-compose-test
           LVA_IMAGE_TAG: ci
           COMPOSE_TEST_LOG_DIR: ${{ runner.temp }}/compose-results
+          COMPOSE_TEST_EXPECT_LOG: "Compose version: 2 "
+        run: ./.github/scripts/compose_smoke_test.sh
+
+      # docker-compose.yml of 1.1.18 (compose version 1) must still start the new image, see "Compose compatibility"
+      # in docker-entrypoint.sh.
+      - name: Get docker-compose.yml of 1.1.18
+        run: |
+          git fetch --no-tags --depth 1 origin refs/tags/v1.1.18:refs/tags/v1.1.18
+          git show v1.1.18:docker-compose.yml > "$RUNNER_TEMP/docker-compose.v1.1.18.yml"
+
+      - name: Run Docker Compose smoke test with the docker-compose.yml of 1.1.18
+        env:
+          LVA_IMAGE: lva-compose-test
+          LVA_IMAGE_TAG: ci
+          COMPOSE_TEST_FILE: ${{ runner.temp }}/docker-compose.v1.1.18.yml
+          COMPOSE_TEST_LOG_DIR: ${{ runner.temp }}/compose-results-v1.1.18
+          COMPOSE_TEST_EXPECT_LOG: "Wake word layout of compose version 1"
         run: ./.github/scripts/compose_smoke_test.sh
 
       - name: Upload Compose log
@@ -52,5 +70,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: compose-results
-          path: ${{ runner.temp }}/compose-results
+          path: |
+            ${{ runner.temp }}/compose-results
+            ${{ runner.temp }}/compose-results-v1.1.18
           if-no-files-found: ignore
