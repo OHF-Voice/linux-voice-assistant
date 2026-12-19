@@ -269,6 +269,11 @@ if [ -n "${PERIPHERAL_STARTUP_WAIT}" ]; then
   EXTRA_ARGS+=( "--peripheral-startup-wait" "$PERIPHERAL_STARTUP_WAIT" )
 fi
 
+if [ -n "${ENABLE_REMOTE_MUTE}" ]; then
+  EXTRA_ARGS+=( "--enable-remote-mute" "$ENABLE_REMOTE_MUTE" )
+fi
+
+# Deprecated, replaced by ENABLE_REMOTE_MUTE
 if [ -n "${ENABLE_REMOTE_UNMUTE}" ]; then
   EXTRA_ARGS+=( "--enable-remote-unmute" "$ENABLE_REMOTE_UNMUTE" )
 fi
