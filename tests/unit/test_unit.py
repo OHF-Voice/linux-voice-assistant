@@ -2,6 +2,8 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 # ---------------------------------------------------------------------------
 # get_version()
 # ---------------------------------------------------------------------------
@@ -276,6 +278,29 @@ class TestWarnAboutRemovedOptions:
             warn_about_removed_options(None, "/app/local")
         assert "--download-dir '/app/local' is ignored" in caplog.text
         assert "--wake-word-dir" not in caplog.text
+
+    def test_warns_about_enable_remote_unmute(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options(None, None, enable_remote_unmute=0)
+        assert "--enable-remote-unmute (ENABLE_REMOTE_UNMUTE) '0' is deprecated. Use --enable-remote-mute (ENABLE_REMOTE_MUTE)" in caplog.text
+
+    def test_does_not_warn_about_enable_remote_unmute_when_not_given(self, caplog):
+        from linux_voice_assistant.util import warn_about_removed_options
+
+        with caplog.at_level("WARNING"):
+            warn_about_removed_options(None, None)
+        assert "enable-remote-unmute" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "enable_remote_mute,enable_remote_unmute,expected",
+        [(0, None, False), (1, None, True), (0, 0, False), (0, 1, True), (1, 0, True), (1, 1, True)],
+    )
+    def test_remote_mute_enabled_by_the_option_or_the_deprecated_one(self, enable_remote_mute, enable_remote_unmute, expected):
+        from linux_voice_assistant.util import remote_mute_enabled
+
+        assert remote_mute_enabled(enable_remote_mute, enable_remote_unmute) is expected
 
     def test_warns_about_peripheral_startup_wait(self, caplog):
         from linux_voice_assistant.util import warn_about_removed_options

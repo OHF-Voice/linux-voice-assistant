@@ -45,6 +45,7 @@ from .util import (
     get_default_ipv4,
     get_esphome_version,
     get_version,
+    remote_mute_enabled,
     resolve_mac_address,
     warn_about_removed_options,
 )
@@ -331,11 +332,18 @@ async def main() -> None:
         help="Volume change per button press, 0.0–1.0 (default: %(default)s)",
     )
     parser.add_argument(
+        "--enable-remote-mute",
+        type=int,
+        choices=(0, 1),
+        default=0,
+        help="1: the Mute switch in Home Assistant and the version 2 peripheral commands muted_on/muted_off can mute and unmute. 0: they do nothing, the Mute switch only shows the state (default: %(default)s). Neither works while the hardware mute is on.",
+    )
+    parser.add_argument(
         "--enable-remote-unmute",
         type=int,
         choices=(0, 1),
-        default=1,
-        help="1: Home Assistant can mute and unmute, like a peripheral (default: %(default)s). 0: only a peripheral can unmute; Home Assistant only shows the mute state.",
+        default=None,
+        help="Deprecated, use --enable-remote-mute. 1 enables remote mute.",
     )
     parser.add_argument(
         "--disable-peripheral-api",
@@ -487,7 +495,7 @@ async def main() -> None:
     # Resolve version
     version = get_version()
     _LOGGER.info("Version: %s", version)
-    warn_about_removed_options(args.wake_word_dir, args.download_dir, peripheral_startup_wait=args.peripheral_startup_wait)
+    warn_about_removed_options(args.wake_word_dir, args.download_dir, peripheral_startup_wait=args.peripheral_startup_wait, enable_remote_unmute=args.enable_remote_unmute)
 
     # Resolve esphome version
     esphome_version = get_esphome_version()
@@ -652,7 +660,7 @@ async def main() -> None:
         button_controls_locked=initial_button_controls_locked,
         muted=initial_muted,
         voice_pipeline=preferences.voice_pipeline,
-        remote_unmute_enabled=args.enable_remote_unmute == 1,
+        remote_mute_enabled=remote_mute_enabled(args.enable_remote_mute, args.enable_remote_unmute),
         mic_volume=preferences.mic_volume,
         mic_auto_gain=preferences.mic_auto_gain,
         mic_noise_suppression=preferences.mic_noise_suppression,

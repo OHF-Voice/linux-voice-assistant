@@ -310,8 +310,8 @@ class TestDispatchMute:
         satellite._set_muted.assert_called_once_with(False)  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
-    async def test_unmute_mic_works_when_remote_unmute_disabled(self, tmp_path):
-        state = make_state(tmp_path, muted=True, remote_unmute_enabled=False)
+    async def test_unmute_mic_does_not_need_remote_mute(self, tmp_path):
+        state = make_state(tmp_path, muted=True, remote_mute_enabled=False)
         satellite = MagicMock()
         state.satellite = satellite
         server = make_server(state)
@@ -319,6 +319,19 @@ class TestDispatchMute:
         await dispatch(server, LVACommand.UNMUTE_MIC.value)
 
         satellite._set_muted.assert_called_once_with(False)  # pylint: disable=protected-access
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("command,muted", [(LVACommand.MUTE_MIC, False), (LVACommand.UNMUTE_MIC, True)])
+    async def test_mute_commands_are_ignored_while_the_hardware_mute_is_on(self, tmp_path, command, muted):
+        state = make_state(tmp_path, muted=muted)
+        state.hardware_muted = True
+        satellite = MagicMock()
+        state.satellite = satellite
+        server = make_server(state)
+
+        await dispatch(server, command.value)
+
+        satellite._set_muted.assert_not_called()  # pylint: disable=protected-access
 
     @pytest.mark.asyncio
     async def test_unmute_mic_noop_when_already_unmuted(self, tmp_path):

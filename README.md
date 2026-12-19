@@ -45,8 +45,9 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
 - **Peripherals**
   - [WebSocket API](./docs/peripheral_api/readme.md) for buttons, LEDs and other hardware (API versions 1 and 2)
   - Single, double, triple and long press events are sent to Home Assistant, double, triple and long press with their own sounds
-  - Button lock switch, LED light entity and remote mute (`--enable-remote-unmute`)
-  - Software mute: with `--enable-remote-unmute 0`, only a peripheral (e.g. a physical mute switch) can unmute the microphone, Home Assistant cannot (see [Mute](./docs/configuration.md#mute-switch)). This is independent of a hardware mute of the microphone.
+  - Button lock switch, LED light entity and remote mute (`--enable-remote-mute`)
+  - Software mute: with `--enable-remote-mute 1` the Mute switch in Home Assistant and the version 2 peripheral commands `muted_on` / `muted_off` can mute and unmute. It is off by default: the Mute switch then only shows the state (see [Mute](./docs/configuration.md#mute-switch)).
+  - Hardware mute: while a version 2 peripheral reports its hardware mute switch as on, the Mute switch shows on and nothing can change the mute, in Home Assistant or with peripheral commands, until the switch is moved back (see [Mute](./docs/behavior.md#mute)).
 - **Runtime**
   - Settings and states are stored locally and restored on startup
   - Docker images for linux/amd64, linux/aarch64 and linux/arm/v7 on the [GitHub Container Registry](https://github.com/OHF-Voice/linux-voice-assistant/pkgs/container/linux-voice-assistant), built automatically with artifact attestation

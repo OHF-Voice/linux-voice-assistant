@@ -1,4 +1,4 @@
-"""Further behavior of peripheral API version 1: the start button with a ringing timer and the mute without remote unmute."""
+"""Further behavior of peripheral API version 1: the start button with a ringing timer and the mute without remote mute."""
 
 # pylint: disable=unused-argument, duplicate-code
 
@@ -34,9 +34,9 @@ async def test_start_listening_silences_a_ringing_timer(tmp_path: Path, virtual_
             await peripheral.disconnect()
 
 
-async def test_only_a_peripheral_can_unmute_without_remote_unmute(tmp_path: Path, virtual_audio: object) -> None:
-    """With --enable-remote-unmute 0 a peripheral mutes and unmutes, and Home Assistant's sensor follows."""
-    with running_lva(tmp_path, "v1-no-remote-unmute", ["--enable-remote-unmute", "0"]) as lva:
+async def test_a_version_1_peripheral_mutes_and_unmutes_without_remote_mute(tmp_path: Path, virtual_audio: object) -> None:
+    """Without --enable-remote-mute (the default) a version 1 peripheral mutes and unmutes, and Home Assistant's Mute switch follows."""
+    with running_lva(tmp_path, "v1-no-remote-mute") as lva:
         async with home_assistant_of(lva, settle=False) as ha:
             peripheral = PeripheralClient()
             await peripheral.connect(lva.peripheral_port)
@@ -44,8 +44,8 @@ async def test_only_a_peripheral_can_unmute_without_remote_unmute(tmp_path: Path
             events = peripheral.mark()
 
             await peripheral.command("mute_mic")
-            await wait_until(lambda: mute in ha.states and ha.states[mute].state is True, description="mute sensor on")
+            await wait_until(lambda: mute in ha.states and ha.states[mute].state is True, description="mute switch on")
             await peripheral.command("unmute_mic")
-            await wait_until(lambda: ha.states[mute].state is False, description="mute sensor off")
+            await wait_until(lambda: ha.states[mute].state is False, description="mute switch off")
             await peripheral.wait_for("muted", events, where=lambda data: data["muted"] is False)
             await peripheral.disconnect()

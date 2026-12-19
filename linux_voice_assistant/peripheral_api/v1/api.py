@@ -157,6 +157,7 @@ from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 
 from aioesphomeapi.api_pb2 import MediaPlayerStateResponse  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
 
+from ...mute import hardware_mute_locks
 from ...player.system_volume import apply_volume
 from .status import needs_home_assistant_reconnect, parse_status, unseen_entity_count
 
@@ -389,14 +390,14 @@ class PeripheralApiV1:
                 satellite.pipeline.stop_listening()
 
         elif command == LVACommand.MUTE_MIC:
-            if satellite is not None and not state.muted:
+            if satellite is not None and not state.muted and not hardware_mute_locks(state.hardware_muted):
                 satellite._set_muted(True)  # pylint: disable=protected-access
-                await self._push_mute_switch(satellite, muted=True)
+                await self._push_mute_switch(satellite)
 
         elif command == LVACommand.UNMUTE_MIC:
-            if satellite is not None and state.muted:
+            if satellite is not None and state.muted and not hardware_mute_locks(state.hardware_muted):
                 satellite._set_muted(False)  # pylint: disable=protected-access
-                await self._push_mute_switch(satellite, muted=False)
+                await self._push_mute_switch(satellite)
 
         elif command in (LVACommand.VOLUME_UP, LVACommand.VOLUME_DOWN):
             delta = self._volume_step if command == LVACommand.VOLUME_UP else -self._volume_step
@@ -643,14 +644,14 @@ class PeripheralApiV1:
         )
         return False
 
-    async def _push_mute_switch(self, satellite: Any, *, muted: bool) -> None:
+    async def _push_mute_switch(self, satellite: Any) -> None:
         """Reflect a peripheral-triggered mute change to Home Assistant."""
         state = self._state
         if state is None or state.mute_switch_entity is None:
             return
 
         entity = state.mute_switch_entity
-        entity._switch_state = muted  # pylint: disable=protected-access
+        entity.sync_with_state()
 
         satellite.send_messages([entity.state_message()])
 
