@@ -128,6 +128,72 @@ class TestPlay:
         player.play("http://example.com/new.mp3")
         player._mock.stop.assert_not_called()
 
+    def test_superseded_playback_drops_its_callback_by_default(self):
+        from linux_voice_assistant.player.state import PlayerState
+
+        player = make_player()
+        first = MagicMock()
+        player.play("http://example.com/one.mp3", done_callback=first)
+        player._mock.state.return_value = PlayerState.PLAYING
+
+        player.play("http://example.com/two.mp3")
+        first.assert_not_called()
+
+    @pytest.mark.parametrize("state_name", ["PLAYING", "PAUSED", "LOADING", "IDLE"])
+    def test_superseded_playback_calls_its_callback_when_asked(self, state_name):
+        # A playback that ended but still drains its audio is PLAYING in LibMpvPlayer
+        from linux_voice_assistant.player.state import PlayerState
+
+        player = make_player()
+        first = MagicMock()
+        player.play("http://example.com/one.mp3", done_callback=first, done_on_supersede=True)
+        player._mock.state.return_value = PlayerState[state_name]
+
+        second = MagicMock()
+        player.play("http://example.com/two.mp3", done_callback=second)
+
+        first.assert_called_once()
+        second.assert_not_called()
+        assert player._done_callback is second
+
+    def test_superseded_callback_runs_after_the_new_playback_started(self):
+        player = make_player()
+        order = []
+        player._mock.play.side_effect = lambda *a, **k: order.append("play")
+        player.play("http://example.com/one.mp3", done_callback=lambda: order.append("first done"), done_on_supersede=True)
+        order.clear()
+
+        player.play("http://example.com/two.mp3")
+
+        assert order == ["play", "first done"]
+
+    def test_done_on_supersede_applies_only_to_its_own_playback(self):
+        player = make_player()
+        player.play("http://example.com/one.mp3", done_callback=MagicMock(), done_on_supersede=True)
+        second = MagicMock()
+        player.play("http://example.com/two.mp3", done_callback=second)
+
+        player.play("http://example.com/three.mp3")
+        second.assert_not_called()
+
+    def test_finished_playback_is_not_called_again_on_supersede(self):
+        player = make_player()
+        first = MagicMock()
+        player.play("http://example.com/one.mp3", done_callback=first, done_on_supersede=True)
+        player._on_track_finished()
+
+        player.play("http://example.com/two.mp3")
+        first.assert_called_once()
+
+    def test_stop_calls_the_callback_once_with_done_on_supersede(self):
+        player = make_player()
+        first = MagicMock()
+        player.play("http://example.com/one.mp3", done_callback=first, done_on_supersede=True)
+        player.stop()
+
+        player.play("http://example.com/two.mp3")
+        first.assert_called_once()
+
 
 # ---------------------------------------------------------------------------
 # _on_track_finished()
