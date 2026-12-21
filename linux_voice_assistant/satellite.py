@@ -150,7 +150,8 @@ class VoiceSatelliteProtocol(APIServer):
                 object_id="mute",
                 get_muted=lambda: self.state.muted,
                 set_muted=self._set_muted,
-                remote_unmute_enabled=state.remote_unmute_enabled,
+                remote_mute_enabled=state.remote_mute_enabled,
+                get_hardware_muted=lambda: self.state.hardware_muted,
             )
             self.state.entities.append(mute_switch)
             self.state.mute_switch_entity = mute_switch
@@ -160,6 +161,7 @@ class VoiceSatelliteProtocol(APIServer):
         mute_switch.server = self
         mute_switch.update_get_muted(lambda: self.state.muted)
         mute_switch.update_set_muted(self._set_muted)
+        mute_switch.update_get_hardware_muted(lambda: self.state.hardware_muted)
         mute_switch.sync_with_state()
 
         existing_thinking_sound_switches = [entity for entity in self.state.entities if isinstance(entity, ThinkingSoundEntity)]

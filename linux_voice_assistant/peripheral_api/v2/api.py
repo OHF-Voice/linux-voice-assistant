@@ -13,6 +13,7 @@ Commands from LVA: hardware_muted_on, hardware_muted_off.
 Commands from the peripheral: listening_start, listening_stop, muted_on, muted_off, volume_up, volume_down, volume_set, volume_silent, timer_stop,
 button_pressed.
 Events from the peripheral: hardware_mute_status, hardware_mute_type, peripheral_status.
+muted_on and muted_off need --enable-remote-mute and are ignored while the hardware mute is on (the Mute switch in Home Assistant is then on and locked).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
+from ...mute import mute_change_allowed
 from ...player.system_volume import apply_volume
 from ..versions import SUPPORTED_VERSIONS
 from .status import StatusInputs, V2Status, derive_status, lva_status_after, parse_peripheral_status, pipeline_state_after, status_messages
@@ -103,6 +105,7 @@ class PeripheralApiV2:
         finally:
             self._clients.discard(websocket)
             self._peripheral_status.pop(websocket, None)
+            self._forget_hardware_mute_if_alone()
             _LOGGER.info("Peripheral client disconnected (API v2): %s", addr)
 
     async def emit_event(self, event: "LVAEvent", data: Optional[Dict[str, Any]] = None) -> None:
@@ -214,6 +217,15 @@ class PeripheralApiV2:
         else:
             _LOGGER.warning("Peripheral (API v2): unknown command '%s'", command)
 
+    def _forget_hardware_mute_if_alone(self) -> None:
+        """Without a connected peripheral the hardware mute is unknown, so it must not keep the Mute switch locked. The peripheral reports it again."""
+        state = self._state
+        if self._clients or state is None or state.hardware_muted is None:
+            return
+        _LOGGER.debug("Last peripheral disconnected: the hardware mute is unknown now")
+        state.hardware_muted = None
+        self._publish_mute_switch(state)
+
     def _handle_peripheral_event(self, state: "ServerState", event: str, data: Any, client: Any = None) -> None:
         """Keep what a peripheral reports about its hardware mute and its status."""
         if event == "hardware_mute_status":
@@ -237,6 +249,15 @@ class PeripheralApiV2:
             return
         _LOGGER.debug("Hardware mute reported: %s", status)
         state.hardware_muted = muted
+        self._publish_mute_switch(state)
+
+    def _publish_mute_switch(self, state: "ServerState") -> None:
+        """Tell Home Assistant the Mute switch again: it is on while the hardware mute is on."""
+        entity = state.mute_switch_entity
+        if entity is None:
+            return
+        entity.sync_with_state()
+        state.broadcast([entity.state_message()])
 
     def _set_hardware_mute_type(self, state: "ServerState", data: Any) -> None:
         """Keep the kind of hardware mute that a peripheral reported."""
@@ -270,14 +291,17 @@ class PeripheralApiV2:
         """
         Mute or unmute the microphone like the Mute switch does, and tell Home Assistant.
 
-        A peripheral may also unmute while ``--enable-remote-unmute`` is off, because only Home Assistant is kept from unmuting then.
+        It needs ``--enable-remote-mute``, and it is ignored while the hardware mute is on, until the hardware is switched back.
         """
         if satellite is None or state.muted == muted:
+            return
+        if not mute_change_allowed(state.hardware_muted, state.remote_mute_enabled):
+            _LOGGER.debug("Ignoring %s: remote mute is %s, hardware mute is %s", "muted_on" if muted else "muted_off", state.remote_mute_enabled, state.hardware_muted)
             return
         satellite._set_muted(muted)  # pylint: disable=protected-access
         entity = state.mute_switch_entity
         if entity is not None:
-            entity._switch_state = muted  # pylint: disable=protected-access
+            entity.sync_with_state()
             satellite.send_messages([entity.state_message()])
 
     def _set_volume_command(self, state: "ServerState", satellite: Any, data: Any) -> None:

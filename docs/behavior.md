@@ -351,19 +351,26 @@ When muted:
 - **Music keeps playing.** Mute concerns the voice assistant only.
 - **A ringing timer keeps ringing.** Its alarm has its own player, which muting does not stop. While muted, the stop word does not work, so stop it with a peripheral button.
 - Peripherals receive a `muted` event (for example to show a red LED).
-- The mute state is saved in `preferences.json` and restored after a restart. A device that was muted stays muted: the wake word and the stop word stay disabled and no audio is sent until it is unmuted. No mute sound plays at startup. Home Assistant's **Mute** switch (or **Mute** sensor) and the first peripheral snapshot (`muted` in `snapshot`) show the restored state right away. With `--enable-remote-unmute 0` the restored mute can only be undone by a peripheral.
+- The mute state is saved in `preferences.json` and restored after a restart. A device that was muted stays muted: the wake word and the stop word stay disabled and no audio is sent until it is unmuted. No mute sound plays at startup. Home Assistant's **Mute** switch and the first peripheral snapshot (`muted` in `snapshot`) show the restored state right away. Without `--enable-remote-mute 1` the restored mute cannot be undone from Home Assistant or with `muted_off`.
 
 When unmuted, the unmute sound (`--unmute-sound`) plays and the assistant returns to idle.
 
-**Remote unmute.** `--enable-remote-unmute` (`ENABLE_REMOTE_UNMUTE`, `1` by default) decides who may unmute:
+**Remote mute.** `--enable-remote-mute` (`ENABLE_REMOTE_MUTE`, `0` by default) decides whether the mute may be changed from outside LVA:
 
-- `1`: Home Assistant's **Mute** switch and peripherals (`mute_mic` / `unmute_mic` in peripheral API version 1, `muted_on` / `muted_off` in version 2) can mute and unmute.
-- `0`: only a peripheral can unmute (`unmute_mic` / `muted_off`, for example a physical mute switch). Home Assistant has no **Mute** switch, it shows the mute state in a read-only **Mute** sensor instead.
+- `1`: Home Assistant's **Mute** switch and the version 2 peripheral commands `muted_on` / `muted_off` can mute and unmute.
+- `0`: they do nothing. The **Mute** switch stays in Home Assistant and shows the state, but a change there is ignored and the switch goes back to the real state, and `muted_on` / `muted_off` are ignored. The mute is then only changed by version 1 peripheral commands (`mute_mic` / `unmute_mic`, which the option does not touch because version 1 is frozen), and it can be restored from `preferences.json` after a restart.
 - The setting is only read at startup and is not saved in `preferences.json`.
+- `--enable-remote-unmute` (`ENABLE_REMOTE_UNMUTE`) is the deprecated name. LVA logs a warning when it is given; the value `1` enables remote mute, `0` has no effect (remote mute is off by default).
+
+**Hardware mute.** Some hardware can also mute its microphone itself, for example with a physical switch. LVA only learns about it from a version 2 peripheral, see [peripheral_api/v2.md](peripheral_api/v2.md#hardware-mute). It works like the mute switch of the Home Assistant Voice PE:
+
+- The **Mute** switch in Home Assistant is on while LVA is muted **or** the hardware mute is on. Home Assistant gets the new state as soon as the peripheral reports the hardware mute.
+- While the hardware mute is on, the mute cannot be changed: the **Mute** switch does nothing (it goes back to on), and `muted_on` / `muted_off` (version 2) and `mute_mic` / `unmute_mic` (version 1) are ignored.
+- When the hardware mute is switched back, the mute can be changed again. LVA's own mute is not changed by the hardware mute: if it was on before, the **Mute** switch stays on.
+- LVA does not play the mute or unmute sound for a hardware mute, and does not stop a reply because the hardware is muted. The hardware shows its own state.
+- When the last version 2 peripheral disconnects, the hardware mute is unknown again, so it cannot keep the switch locked. The peripheral reports it again when it reconnects.
 
 Do not confuse this with the **media player mute**, which sets the shared volume to 0, see below.
-
-Some hardware can also mute its microphone itself. That **hardware mute** is separate from this switch: LVA only learns about it from a version 2 peripheral, see [peripheral_api/v2.md](peripheral_api/v2.md#hardware-mute). LVA does not mute because the hardware is muted and the other way round, and Home Assistant sees the hardware mute through the peripheral, not through LVA.
 
 ---
 

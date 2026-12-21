@@ -272,8 +272,8 @@ class ServerState:
     button_controls_locked: bool = False
     output_only: bool = False
     muted: bool = False
-    # --enable-remote-unmute: Home Assistant may mute and unmute. If False, only a peripheral can unmute.
-    remote_unmute_enabled: bool = True
+    # --enable-remote-mute: Home Assistant (Mute switch) and version 2 peripherals may mute and unmute. If False, they cannot.
+    remote_mute_enabled: bool = False
     connected: bool = False
     # Number of entities in the entity list Home Assistant read last, to see whether peripherals added entities it misses
     entities_read_by_home_assistant: int = 0
