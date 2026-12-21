@@ -160,7 +160,7 @@ def test_the_switch_timer_rings_like_a_finished_timer(tmp_path):
     assert alarm.ringing
     assert state.timers.ringing_timers() == (SWITCH_TIMER_ID,)
     assert state.stop_word_requests.active
-    state.music_player.duck.assert_called_once_with(owner="timer")
+    state.ducking.duck.assert_called_once_with(owner="timer")
     state.alarm_player.play.assert_called_once()
     assert state.alarm_player.play.call_args.args == (state.timer_finished_sound,)
     assert _emitted(state) == [(LVAEvent.TIMER_RINGING, SWITCH_DATA)]
@@ -197,7 +197,7 @@ def test_stop_ringing_ends_the_switch_timer(tmp_path):
     assert not alarm.ringing
     assert not state.stop_word_requests.active
     state.alarm_player.stop.assert_called_once()
-    state.music_player.unduck.assert_called_once_with(owner="timer")
+    state.ducking.unduck.assert_called_once_with(owner="timer")
     assert state.timers.timers[SWITCH_TIMER_ID].status == TimerStatus.FINISHED
     assert _emitted(state) == [(LVAEvent.TIMER_RINGING, SWITCH_DATA), (LVAEvent.IDLE, None)]
 
@@ -310,8 +310,9 @@ class TestTimerRingingSwitch:
     def test_the_switch_comes_after_the_other_entities_so_their_keys_stay(self, tmp_path):
         sat = make_satellite(tmp_path)
         entity = sat.state.timer_ringing_entity
-        assert sat.state.entities[-1] is entity
-        assert entity.key == len(sat.state.entities) - 1
+        # Only entities added after the switch may follow it
+        assert sat.state.entities[-2:] == [entity, sat.state.duck_volume_reduction_entity]
+        assert entity.key == len(sat.state.entities) - 2
 
     def test_a_new_connection_reuses_the_switch(self, tmp_path):
         sat = make_satellite(tmp_path)

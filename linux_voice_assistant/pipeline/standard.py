@@ -30,6 +30,7 @@ from aioesphomeapi.model import VoiceAssistantEventType
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
+from ..ducking import owners_released_after_disconnect
 from ..models import DetectionResult, ServerState
 from ..peripheral_api import LVAEvent
 from ..wake_word.detection import has_active_wake_word
@@ -378,23 +379,17 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
 
     def duck(self, owner: str = "conversation") -> None:
         """
-        Duck the music and the timer alarm. They stay ducked until every owner has called :meth:`unduck`.
-        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements). A ringing timer ducks only the music, never its own alarm.
+        Duck for an owner. Which players are ducked and how is decided by ``state.ducking``, see ``ducking.py``.
+        :param owner: ``conversation``, ``timer`` (ringing) or ``announce`` (voice announcements). Stays until the owner calls :meth:`unduck`.
         """
-        _LOGGER.debug("Duck requested by %s", owner)
-        self.state.duck_music(owner=owner)
-        if owner != "timer":
-            self.state.alarm_player.duck(owner=owner)
+        self.state.ducking.duck(owner=owner)
 
     def unduck(self, owner: str = "conversation") -> None:
         """
-        End the ducking of an owner. The volume is restored when no owner is left.
+        End the ducking of an owner. A player is restored when no owner is left.
         :param owner: The owner that called :meth:`duck`.
         """
-        _LOGGER.debug("Unduck requested by %s", owner)
-        self.state.unduck_music(owner=owner)
-        if owner != "timer":
-            self.state.alarm_player.unduck(owner=owner)
+        self.state.ducking.unduck(owner=owner)
 
     # ------------------------------------------------------------------
     # Mute and connection lifecycle
@@ -422,7 +417,7 @@ class StandardPipeline:  # pylint: disable=too-many-instance-attributes
         Release the ducking of every owner and stop the assistant player after the last connection to Home Assistant was lost.
         :param timer_ringing: A timer rings; it keeps its own ducking (owner ``timer``).
         """
-        for owner in ("conversation", "announce") if timer_ringing else ("conversation", "timer", "announce"):
+        for owner in owners_released_after_disconnect(timer_ringing):
             self.unduck(owner=owner)
 
         try:
