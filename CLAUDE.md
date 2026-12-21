@@ -154,16 +154,6 @@ Existing env quirk: `REFACTORY_SECONDS` is misspelled on purpose (it's the publi
 
 **New preference**: add the field with a default to `Preferences`, read it in `main()` before `ServerState` is built, and write it through a `persist_*`/setter that calls `state.preferences.save(state.preferences_path)`.
 
-## Code structure for new logic
-
-`process_audio()` in `__main__.py`, `satellite.py` and `pipeline/standard.py` are already large. Do not grow them.
-
-- Put new logic that can run on its own (detection, gating, filtering, state decisions) into its own module under `linux_voice_assistant/`, as a plain function that takes the state it needs as parameters and returns the result. Keep mutable state in the caller (for example a flag passed in and returned) instead of module globals.
-- Leave only a single call in `__main__.py` / `satellite.py`. Do not hide threading, I/O or hardware access in the new module, so it stays unit-testable with `make_state()` and mocks.
-- Add `tests/unit/test_<module>.py` for every new module (see Tests below).
-- Log decisions (detected, gated, reset) at debug level with the value and the threshold, in the style of the existing wake word log lines.
-- Do not refactor unrelated code in the same change. Extract only the logic you are touching.
-
 ## Tests
 
 - `tests/unit/conftest.py`: `make_state(tmp_path, **overrides)` auto-fills required `ServerState` fields. `make_satellite(tmp_path, state_overrides)` patches the sensitivity entities and sets `satellite._writelines = MagicMock()` so sent frames can be inspected.
@@ -188,10 +178,6 @@ Existing env quirk: `REFACTORY_SECONDS` is misspelled on purpose (it's the publi
 - The Compose files set no `container_name`, so every checkout or worktree is its own Compose project (named after its directory) with its own containers (`<project>-linux-voice-assistant-1`) and volumes. Use `docker compose logs linux-voice-assistant` instead of `docker logs`. LVA runs with `network_mode: host`, so to run two at the same time give each its own `PORT`, `PERIPHERAL_PORT` and `CLIENT_NAME` in its `.env`.
 - Some older docstrings in modules not touched recently may still be Google style. New code must use the Sphinx `:param:` style from AGENTS.md.
 
-## Defaults of CLI options
-
-Set the default of a CLI option as a literal in its `parser.add_argument(default=...)` in `__main__.py`, not in a module constant that `__main__.py` imports. Everyone who looks for the default finds it next to the option, its help text and `%(default)s`.
-
 ## Documentation map
 
 | Doc | Contents |
@@ -212,6 +198,29 @@ Set the default of a CLI option as a literal in its `parser.add_argument(default
 | `examples/*/` | Peripheral containers (Satellite1, ReSpeaker 2/4-mic, USB array, Jabra, web console) using the WebSocket API |
 | `.github/workflow.md` | Docker build workflows (release/nightly/PR) |
 | `.kilo/skill/review-pr/` | PR review procedure + `REVIEW_STANDARDS.md` (severity tags, no conventional-commit prefixes in PR titles) |
+
+## User-based settings
+
+<!-- BEGIN user-based settings: personal working preferences of the maintainer who uses AI agents on this repo.
+     Kept in one fenced block so they can be reviewed, changed or moved out of this file on their own. -->
+
+These are working preferences, not facts about the code. They apply to every change an AI agent makes here.
+
+### Code structure for new logic
+
+`process_audio()` in `__main__.py`, `satellite.py` and `pipeline/standard.py` are already large. Do not grow them.
+
+- Put new logic that can run on its own (detection, gating, filtering, state decisions) into its own module under `linux_voice_assistant/`, as a plain function that takes the state it needs as parameters and returns the result. Keep mutable state in the caller (for example a flag passed in and returned) instead of module globals.
+- Leave only a single call in `__main__.py` / `satellite.py`. Do not hide threading, I/O or hardware access in the new module, so it stays unit-testable with `make_state()` and mocks.
+- Add `tests/unit/test_<module>.py` for every new module (see Tests above).
+- Log decisions (detected, gated, reset) at debug level with the value and the threshold, in the style of the existing wake word log lines.
+- Do not refactor unrelated code in the same change. Extract only the logic you are touching.
+
+### Defaults of CLI options
+
+Set the default of a CLI option as a literal in its `parser.add_argument(default=...)` in `__main__.py`, not in a module constant that `__main__.py` imports. Everyone who looks for the default finds it next to the option, its help text and `%(default)s`.
+
+<!-- END user-based settings -->
 
 ## Contribution constraints
 
