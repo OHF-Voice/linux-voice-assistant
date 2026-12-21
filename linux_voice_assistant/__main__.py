@@ -313,10 +313,10 @@ async def main() -> None:
     parser.add_argument(
         "--voice-pipeline",
         default=None,
-        choices=("standard", "second_verification", "incubator"),
+        choices=("standard", "second_verification"),
         help=(
             "Sets the select 'Voice pipeline' at startup and stores it. second_verification only runs while Home Assistant asks "
-            "for wake word audio, incubator is a placeholder; otherwise the standard pipeline runs. "
+            "for wake word audio, otherwise the standard pipeline runs. "
             "Not set: the stored value is kept (standard until changed)"
         ),
     )
