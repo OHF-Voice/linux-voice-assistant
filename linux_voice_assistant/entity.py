@@ -864,6 +864,72 @@ class MicSettingEntity(ESPHomeEntity):
 # -----------------------------------------------------------------------------
 
 
+class OutputDeviceSelectEntity(ESPHomeEntity):
+    """Select of an output device of the players (Output Device Default, Output Device Music)."""
+
+    def __init__(
+        self,
+        server: APIServer,
+        key: int,
+        name: str,
+        object_id: str,
+        get_value: Callable[[], str],
+        set_value: Callable[[str], None],
+        options: List[str],
+        icon: str,
+    ) -> None:
+        """
+        Create the select.
+        :param get_value: Returns the active option.
+        :param set_value: Switches to the given option.
+        :param options: Options offered in Home Assistant, mpv device names.
+        :param icon: Icon shown in Home Assistant.
+        """
+        ESPHomeEntity.__init__(self, server)
+        self.key = key
+        self.name = name
+        self.object_id = object_id
+        self._get_value = get_value
+        self._set_value = set_value
+        self.options = options
+        self.icon = icon
+        self._state = self._get_value()
+
+    def sync_with_state(self) -> None:
+        """Sync internal state with the active device."""
+        self._state = self._get_value()
+
+    def update_options(self, options: List[str]) -> None:
+        """Replace the devices offered. Home Assistant reads them when it lists the entities, usually on its next connection."""
+        self.options = options
+
+    def update_get_value(self, get_value: Callable[[], str]) -> None:
+        self._get_value = get_value
+
+    def update_set_value(self, set_value: Callable[[str], None]) -> None:
+        self._set_value = set_value
+
+    def handle_message(self, msg: message.Message) -> Iterable[message.Message]:
+        if isinstance(msg, SelectCommandRequest) and msg.key == self.key:
+            self._set_value(msg.state)
+            self.sync_with_state()
+            yield SelectStateResponse(key=self.key, state=self._state)
+
+        if isinstance(msg, ListEntitiesRequest):
+            yield ListEntitiesSelectResponse(
+                object_id=self.object_id,
+                key=self.key,
+                name=self.name,
+                options=self.options,
+                entity_category=EntityCategory.CONFIG,
+                icon=self.icon,
+            )
+
+        elif isinstance(msg, SubscribeHomeAssistantStatesRequest):
+            self.sync_with_state()
+            yield SelectStateResponse(key=self.key, state=self._state)
+
+
 class WakeWord1SensitivityNumberEntity(ESPHomeEntity):
     def __init__(
         self,
@@ -1332,6 +1398,7 @@ __all__ = [
     "WakeWord1SensitivityNumberEntity",
     "WakeWord2SensitivityNumberEntity",
     "StopWordSensitivityNumberEntity",
+    "OutputDeviceSelectEntity",
     "DuckVolumeReductionNumberEntity",
     # Old class names for backward compatibility
     "WakeWordSensitivityNumberEntity",
