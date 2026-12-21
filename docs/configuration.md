@@ -10,7 +10,7 @@
 ```sh
 usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-volume-hardware-sync {0,1}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
                    [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND] [--continue-conversation-sound CONTINUE_CONVERSATION_SOUND]
-                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
+                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification}] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
 ```
 
 </details>
@@ -69,7 +69,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
-| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard`, `second_verification` or `incubator`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, `incubator` is a placeholder; otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
+| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard` or `second_verification`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
 | `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing. `0` turns the limit off: a timer then rings until it is stopped | 900.0 |
 
 </details>
@@ -221,11 +221,10 @@ LVA has several voice pipelines, each runs a whole conversation in its own way (
 | --- | --- | --- |
 | **Standard** (default) | `standard` | The standard pipeline: wake sound, then listening. |
 | **Second-verification** | `second_verification` | The wake word verification pipeline while Home Assistant asks for wake word audio (Voice support app): LVA sends the audio from before each detected wake word, Home Assistant can reject false detections, and no wake sound plays. While Home Assistant does not ask for it (the Voice support integration is not set up, an active wake word is unknown to it, or LVA runs with `--output-only`), the standard pipeline runs. |
-| **Incubator** | `incubator` | A placeholder for the voice incubator, not implemented yet. The standard pipeline runs, LVA logs a warning and the sensor *Active voice pipeline* shows the error below. |
 
-All options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
+Both options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
 
-The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead: always with *Incubator*, and with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
+The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead, that is with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
 
 </details>
 
