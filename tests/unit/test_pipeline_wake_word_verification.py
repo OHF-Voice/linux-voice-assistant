@@ -388,6 +388,23 @@ class TestTimeout:
         assert "neither accepted nor rejected the wake word within 2.0 s (wake-word-verification-timeout)" in caplog.text
 
 
+class TestTimeoutDuration:
+    def test_default_is_two_seconds(self, tmp_path):
+        detect(make_pipeline(tmp_path))
+
+        assert FakeTimer.created[0].interval == 2.0
+
+    def test_configured_duration_is_used_and_logged(self, tmp_path, caplog):
+        pipeline = make_pipeline(tmp_path)
+        pipeline.state.wake_word_verification_timeout = 5.5
+        detect(pipeline)
+
+        assert FakeTimer.created[0].interval == 5.5
+        with caplog.at_level(logging.WARNING):
+            fire_timeout()
+        assert "neither accepted nor rejected the wake word within 5.5 s (wake-word-verification-timeout)" in caplog.text
+
+
 class TestTimeoutCancelled:
     def test_by_run_end(self, tmp_path):
         pipeline = make_pipeline(tmp_path)

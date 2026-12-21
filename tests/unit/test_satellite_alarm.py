@@ -13,6 +13,7 @@ def _idle_satellite(tmp_path):
     sat = make_satellite(tmp_path)
     for player in (sat.state.music_player, sat.state.tts_player, sat.state.alarm_player):
         player.reset_mock()
+    sat.state.ducking.calls.reset_mock()
     return sat
 
 
@@ -24,6 +25,7 @@ def _ringing_satellite(tmp_path, **state_overrides):
     assert sat.state.timer_alarm.ringing
     for player in (sat.state.music_player, sat.state.tts_player, sat.state.alarm_player):
         player.reset_mock()
+    sat.state.ducking.calls.reset_mock()
     return sat
 
 
@@ -52,7 +54,7 @@ class TestTimerRingsOnAlarmPlayer:
 
         sat.state.timer_alarm.handle_event(TimerEvent(FINISHED, "ringing", "tea", 60, 0, True))
 
-        sat.state.music_player.duck.assert_called_once_with(owner="timer")
+        sat.state.ducking.duck.assert_called_once_with(owner="timer")
         sat.state.alarm_player.duck.assert_not_called()
 
 
@@ -62,16 +64,19 @@ class TestAlarmDucking:
 
         sat.pipeline.duck()
 
-        sat.state.music_player.duck.assert_called_once_with(owner="conversation")
-        sat.state.alarm_player.duck.assert_called_once_with(owner="conversation")
+        sat.state.ducking.duck.assert_called_once_with(owner="conversation")
+        sat.state.music_player.lower_volume.assert_called_once_with(0.5)
+        sat.state.alarm_player.lower_volume.assert_called_once_with(0.5)
 
     def test_the_assistant_restores_music_and_alarm(self, tmp_path):
         sat = make_satellite(tmp_path)
+        sat.pipeline.duck()
 
         sat.pipeline.unduck()
 
-        sat.state.music_player.unduck.assert_called_once_with(owner="conversation")
-        sat.state.alarm_player.unduck.assert_called_once_with(owner="conversation")
+        sat.state.ducking.unduck.assert_called_once_with(owner="conversation")
+        sat.state.music_player.restore_volume.assert_called_once_with()
+        sat.state.alarm_player.restore_volume.assert_called_once_with()
 
     def test_announcements_duck_the_alarm_too(self, tmp_path):
         sat = _idle_satellite(tmp_path)
@@ -79,7 +84,7 @@ class TestAlarmDucking:
         sat.pipeline.duck(owner="announce")
         sat.pipeline.unduck(owner="announce")
 
-        assert sat.state.alarm_player.mock_calls == [call.duck(owner="announce"), call.unduck(owner="announce")]
+        assert sat.state.alarm_player.mock_calls == [call.lower_volume(0.5), call.restore_volume()]
 
     def test_the_timer_owner_never_touches_the_alarm_player(self, tmp_path):
         sat = _idle_satellite(tmp_path)
@@ -88,20 +93,20 @@ class TestAlarmDucking:
         sat.pipeline.unduck(owner="timer")
 
         assert sat.state.alarm_player.mock_calls == []
-        assert sat.state.music_player.mock_calls == [call.duck(owner="timer"), call.unduck(owner="timer")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="timer"), call.unduck(owner="timer")]
 
     def test_spoken_reply_over_a_ringing_timer_lowers_both_and_restores_both_afterwards(self, tmp_path):
         sat = _ringing_satellite(tmp_path)
 
         finished = _start_tts(sat)
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation")]
-        assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation")]
+        assert sat.state.alarm_player.mock_calls == [call.lower_volume(0.5)]
 
         finished()
 
-        assert sat.state.music_player.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="conversation")]
-        assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="conversation")]
+        assert sat.state.ducking.calls.mock_calls == [call.duck(owner="conversation"), call.unduck(owner="conversation")]
+        assert sat.state.alarm_player.mock_calls == [call.lower_volume(0.5), call.restore_volume()]
         assert sat.state.timer_alarm.ringing
 
 
@@ -151,7 +156,7 @@ class TestStopWordStopsTheAlarmAndTheReply:
 
         sat.state.alarm_player.stop.assert_called_once_with()
         assert not sat.state.timer_alarm.ringing
-        sat.state.music_player.unduck.assert_called_once_with(owner="timer")
+        sat.state.ducking.unduck.assert_called_once_with(owner="timer")
 
     def test_stop_listening_without_a_timer_does_not_touch_the_alarm_player(self, tmp_path):
         sat = make_satellite(tmp_path)
@@ -168,7 +173,7 @@ class TestWakeWordSilencesTheAlarm:
 
         sat.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
 
-        assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation"), call.stop()]
+        assert sat.state.alarm_player.mock_calls == [call.lower_volume(0.5), call.stop()]
         assert not sat.state.timer_alarm.ringing
 
     def test_button_ducks_then_stops_the_alarm(self, tmp_path):
@@ -178,7 +183,7 @@ class TestWakeWordSilencesTheAlarm:
 
         sat.pipeline.start_listening()
 
-        assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation"), call.stop()]
+        assert sat.state.alarm_player.mock_calls == [call.lower_volume(0.5), call.stop()]
         assert not sat.state.timer_alarm.ringing
 
     def test_wake_word_without_a_timer_does_not_stop_the_alarm_player(self, tmp_path):
@@ -186,7 +191,7 @@ class TestWakeWordSilencesTheAlarm:
 
         sat.pipeline.wakeup(MagicMock(wake_word="Hey Jarvis"))
 
-        assert sat.state.alarm_player.mock_calls == [call.duck(owner="conversation")]
+        assert sat.state.alarm_player.mock_calls == [call.lower_volume(0.5)]
 
 
 class TestConnectionLostKeepsTheAlarm:
@@ -205,15 +210,17 @@ class TestConnectionLostKeepsTheAlarm:
 
         sat.connection_lost(None)
 
-        owners = [c.kwargs["owner"] for c in sat.state.music_player.unduck.call_args_list]
+        owners = [c.kwargs["owner"] for c in sat.state.ducking.unduck.call_args_list]
         assert "timer" not in owners
         assert set(owners) == {"conversation", "announce"}
 
-    def test_alarm_player_never_gets_a_timer_unduck(self, tmp_path):
+    def test_alarm_ducked_by_the_conversation_is_restored_and_the_timer_owner_does_not_touch_it(self, tmp_path):
         sat = make_satellite(tmp_path)
+        sat.pipeline.duck()
+        sat.state.alarm_player.reset_mock()
 
         sat.connection_lost(None)
 
-        owners = [c.kwargs["owner"] for c in sat.state.alarm_player.unduck.call_args_list]
-        assert "timer" not in owners
-        assert set(owners) == {"conversation", "announce"}
+        owners = [c.kwargs["owner"] for c in sat.state.ducking.unduck.call_args_list]
+        assert set(owners) == {"conversation", "timer", "announce"}
+        assert sat.state.alarm_player.mock_calls == [call.restore_volume()]
