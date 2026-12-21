@@ -320,6 +320,16 @@ async def main() -> None:
             "Not set: the stored value is kept (standard until changed)"
         ),
     )
+    parser.add_argument(
+        "--wake-word-verification-timeout",
+        type=_positive_seconds,
+        default=2.0,
+        metavar="SECONDS",
+        help=(
+            "Seconds to wait for Home Assistant to accept or reject a wake word in the second_verification pipeline, counted from the "
+            "start request. Then the run is aborted. Must be above 0 (default: %(default)s)"
+        ),
+    )
     # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
     # ------------------------------------------------------------------
@@ -666,6 +676,7 @@ async def main() -> None:
         button_controls_locked=initial_button_controls_locked,
         muted=initial_muted,
         voice_pipeline=preferences.voice_pipeline,
+        wake_word_verification_timeout=args.wake_word_verification_timeout,
         duck_volume_reduction=preferences.duck_volume_reduction,
         music_duck_mode=args.mpv_player_duck_mode,
         sendspin_duck_mode=args.sendspin_player_duck_mode,
@@ -1099,6 +1110,18 @@ def _exit_without_microphone() -> None:
 
 def run():
     asyncio.run(main())
+
+
+def _positive_seconds(value: str) -> float:
+    """
+    Parse a duration given on the command line.
+    :param value: Seconds as text.
+    :return: The seconds, a finite number above 0.
+    """
+    seconds = float(value)
+    if not 0 < seconds < float("inf"):
+        raise argparse.ArgumentTypeError(f"must be a number of seconds above 0, not {value}")
+    return seconds
 
 
 if __name__ == "__main__":
