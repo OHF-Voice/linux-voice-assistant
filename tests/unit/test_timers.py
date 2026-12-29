@@ -471,7 +471,7 @@ def test_finished_rings_at_once(tmp_path):
 
     assert alarm.ringing
     assert state.stop_word_requests.active
-    state.music_player.duck.assert_called_once_with(owner="timer")
+    state.ducking.duck.assert_called_once_with(owner="timer")
     state.alarm_player.play.assert_called_once()
     assert state.alarm_player.play.call_args.args == (state.timer_finished_sound,)
     state.tts_player.play.assert_not_called()
@@ -504,7 +504,7 @@ def test_cancelling_the_ringing_timer_stops_the_ringing(tmp_path):
     alarm.handle_event(_alarm_event(CANCELLED))
 
     assert not alarm.ringing
-    state.music_player.unduck.assert_called_once_with(owner="timer")
+    state.ducking.unduck.assert_called_once_with(owner="timer")
     assert _emitted(state)[1:] == [(LVAEvent.TIMER_UPDATED, _data(seconds_left=0)), (LVAEvent.IDLE, None)]
 
 
@@ -540,7 +540,7 @@ def test_a_second_timer_rings_with_the_same_sound(tmp_path):
     alarm.handle_event(_alarm_event(FINISHED, timer_id="t2", seconds_left=0))
 
     state.alarm_player.play.assert_called_once()
-    state.music_player.duck.assert_called_once_with(owner="timer")
+    state.ducking.duck.assert_called_once_with(owner="timer")
     assert [event for event, _ in _emitted(state)] == [LVAEvent.TIMER_RINGING, LVAEvent.TIMER_RINGING]
 
 
@@ -555,7 +555,7 @@ def test_auto_stop_reports_how_long_it_rang_then_idle(tmp_path, caplog):
     assert _emitted(state)[1:] == [(LVAEvent.TIMER_AUTO_STOPPED, {"seconds": 10}), (LVAEvent.IDLE, None)]
     assert "Timer auto-stopped after 10 seconds (max=10)" in caplog.text
     assert not state.stop_word_requests.active
-    state.music_player.unduck.assert_called_once_with(owner="timer")
+    state.ducking.unduck.assert_called_once_with(owner="timer")
 
 
 def test_auto_stop_counts_for_each_timer(tmp_path):
@@ -602,7 +602,7 @@ def test_stop_ringing_restores_everything(tmp_path, caplog):
     assert not state.stop_word_requests.active
     state.alarm_player.stop.assert_called_once()
     state.tts_player.stop.assert_not_called()
-    state.music_player.unduck.assert_called_once_with(owner="timer")
+    state.ducking.unduck.assert_called_once_with(owner="timer")
     assert _emitted(state)[-1] == (LVAEvent.IDLE, None)
     assert "Stopping timer finished sound" in caplog.text
     assert state.timers.timers["t1"].status == TimerStatus.FINISHED
@@ -620,7 +620,7 @@ def test_stop_ringing_without_a_ringing_timer_does_nothing(tmp_path):
     state, alarm, _ = _alarm(tmp_path)
     assert not alarm.stop_ringing()
     state.alarm_player.stop.assert_not_called()
-    state.music_player.unduck.assert_not_called()
+    state.ducking.unduck.assert_not_called()
 
 
 # ---------------------------------------------------------------- sound

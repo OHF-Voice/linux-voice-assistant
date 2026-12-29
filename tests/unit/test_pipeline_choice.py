@@ -12,16 +12,15 @@ from linux_voice_assistant.pipeline.choice import (
     pipeline_options,
     running_pipeline,
     stored_pipeline_choice,
-    warn_if_placeholder,
 )
 
 
 class TestOptions:
     def test_options_in_order(self):
-        assert pipeline_options() == ["Standard", "Second-verification", "Incubator"]
+        assert pipeline_options() == ["Standard", "Second-verification"]
 
     def test_values(self):
-        assert [choice.value for choice in PipelineChoice] == ["standard", "second_verification", "incubator"]
+        assert [choice.value for choice in PipelineChoice] == ["standard", "second_verification"]
 
 
 class TestChoiceFromName:
@@ -51,13 +50,6 @@ class TestStoredChoice:
         assert choice == PipelineChoice.STANDARD
         assert "Unknown voice pipeline 'turbo' in the preferences, using standard" in caplog.text
 
-    def test_incubator_warns(self, caplog):
-        with caplog.at_level(logging.WARNING):
-            choice = stored_pipeline_choice("standard", "incubator")
-
-        assert choice == PipelineChoice.INCUBATOR
-        assert "Voice pipeline 'incubator' is not implemented yet, the standard pipeline runs instead" in caplog.text
-
 
 class TestRunningPipeline:
     def test_second_verification_while_requested(self):
@@ -69,9 +61,8 @@ class TestRunningPipeline:
     def test_second_verification_output_only_runs_standard(self):
         assert running_pipeline(PipelineChoice.SECOND_VERIFICATION, wake_word_audio_requested=True, output_only=True) == PipelineChoice.STANDARD
 
-    @pytest.mark.parametrize("choice", [PipelineChoice.STANDARD, PipelineChoice.INCUBATOR])
-    def test_others_run_standard(self, choice):
-        assert running_pipeline(choice, wake_word_audio_requested=True, output_only=False) == PipelineChoice.STANDARD
+    def test_standard_runs_standard(self):
+        assert running_pipeline(PipelineChoice.STANDARD, wake_word_audio_requested=True, output_only=False) == PipelineChoice.STANDARD
 
 
 SV = PipelineChoice.SECOND_VERIFICATION
@@ -97,16 +88,3 @@ class TestActivePipelineLabel:
 
     def test_standard_while_the_change_waits_for_the_conversation(self):
         assert active_pipeline_label(SV, STD, subscription_flags_known=True, wake_word_audio_requested=True, output_only=False) == "Standard"
-
-    @pytest.mark.parametrize("known", [True, False])
-    def test_error_for_the_incubator(self, known):
-        assert active_pipeline_label(PipelineChoice.INCUBATOR, STD, subscription_flags_known=known, wake_word_audio_requested=True, output_only=False) == FALLBACK_LABEL
-
-
-class TestPlaceholderWarning:
-    def test_no_warning_for_implemented_pipelines(self, caplog):
-        with caplog.at_level(logging.WARNING):
-            warn_if_placeholder(PipelineChoice.STANDARD)
-            warn_if_placeholder(PipelineChoice.SECOND_VERIFICATION)
-
-        assert caplog.text == ""

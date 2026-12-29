@@ -31,7 +31,7 @@ def test_stop_and_duck_mode_have_no_stream_ducker():
 
 
 def test_start_without_player_does_nothing(tmp_path):
-    assert start_sendspin_bridge(make_state(tmp_path), None) is None
+    assert start_sendspin_bridge(make_state(tmp_path)) is None
 
 
 def test_start_polls_and_saves_the_group_ducking(tmp_path):
@@ -40,9 +40,10 @@ def test_start_polls_and_saves_the_group_ducking(tmp_path):
     state.preferences.sendspin_ducked_from = 80
     state.preferences.sendspin_ducked_to = 40
 
-    assert start_sendspin_bridge(state, None) is None
+    assert start_sendspin_bridge(state) is None
 
     player.start_polling.assert_called_once()
+    assert player.start_polling.call_args.args[1] == state.ducking.refresh_sendspin
     save, saved = player.set_duck_persistence.call_args.args
     assert saved == (80, 40)
     save(None, None)
@@ -50,9 +51,9 @@ def test_start_polls_and_saves_the_group_ducking(tmp_path):
 
 
 async def test_start_runs_the_stream_ducker_and_saves_its_ducking(tmp_path):
-    state = make_state(tmp_path, sendspin_player=MagicMock())
     stream_ducker = MagicMock()
-    assert start_sendspin_bridge(state, stream_ducker) is stream_ducker.start.return_value
+    state = make_state(tmp_path, sendspin_player=MagicMock(), sendspin_stream_ducker=stream_ducker)
+    assert start_sendspin_bridge(state) is stream_ducker.start.return_value
 
     save = stream_ducker.start.call_args.args[0]
     save(StreamDuck(original=0.8, ducked=0.4))
