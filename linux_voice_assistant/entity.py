@@ -492,7 +492,8 @@ class MediaPlayerEntity(ESPHomeEntity):
         :return: True if the entity changed.
         """
         player = self.sendspin_player
-        if player is None or self._ducking.is_sendspin_ducking or time.monotonic() < self._sendspin_volume_guard_until:
+        now = time.monotonic()
+        if player is None or now < self._sendspin_volume_guard_until:
             return False
 
         lowered = player.lowers_volume
