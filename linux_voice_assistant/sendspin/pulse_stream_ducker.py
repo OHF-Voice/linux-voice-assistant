@@ -229,6 +229,7 @@ class PulseStreamDucker:
     async def _apply(self, pulse: Any) -> None:
         with self._lock:
             wanted = self._wanted
+            factor = self._factor
             rebased, self._rebased = self._rebased, None
 
         all_inputs = await pulse.sink_input_list()
@@ -242,9 +243,9 @@ class PulseStreamDucker:
         sink_inputs = {item.index: item for item in all_inputs if is_application_stream(item.proplist, self._application_name)}
         streams = [StreamVolume(index=index, volume=item.volume.value_flat) for index, item in sink_inputs.items()]
         if rebased is not None and wanted:
-            plan = plan_rebased_streams(streams, rebased, self._factor)
+            plan = plan_rebased_streams(streams, rebased, factor)
         else:
-            plan = plan_stream_volumes(streams, self._duck, wanted, self._factor)
+            plan = plan_stream_volumes(streams, self._duck, wanted, factor)
         _LOGGER.debug(
             "Streams of %s: %s, remembered ducking: %s, changes: %s",
             self._application_name,

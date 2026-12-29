@@ -382,7 +382,7 @@ def test_entity_without_system_volume_still_sends_the_volume_to_sendspin():
     sendspin = MagicMock()
     entity, _server, _players = _media_player(None, sendspin_player=sendspin)
     entity.set_volume(0.3)
-    sendspin.set_volume.assert_called_once_with(30)
+    entity._ducking.set_sendspin_volume.assert_called_once_with(30)  # pylint: disable=protected-access
 
 
 def test_new_output_devices_get_the_last_volume(caplog):

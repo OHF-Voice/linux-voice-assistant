@@ -312,7 +312,7 @@ async def test_volume_set_while_ducked_keeps_the_stream_ducked_and_is_restored_a
     ducker = PulseStreamDucker("sendspin-cli")
     ducker._on_duck_changed = saved  # pylint: disable=protected-access
 
-    ducker.duck()
+    ducker.duck(0.5)
     await ducker._apply(pulse)  # pylint: disable=protected-access
     ducker.set_volume(0.6)
     await ducker._apply(pulse)  # pylint: disable=protected-access
@@ -328,7 +328,7 @@ async def test_volume_set_while_ducked_keeps_the_stream_ducked_and_is_restored_a
 async def test_volume_set_while_ducked_is_applied_once():
     pulse = FakePulse([_sink_input(1, 0.8)])
     ducker = PulseStreamDucker("sendspin-cli")
-    ducker.duck()
+    ducker.duck(0.5)
     await ducker._apply(pulse)  # pylint: disable=protected-access
     ducker.set_volume(0.6)
     await ducker._apply(pulse)  # pylint: disable=protected-access
@@ -347,7 +347,7 @@ async def test_volume_set_while_not_ducked_is_ignored():
 async def test_volume_set_for_a_stream_that_starts_later_ducks_it():
     pulse = FakePulse([])
     ducker = PulseStreamDucker("sendspin-cli")
-    ducker.duck()
+    ducker.duck(0.5)
     await ducker._apply(pulse)  # pylint: disable=protected-access
     ducker.set_volume(0.6)
     await ducker._apply(pulse)  # pylint: disable=protected-access

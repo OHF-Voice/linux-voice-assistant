@@ -203,7 +203,7 @@ class MediaPlayerEntity(ESPHomeEntity):
 
         With a system volume (``--enable-volume-hardware-sync 1``) nothing is sent to the Sendspin player, see :meth:`_syncs_sendspin_volume`.
         """
-        if self.sendspin_player is not None and self.sendspin_player.is_ducking:
+        if self.sendspin_player is not None and self._ducking.is_sendspin_ducking:
             self._remember_episode_volume(int(round(self.volume * 100)))
         self._apply_volume(volume, persist=True)
         if hasattr(self.server, "state") and getattr(self.server, "state", None) is not None:
@@ -214,7 +214,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         if self._syncs_sendspin_volume():
             assert self.sendspin_player is not None
             self._sendspin_volume_guard_until = time.monotonic() + _SENDSPIN_GUARD_SECONDS
-            self.sendspin_player.set_volume(int(round(self.volume * 100)))
+            self._ducking.set_sendspin_volume(int(round(self.volume * 100)))
 
     def on_system_volume_changed(self, volume: float) -> None:
         """
@@ -496,7 +496,7 @@ class MediaPlayerEntity(ESPHomeEntity):
         if player is None or now < self._sendspin_volume_guard_until:
             return False
 
-        lowered = player.lowers_volume
+        lowered = self._ducking.lowers_sendspin_volume
         if lowered:
             self._sendspin_ducking_until = now + _SENDSPIN_DUCK_SETTLE_SECONDS
 
@@ -516,14 +516,14 @@ class MediaPlayerEntity(ESPHomeEntity):
         if status.volume is None or self.muted or status.volume == current:
             return changed
 
-        if ducking and self._is_ducked_volume(status.volume, current, player.duck_factor):
+        if ducking and self._is_ducked_volume(status.volume, current, self._ducking.sendspin_duck_factor):
             return changed
 
-        if self._is_stale_volume(status.volume, current, player.duck_factor):
+        if self._is_stale_volume(status.volume, current, self._ducking.sendspin_duck_factor):
             # A synchronized group can report a volume of before the last change for a while, or lag behind the stream: LVA keeps its volume and sets it again
             self._log.debug("Ignoring group volume %d from Sendspin, a volume of before the last change (now %d, ducked: %s), setting %d again", status.volume, current, lowered, current)
             self._sendspin_volume_guard_until = now + _SENDSPIN_GUARD_SECONDS
-            player.set_volume(current)
+            self._ducking.set_sendspin_volume(current)
             return changed
 
         self._log.debug("Taking over group volume %d from Sendspin (was %d, ducked: %s)", status.volume, current, lowered)
@@ -534,7 +534,7 @@ class MediaPlayerEntity(ESPHomeEntity):
             self.server.state.persist_volume(self.volume)
         if lowered:
             # The Sendspin player stays ducked at its share of the new volume, and the new volume is what is restored when ducking ends
-            player.set_volume(status.volume)
+            self._ducking.set_sendspin_volume(status.volume)
 
         return True
 

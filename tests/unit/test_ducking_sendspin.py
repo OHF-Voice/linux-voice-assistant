@@ -249,3 +249,83 @@ def test_refresh_leaves_a_requested_ducking_alone(tmp_path, fake):
 
     assert fake.commands() == ["stop"]
     assert ducking.is_sendspin_ducking
+
+
+def test_volume_set_while_the_group_is_ducked_stays_ducked_and_is_restored(tmp_path, fake):
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "duck")
+    ducking.duck(owner="conversation")
+    ducking.set_sendspin_volume(60)
+    ducking.unduck(owner="conversation")
+
+    assert fake.commands() == ["vol 40", "vol 30", "vol 60"]
+
+
+def test_volume_set_while_not_ducked_goes_to_the_group(tmp_path, fake):
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "duck")
+    ducking.set_sendspin_volume(60)
+
+    assert fake.commands() == ["vol 60"]
+
+
+def test_pulse_mode_volume_set_while_the_stream_is_ducked_goes_to_the_stream_ducker(tmp_path, fake):
+    stream_ducker = MagicMock()
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "pulse", stream_ducker)
+    ducking.duck(owner="conversation")
+
+    ducking.set_sendspin_volume(60)
+    stream_ducker.set_volume.assert_called_once_with(0.6)
+    assert fake.commands() == []
+
+    ducking.unduck(owner="conversation")
+    ducking.set_sendspin_volume(70)
+    stream_ducker.set_volume.assert_called_once_with(0.6)
+    assert fake.commands() == ["vol 70"]
+
+
+def test_pulse_mode_volume_set_while_the_player_does_not_play_goes_to_the_group(tmp_path, fake):
+    fake.state = "paused"
+    stream_ducker = MagicMock()
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "pulse", stream_ducker)
+    ducking.duck(owner="conversation")
+    ducking.set_sendspin_volume(60)
+
+    stream_ducker.set_volume.assert_not_called()
+    assert fake.commands() == ["vol 60"]
+
+
+def test_set_sendspin_volume_without_a_player_changes_nothing():
+    ducking, _ = make_ducking(None, "duck")
+    ducking.set_sendspin_volume(60)
+
+
+def test_the_group_volume_is_lowered_while_the_group_or_the_stream_is_ducked(tmp_path, fake):
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "pulse", MagicMock())
+    assert not ducking.lowers_sendspin_volume
+    assert ducking.sendspin_duck_factor == 1.0
+    ducking.duck(owner="conversation")
+    assert ducking.lowers_sendspin_volume
+    assert ducking.sendspin_duck_factor == 0.5
+    ducking.unduck(owner="conversation")
+    assert not ducking.lowers_sendspin_volume
+
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "duck", reduction=75)
+    ducking.duck(owner="conversation")
+    assert ducking.lowers_sendspin_volume
+    assert ducking.sendspin_duck_factor == 0.25
+    ducking.unduck(owner="conversation")
+    assert not ducking.lowers_sendspin_volume
+
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "stop")
+    ducking.duck(owner="conversation")
+    assert ducking.is_sendspin_ducking
+    assert not ducking.lowers_sendspin_volume
+    assert fake.commands()[-1] == "stop"
+
+
+def test_the_group_volume_is_not_lowered_for_a_player_that_does_not_play(tmp_path, fake):
+    fake.state = "paused"
+    ducking, _ = make_ducking(connected_player(tmp_path / "control.sock"), "duck")
+    ducking.duck(owner="conversation")
+
+    assert ducking.is_sendspin_ducking
+    assert not ducking.lowers_sendspin_volume
