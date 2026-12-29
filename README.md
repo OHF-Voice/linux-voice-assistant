@@ -55,6 +55,9 @@ News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-v
 > [!NOTE]
 > Home Assistant stable currently has a bug with the Voice Support app: if you do not use its wake word verification, you have to disable the Voice Support integration, otherwise the answer to a voice command only comes after about 15 seconds. See [home-assistant/core#193459](https://github.com/home-assistant/core/issues/193459).
 
+> [!NOTE]
+> *Second-verification* currently only supports the microWakeWord wake words with exactly these names: `Hey Jarvis`, `Okay Nabu` and `Hey Mycroft`. Other wake words, including openWakeWord variants such as `Hey Mycroft (OWW)`, are not supported: if one of the active wake words is not supported, nothing is verified and the standard pipeline runs.
+
 ## Requirements
 
 - **Microphone:** Device must support 16kHz mono audio
