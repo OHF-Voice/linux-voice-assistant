@@ -191,6 +191,7 @@ class TestOnEndFile:
         player.unduck()
         assert player._mpv.volume == 60
 
+
 class TestSetAudioDevice:
     def test_sets_the_device(self, player):
         player.set_audio_device("pulse/alsa_output.usb")
