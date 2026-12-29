@@ -165,6 +165,8 @@ class Ducking:
         self._sendspin_owners: FrozenSet[str] = frozenset()
         # Whether the Sendspin player is ducked and still has to be restored
         self._sendspin_ducked = False
+        # Fraction of the volume that the running ducking of the Sendspin player leaves
+        self._sendspin_factor = 1.0
 
     @property
     def is_sendspin_ducking(self) -> bool:
@@ -174,6 +176,21 @@ class Ducking:
         """
         with self._lock:
             return bool(self._sendspin_owners) or self._sendspin_ducked
+
+    @property
+    def lowers_sendspin_volume(self) -> bool:
+        """
+        Whether LVA's ducking lowers the group volume of the Sendspin player right now (``duck`` mode, or its stream in ``pulse`` mode), so the group
+        reports a lowered volume. In ``stop`` mode the volume stays as it is.
+        """
+        with self._lock:
+            return self._sendspin_ducked and self._state.sendspin_duck_mode != SENDSPIN_DUCK_MODE_STOP
+
+    @property
+    def sendspin_duck_factor(self) -> float:
+        """Fraction of the group volume that the running ducking of the Sendspin player leaves, 1.0 while it is not ducked."""
+        with self._lock:
+            return self._sendspin_factor if self._sendspin_ducked else 1.0
 
     def duck(self, owner: str) -> None:
         """
@@ -202,6 +219,25 @@ class Ducking:
             self._unduck_music(owner)
             self._unduck_alarm(owner)
             self._unduck_sendspin(owner)
+
+    def set_sendspin_volume(self, volume: int) -> None:
+        """
+        Set the group volume of the Sendspin player. While it is ducked, ``volume`` is the real volume that is restored afterwards and the
+        player stays ducked at its share of it: its stream in ``pulse`` mode, its group volume in ``duck`` mode.
+        :param volume: Volume 0-100.
+        """
+        player = self._state.sendspin_player
+        if player is None:
+            return
+
+        with self._lock:
+            stream_ducker = self._state.sendspin_stream_ducker
+            if self._sendspin_ducked and self._state.sendspin_duck_mode == SENDSPIN_DUCK_MODE_PULSE and stream_ducker is not None:
+                _LOGGER.debug("Sendspin volume %d set while its stream is ducked, the stream gets the ducked volume of it", volume)
+                stream_ducker.set_volume(volume / 100)
+                return
+
+            player.set_volume(volume)
 
     def refresh_sendspin(self) -> None:
         """
@@ -310,12 +346,14 @@ class Ducking:
                 return "no stream ducker"
             _LOGGER.debug("Sendspin plays, asking the sound server to lower its stream to %.2f (owners: %s)", factor, sorted(self._sendspin_owners))
             stream_ducker.duck(factor)
+            self._sendspin_factor = factor
             self._sendspin_ducked = True
             return None
 
         if mode == SENDSPIN_DUCK_MODE_STOP:
             if player.stop_for_duck():
                 _LOGGER.debug("Sendspin stopped for ducking (owners: %s)", sorted(self._sendspin_owners))
+                self._sendspin_factor = factor
                 self._sendspin_ducked = True
             return None
 
@@ -323,6 +361,7 @@ class Ducking:
             return "the group volume is unknown"
         if player.lower_group_volume(status.volume, factor):
             _LOGGER.debug("Sendspin group volume lowered (owners: %s)", sorted(self._sendspin_owners))
+            self._sendspin_factor = factor
             self._sendspin_ducked = True
         return None
 

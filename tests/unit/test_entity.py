@@ -515,6 +515,8 @@ class TestMediaPlayerEntitySendspin:
 
         entity = make_media_player(key=1, initial_volume=volume)
         entity.sendspin_player = MagicMock(spec=SendspinPlayer)
+        entity._ducking.sendspin_duck_factor = 0.5
+        entity._ducking.lowers_sendspin_volume = False
         entity.music_player.is_playing = False
         entity.music_player.is_paused = False
         entity._sendspin_state = sendspin_state  # pylint: disable=protected-access
@@ -581,7 +583,7 @@ class TestMediaPlayerEntitySendspin:
     def test_volume_command_is_forwarded(self):
         entity = self._make()
         list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_volume=True, volume=0.4)))
-        entity.sendspin_player.set_volume.assert_called_once_with(40)
+        entity._ducking.set_sendspin_volume.assert_called_once_with(40)
 
     def test_mute_command_is_forwarded(self):
         entity = self._make()
@@ -593,15 +595,10 @@ class TestMediaPlayerEntitySendspin:
         entity.on_sendspin_status(self._status("playing", volume=30))
         assert entity.volume == 0.3
         entity.music_player.set_volume.assert_called_with(30)
-        entity.sendspin_player.set_volume.assert_not_called()
+        entity._ducking.set_sendspin_volume.assert_not_called()
 
-    def test_volume_is_not_taken_over_while_ducked_or_just_set(self):
+    def test_volume_is_not_taken_over_right_after_lva_set_it(self):
         entity = self._make(volume=1.0)
-        entity._ducking.is_sendspin_ducking = True  # pylint: disable=protected-access
-        entity.on_sendspin_status(self._status("playing", volume=50))
-        assert entity.volume == 1.0
-
-        entity._ducking.is_sendspin_ducking = False  # pylint: disable=protected-access
         list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_volume=True, volume=0.8)))
         entity.on_sendspin_status(self._status("playing", volume=50))
         assert entity.volume == pytest.approx(0.8)
@@ -684,7 +681,7 @@ class TestMediaPlayerEntitySendspinVolumeWhileIdle:
         assert entity.volume == 0.3
         entity.music_player.set_volume.assert_called_with(30)
         entity.announce_player.set_volume.assert_called_with(30)
-        entity.sendspin_player.set_volume.assert_not_called()
+        entity._ducking.set_sendspin_volume.assert_not_called()
         entity.server.state.persist_volume.assert_called_with(0.3)
         entity.server.state.broadcast.assert_called_once()
 

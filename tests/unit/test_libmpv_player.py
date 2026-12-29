@@ -181,6 +181,16 @@ class TestOnEndFile:
 
         assert player.state() == PlayerState.IDLE
 
+    def test_volume_set_while_ducked_stays_ducked_and_is_restored_afterwards(self, player):
+        player.set_volume(80)
+        player.duck(0.5)
+
+        player.set_volume(60)
+        assert player._mpv.volume == 30
+
+        player.unduck()
+        assert player._mpv.volume == 60
+
 
 class TestSetAudioDevice:
     def test_sets_the_device(self, player):
