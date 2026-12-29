@@ -16,7 +16,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: main
 
@@ -47,7 +47,7 @@ jobs:
           cat "$RUNNER_TEMP/breaking_notes.md" >> "$RUNNER_TEMP/release_body.md"
           gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release_body.md"
 
-      - uses: rhysd/changelog-from-release/action@v3
+      - uses: rhysd/changelog-from-release/action@v3.9.1
         with:
           file: CHANGELOG.md
           github_token: ${{ secrets.GITHUB_TOKEN }}
