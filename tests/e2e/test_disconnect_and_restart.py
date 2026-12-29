@@ -58,7 +58,7 @@ async def test_new_installation_creates_the_preferences_file(tmp_path: Path, fre
 
 async def test_volume_and_mute_survive_a_restart(tmp_path: Path, virtual_audio: object, speaker: SpeakerRecorder) -> None:
     """Volume and mute are restored after a restart, without a mute sound, and a muted device ignores the wake word."""
-    with running_lva(tmp_path, "restart-volume-mute") as lva:
+    with running_lva(tmp_path, "restart-volume-mute", ["--enable-remote-mute", "1"]) as lva:
         async with home_assistant_of(lva) as ha:
             ha.client.media_player_command(ha.entity_by_name("Media Player").key, volume=0.4)
             ha.client.switch_command(ha.entity_by_name("Mute").key, True)

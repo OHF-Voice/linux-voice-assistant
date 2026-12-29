@@ -5,7 +5,11 @@ import logging
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from aioesphomeapi.api_pb2 import MediaPlayerCommandRequest, VoiceAssistantAnnounceRequest  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
+from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
+    MediaPlayerCommandRequest,
+    SwitchStateResponse,
+    VoiceAssistantAnnounceRequest,
+)
 
 from linux_voice_assistant.models import DetectionResult, Preferences
 from linux_voice_assistant.peripheral_api import LVAEvent
@@ -39,12 +43,22 @@ class TestInit:
         assert sat.state.mute_switch_entity is not None
         assert isinstance(sat.state.mute_switch_entity, MuteSwitchEntity)
 
-    def test_mute_entity_is_switch_by_default(self, tmp_path):
-        assert make_satellite(tmp_path).state.mute_switch_entity._remote_unmute_enabled is True  # pylint: disable=protected-access
+    def test_mute_entity_cannot_be_changed_by_default(self, tmp_path):
+        assert make_satellite(tmp_path).state.mute_switch_entity._remote_mute_enabled is False  # pylint: disable=protected-access
 
-    def test_mute_entity_is_status_when_remote_unmute_disabled(self, tmp_path):
-        sat = make_satellite(tmp_path, {"remote_unmute_enabled": False})
-        assert sat.state.mute_switch_entity._remote_unmute_enabled is False  # pylint: disable=protected-access
+    def test_mute_entity_can_be_changed_with_remote_mute(self, tmp_path):
+        sat = make_satellite(tmp_path, {"remote_mute_enabled": True})
+        assert sat.state.mute_switch_entity._remote_mute_enabled is True  # pylint: disable=protected-access
+
+    def test_mute_entity_stays_a_switch_when_remote_mute_disabled(self, tmp_path):
+        sat = make_satellite(tmp_path)
+        assert isinstance(sat.state.mute_switch_entity.state_message(), SwitchStateResponse)
+
+    def test_mute_entity_reads_the_hardware_mute_of_the_state(self, tmp_path):
+        sat = make_satellite(tmp_path)
+        sat.state.hardware_muted = True
+        sat.state.mute_switch_entity.sync_with_state()
+        assert sat.state.mute_switch_entity.state_message().state is True
 
     def test_thinking_sound_entity_created(self, tmp_path):
         from linux_voice_assistant.entity import ThinkingSoundEntity

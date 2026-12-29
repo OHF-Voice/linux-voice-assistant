@@ -102,7 +102,7 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API. The default accepts connections from this machine only; `0.0.0.0` accepts them from every device on the network (no authentication) | 127.0.0.1 |
 | `--peripheral-port` | `PERIPHERAL_PORT` | Port for the peripheral WebSocket API | 6055 |
 | `--peripheral-volume-step` | `PERIPHERAL_VOLUME_STEP` | Volume change per button press, 0.0–1.0 | 0.05 |
-| `--enable-remote-unmute` | `ENABLE_REMOTE_UNMUTE` | `1`: Home Assistant can mute and unmute the microphone, like a peripheral. `0`: only a peripheral can unmute; Home Assistant has no Mute switch and only shows the mute state | 1 |
+| `--enable-remote-mute` | `ENABLE_REMOTE_MUTE` | `1`: the Mute switch in Home Assistant and the version 2 peripheral commands `muted_on` / `muted_off` can mute and unmute the microphone. `0`: they do nothing, the Mute switch only shows the state. Neither works while the hardware mute is on. Replaces the deprecated `--enable-remote-unmute` / `ENABLE_REMOTE_UNMUTE`, whose value `1` enables it too (with a warning) | 0 |
 | `--disable-peripheral-api` | `DISABLE_PERIPHERAL_API` | Disable the peripheral WebSocket API entirely | False |
 
 </details>
@@ -176,14 +176,14 @@ The [Wake Word section](features.md#wake-word) of the installation guide lists a
 <details id="mute-switch">
 <summary><b>Mute Switch</b> – Switch: disable wake word detection and button listening</summary>
 
-Matching parameters: `--enable-remote-unmute`<br>
-Matching environment variables: `ENABLE_REMOTE_UNMUTE`
+Matching parameters: `--enable-remote-mute`<br>
+Matching environment variables: `ENABLE_REMOTE_MUTE`
 
 The **Mute** switch disables wake word detection and stops the assistant from reacting to any wake word or button, without stopping LVA. A sound confirms each change (`--mute-sound` / `--unmute-sound`).
 
 ![Mute Switch](./images/mute_switch.png)
 
-With `--enable-remote-unmute 0` / `ENABLE_REMOTE_UNMUTE="0"` there is no **Mute** switch. Home Assistant then shows the mute state in a read-only **Mute** sensor, and only a peripheral can unmute. See [behavior.md](behavior.md#mute).
+The switch is on while LVA is muted **or** the hardware mute of the microphone is on (reported by a version 2 peripheral). It only shows the state unless `--enable-remote-mute 1` / `ENABLE_REMOTE_MUTE="1"` is set: otherwise a change in Home Assistant is ignored and the switch goes back to the real state. Even with remote mute enabled the switch does nothing while the hardware mute is on, until the hardware switch is moved back. See [behavior.md](behavior.md#mute).
 
 </details>
 

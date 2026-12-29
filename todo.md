@@ -4,7 +4,7 @@
 
 Some hardware can mute its microphone itself. A version 2 peripheral (the Linux Peripherals Controller) reports it to LVA with the
 events `hardware_mute_type` (`none`, `changeable`, `read_only`) and `hardware_mute_status` (`muted`, `unmuted`). LVA keeps both for its own
-processing and does nothing with them yet: its own mute and the hardware mute are independent.
+processing: the Mute switch in Home Assistant shows it and is locked while it is on (see `docs/behavior.md`), but LVA's own mute and the hardware mute are still independent.
 
 Planned: a parameter (name and default still open) that **syncs** the two, so that the mute of LVA and the hardware mute show the same
 state.

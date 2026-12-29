@@ -33,8 +33,8 @@ class Session:
 
 @pytest.fixture(scope="module")
 def v2_lva(virtual_audio: object, tmp_path_factory: pytest.TempPathFactory) -> Iterator[LvaProcess]:
-    """An LVA with a marker tone as double press sound and a ringing time of 8 s."""
-    args = ["--button-double-press-sound", str(FIXTURES_DIR / "tts_marker.wav"), "--timer-max-ring-seconds", "8"]
+    """An LVA with a marker tone as double press sound, a ringing time of 8 s and remote mute on."""
+    args = ["--button-double-press-sound", str(FIXTURES_DIR / "tts_marker.wav"), "--timer-max-ring-seconds", "8", "--enable-remote-mute", "1"]
     with running_lva(tmp_path_factory.mktemp("lva-v2"), "peripheral-v2", args) as process:
         yield process
 
@@ -155,19 +155,20 @@ async def test_mute_commands_and_events(session: Session) -> None:
     await peripheral.wait_for("mute_status", mark, status="unmuted")
 
 
-async def test_hardware_mute_does_not_mute_lva(session: Session) -> None:
-    """A reported hardware mute changes neither LVA's mute nor Home Assistant's switch."""
+async def test_hardware_mute_shows_on_the_mute_switch_but_not_in_lva(session: Session) -> None:
+    """A reported hardware mute turns the Mute switch on in Home Assistant, but not LVA's own mute, and it is off again after the hardware is switched back."""
     ha, peripheral = session.ha, session.peripheral
+    mute = ha.entity_by_name("Mute").key
     mark = peripheral.mark()
 
     await peripheral.event("hardware_mute_type", {"type": "changeable"})
     await peripheral.event("hardware_mute_status", {"status": "muted"})
-    await asyncio.sleep(1.5)
+    await wait_until(lambda: mute in ha.states and ha.states[mute].state is True, description="mute switch on with the hardware mute")
 
     assert not peripheral.values("mute_status", "status", mark)
-    assert ha.states[ha.entity_by_name("Mute").key].state is False
     assert not [message for message in peripheral.messages[mark:] if "command" in message]
     await peripheral.event("hardware_mute_status", {"status": "unmuted"})
+    await wait_until(lambda: ha.states[mute].state is False, description="mute switch off with the hardware mute")
 
 
 async def test_volume_commands(session: Session) -> None:

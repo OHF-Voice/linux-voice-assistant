@@ -116,12 +116,19 @@ def resolve_mac_address(given: Optional[str], interface: Optional[str]) -> str:
     return str(mac_address)
 
 
-def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optional[str], *, peripheral_startup_wait: Optional[str] = None) -> None:
+def warn_about_removed_options(
+    wake_word_dir: Optional[str],
+    download_dir: Optional[str],
+    *,
+    peripheral_startup_wait: Optional[str] = None,
+    enable_remote_unmute: Optional[int] = None,
+) -> None:
     """
     Logs a warning for each removed option that is still given, so that an old configuration does not stop LVA from starting.
     :param wake_word_dir: Value of the removed --wake-word-dir option, or None if it is not given.
     :param download_dir: Value of the removed --download-dir option, or None if it is not given.
     :param peripheral_startup_wait: Value of the removed --peripheral-startup-wait option, or None if it is not given.
+    :param enable_remote_unmute: Value of the deprecated --enable-remote-unmute option, or None if it is not given.
     """
     if wake_word_dir is not None:
         _LOGGER.warning(
@@ -138,3 +145,19 @@ def warn_about_removed_options(wake_word_dir: Optional[str], download_dir: Optio
             "Home Assistant reads the entity list again when a peripheral reports its status 'connected' late",
             peripheral_startup_wait,
         )
+
+    if enable_remote_unmute is not None:
+        _LOGGER.warning(
+            "--enable-remote-unmute (ENABLE_REMOTE_UNMUTE) '%s' is deprecated. Use --enable-remote-mute (ENABLE_REMOTE_MUTE), which is off by default: "
+            "with it the Mute switch in Home Assistant and the version 2 peripheral commands muted_on/muted_off can mute and unmute. The value 1 enables it",
+            enable_remote_unmute,
+        )
+
+
+def remote_mute_enabled(enable_remote_mute: int, enable_remote_unmute: Optional[int]) -> bool:
+    """
+    Whether remote mute is on: --enable-remote-mute, or the deprecated --enable-remote-unmute with the value 1.
+    :param enable_remote_mute: Value of --enable-remote-mute.
+    :param enable_remote_unmute: Value of the deprecated --enable-remote-unmute, or None if it is not given.
+    """
+    return enable_remote_mute == 1 or enable_remote_unmute == 1

@@ -59,6 +59,10 @@ def speaker(virtual_audio: VirtualAudio) -> Iterator[SpeakerRecorder]:
     recorder.stop()
 
 
+# Remote mute is off by default: the tests that mute from Home Assistant or with muted_on need it
+REMOTE_MUTE_ARGS = ["--enable-remote-mute", "1"]
+
+
 @pytest.fixture(scope="session")
 def media_server() -> Iterator[FixtureServer]:
     server = FixtureServer(FIXTURES_DIR)
@@ -69,7 +73,7 @@ def media_server() -> Iterator[FixtureServer]:
 
 @pytest.fixture(scope="session")
 def lva(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory) -> Iterator[LvaProcess]:
-    process = LvaProcess(_free_port(), _free_port(), tmp_path_factory.mktemp("lva"))
+    process = LvaProcess(_free_port(), _free_port(), tmp_path_factory.mktemp("lva"), extra_args=REMOTE_MUTE_ARGS)
     process.start()
     try:
         if not process.wait_for_log("Server started", LVA_START_TIMEOUT):
@@ -83,7 +87,7 @@ def lva(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory) -
 @pytest.fixture(scope="session")
 def peripheral_lva(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory) -> Iterator[LvaProcess]:
     """A second LVA for the peripheral API tests. Peripherals register entities, which changes what Home Assistant sees and reconnects it."""
-    process = LvaProcess(_free_port(), _free_port(), tmp_path_factory.mktemp("lva-peripheral"))
+    process = LvaProcess(_free_port(), _free_port(), tmp_path_factory.mktemp("lva-peripheral"), extra_args=REMOTE_MUTE_ARGS)
     process.start()
     try:
         if not process.wait_for_log("Server started", LVA_START_TIMEOUT):
