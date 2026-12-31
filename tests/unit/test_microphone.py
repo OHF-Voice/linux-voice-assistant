@@ -408,6 +408,15 @@ def test_find_input_device_not_found(microphone, caplog):
     assert caplog.records[-1].levelno == logging.ERROR
 
 
+def test_find_input_device_numeric_value_is_not_a_device(microphone, caplog):
+    """A number (the shape `--list-input-devices` prints) is no device name: the normal not-found path, not a TypeError."""
+    caplog.set_level(logging.DEBUG, logger="linux_voice_assistant.microphone")
+
+    assert microphone.find_input_device(0, _lookup([MIC, MONITOR])) is None
+    assert "No microphone found: input device 0 matches neither a microphone nor a monitor source" in caplog.text
+    assert caplog.records[-1].levelno == logging.ERROR
+
+
 def test_default_input_microphone_is_used(microphone, caplog):
     caplog.set_level(logging.DEBUG, logger="linux_voice_assistant.microphone")
     devices = microphone.InputDevices(microphones=(USB_MIC, MIC), monitors=(MONITOR,))
