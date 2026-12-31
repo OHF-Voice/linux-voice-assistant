@@ -19,7 +19,7 @@ args = parser.parse_args()
 
 # Find Python 3.11+ interpreter
 def find_python_311():
-    for candidate in ["python3.13", "python3.12", "python3.11"]:
+    for candidate in ["python3.14", "python3.13", "python3.12", "python3.11"]:
         path = shutil.which(candidate)
         if path:
             result = subprocess.run([path, "--version"], capture_output=True, text=True)
