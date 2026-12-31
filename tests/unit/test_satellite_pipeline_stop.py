@@ -86,7 +86,7 @@ def _assert_ended_with_the_sound(satellite):
 
     assert not satellite.pipeline.active
     satellite.pipeline._emit.assert_called_once_with(LVAEvent.IDLE)
-    assert call.unduck(owner="conversation") in satellite.state.music_player.mock_calls
+    assert call.unduck(owner="conversation") in satellite.state.ducking.calls.mock_calls
 
 
 def test_stop_while_listening_aborts_the_run(tmp_path):

@@ -63,9 +63,9 @@ def fixture_fake(tmp_path):
     player.close()
 
 
-def connected_player(path: Path, **kwargs) -> SendspinPlayer:
+def connected_player(path: Path) -> SendspinPlayer:
     """A player whose status loop has checked the control socket once, as it does right after the start."""
-    player = SendspinPlayer(path, **kwargs)
+    player = SendspinPlayer(path)
     player.status()
     return player
 
@@ -109,110 +109,10 @@ def test_refused_command_counts_as_no_status(tmp_path, fake):
     assert SendspinPlayer(tmp_path / "control.sock").status() is None
 
 
-def test_duck_mode_lowers_and_restores_group_volume(tmp_path, fake):
-    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
-    player.duck(owner="conversation")
-    player.duck(owner="timer")
-    assert player.is_ducking
-
-    player.unduck(owner="conversation")
-    assert fake.commands() == ["vol 40"]
-
-    player.unduck(owner="timer")
-    assert fake.commands() == ["vol 40", "vol 80"]
-    assert not player.is_ducking
-
-
-def test_duck_mode_skips_player_that_does_not_play(tmp_path, fake):
-    fake.state = "paused"
-    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
-    player.duck()
-    player.unduck()
-
-    assert fake.commands() == []
-
-
-def test_volume_set_while_group_is_ducked_stays_ducked(tmp_path, fake):
-    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
-    player.duck()
-    player.set_volume(60)
-    player.unduck()
-
-    assert fake.commands() == ["vol 40", "vol 30", "vol 60"]
-
-
-def test_stop_mode_stops_and_starts_the_player(tmp_path, fake):
-    player = connected_player(tmp_path / "control.sock", duck_mode="stop")
-    player.duck()
-    assert player.is_ducking
-    player.unduck()
-
-    assert fake.commands() == ["stop", "play"]
-    assert not player.is_ducking
-
-
-def test_stop_mode_leaves_player_alone_that_does_not_play(tmp_path, fake):
-    fake.state = "paused"
-    player = connected_player(tmp_path / "control.sock", duck_mode="stop")
-    player.duck()
-    player.unduck()
-
-    assert fake.commands() == []
-
-
-def test_pulse_mode_ducks_the_stream_and_not_the_group(tmp_path, fake):
-    stream_ducker = MagicMock()
-    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker)
-    player.duck(owner="conversation")
-    player.duck(owner="timer")
-    stream_ducker.duck.assert_called_once_with()
-    assert player.is_ducking
-
-    player.unduck(owner="conversation")
-    stream_ducker.unduck.assert_not_called()
-    player.unduck(owner="timer")
-    stream_ducker.unduck.assert_called_once_with()
-
-    assert fake.commands() == []
-    assert not player.is_ducking
-
-
-def test_pulse_mode_leaves_a_player_alone_that_does_not_play(tmp_path, fake, caplog):
-    fake.state = "paused"
-    stream_ducker = MagicMock()
-    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker)
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
-        player.duck()
-    player.unduck()
-
-    assert "Sendspin not ducked now: the player does not play" in caplog.text
-    stream_ducker.duck.assert_not_called()
-    stream_ducker.unduck.assert_not_called()
-
-
-def test_unduck_of_an_unknown_owner_changes_nothing(tmp_path):
-    stream_ducker = MagicMock()
-    player = SendspinPlayer(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=stream_ducker)
-    player.duck(owner="conversation")
-    player.unduck(owner="timer")
-
-    stream_ducker.unduck.assert_not_called()
-
-
-def test_duck_if_requested_ducks_playback_that_started_later(tmp_path, fake):
-    fake.state = "paused"
-    player = connected_player(tmp_path / "control.sock", duck_mode="stop")
-    player.duck()
-    fake.state = "playing"
-    player._duck_if_requested()  # pylint: disable=protected-access
-
-    assert fake.commands() == ["stop"]
-
-
 def test_duck_persistence_restores_volume_left_ducked(tmp_path, fake):
     fake.volume = "40"
     saved = MagicMock()
-    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    player = connected_player(tmp_path / "control.sock")
     player.set_duck_persistence(saved, (80, 40))
     player._recover_duck()  # pylint: disable=protected-access
 
@@ -223,7 +123,7 @@ def test_duck_persistence_restores_volume_left_ducked(tmp_path, fake):
 def test_duck_persistence_leaves_volume_alone_that_was_changed(tmp_path, fake, caplog):
     fake.volume = "65"
     saved = MagicMock()
-    player = connected_player(tmp_path / "control.sock", duck_mode="duck")
+    player = connected_player(tmp_path / "control.sock")
     player.set_duck_persistence(saved, (80, 40))
     with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
         player._recover_duck()  # pylint: disable=protected-access
@@ -231,18 +131,6 @@ def test_duck_persistence_leaves_volume_alone_that_was_changed(tmp_path, fake, c
     assert fake.commands() == []
     saved.assert_called_once_with(None, None)
     assert "Not restoring the Sendspin group volume: it is 65, an earlier run ducked it from 80 to 40" in caplog.text
-
-
-def test_unreachable_socket_is_logged_once(tmp_path, caplog):
-    player = SendspinPlayer(tmp_path / "missing.sock", duck_mode="stop")
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
-        player.duck()
-        player.unduck()
-        assert player.status() is None
-
-    critical = [record for record in caplog.records if record.levelno == logging.CRITICAL]
-    assert len(critical) == 1
-    assert "is not reachable" in critical[0].getMessage()
 
 
 def test_reachable_again_is_logged(tmp_path, caplog):
@@ -268,25 +156,6 @@ def test_poll_interval_slows_down_while_unreachable(tmp_path, monkeypatch):
     for elapsed, interval in ((10, 1.0), (30, 5.0), (120, 30.0), (600, 60.0)):
         now = 1000.0 + elapsed
         assert player._poll_interval() == interval  # pylint: disable=protected-access
-
-
-def test_pulse_mode_logs_asking_and_restoring_the_stream(tmp_path, fake, caplog):
-    player = connected_player(tmp_path / "control.sock", duck_mode="pulse", stream_ducker=MagicMock())
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
-        player.duck()
-        player.unduck()
-
-    assert "Sendspin plays, asking the sound server to duck its stream (owners: ['conversation'])" in caplog.text
-    assert "Asking the sound server to restore the stream of the Sendspin player" in caplog.text
-    assert fake.commands() == []
-
-
-def test_duck_without_socket_logs_why_nothing_happens(tmp_path, caplog):
-    player = SendspinPlayer(tmp_path / "missing.sock", duck_mode="pulse", stream_ducker=MagicMock())
-    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
-        player.duck()
-
-    assert f"Sendspin not ducked now: the control socket {tmp_path / 'missing.sock'} is not connected" in caplog.text
 
 
 def reconnect(path: Path, state: str = "playing", volume: str = "80") -> FakePlayer:
@@ -347,78 +216,92 @@ def test_status_sets_the_connection_state(tmp_path):
         fake.close()
 
 
-def test_duck_requested_while_not_connected_is_applied_once_connected(tmp_path):
-    path = tmp_path / "control.sock"
-    player = SendspinPlayer(path, duck_mode="stop")
-    player.duck()
-    fake = FakePlayer(path)
-    try:
-        player.status()
-        player._duck_if_requested()  # pylint: disable=protected-access
-        assert fake.commands() == ["stop"]
-    finally:
-        fake.close()
-
-
-def test_stop_mode_starts_the_player_again_once_connected(tmp_path, fake, caplog):
-    path = tmp_path / "control.sock"
-    player = connected_player(path, duck_mode="stop")
-    player.duck()
-    fake.close()
-    player.status()
-    with caplog.at_level(logging.ERROR, logger="linux_voice_assistant.sendspin.player"):
-        player.unduck()
-
-    assert player.is_ducking
-    assert f"Sendspin ducking not ended yet: the control socket {path} is not connected" in caplog.text
-
-    fake = reconnect(path, state="idle")
-    try:
-        player.status()
-        player._restore_if_released()  # pylint: disable=protected-access
-        assert fake.commands() == ["play"]
-        assert not player.is_ducking
-    finally:
-        fake.close()
-
-
-def test_duck_mode_restores_the_group_volume_once_connected(tmp_path, fake):
-    path = tmp_path / "control.sock"
-    saved = MagicMock()
-    player = connected_player(path, duck_mode="duck")
-    player.set_duck_persistence(saved, (None, None))
-    player.duck()
-    saved.assert_called_once_with(80, 40)
-    fake.close()
-    player.status()
-    player.unduck()
-    assert player.is_ducking
-
-    fake = reconnect(path, volume="40")
-    try:
-        player.status()
-        player._restore_if_released()  # pylint: disable=protected-access
-        assert fake.commands() == ["vol 80"]
-        saved.assert_called_with(None, None)
-        assert not player.is_ducking
-    finally:
-        fake.close()
-
-
-def test_restore_if_released_leaves_a_requested_ducking_alone(tmp_path, fake):
-    player = connected_player(tmp_path / "control.sock", duck_mode="stop")
-    player.duck()
-    player._restore_if_released()  # pylint: disable=protected-access
-
-    assert fake.commands() == ["stop"]
-    assert player.is_ducking
-
-
 @pytest.mark.usefixtures("fake")
 def test_polling_checks_the_socket_at_once(tmp_path):
     reported = threading.Event()
     player = SendspinPlayer(tmp_path / "control.sock")
-    player.start_polling(lambda status: reported.set() if status is not None else None)
+    player.start_polling(lambda status: reported.set() if status is not None else None, MagicMock())
 
     assert reported.wait(0.5)
     assert player.is_connected
+
+
+def test_unreachable_socket_is_logged_once(tmp_path, caplog):
+    player = SendspinPlayer(tmp_path / "missing.sock")
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
+        player.stop_for_duck()
+        player.start_after_duck()
+        assert player.status() is None
+        assert player.status() is None
+
+    critical = [record for record in caplog.records if record.levelno == logging.CRITICAL]
+    assert len(critical) == 1
+    assert "is not reachable" in critical[0].getMessage()
+
+
+def test_lower_group_volume_lowers_by_the_factor_and_restores(tmp_path, fake, caplog):
+    saved = MagicMock()
+    player = connected_player(tmp_path / "control.sock")
+    player.set_duck_persistence(saved, (None, None))
+    with caplog.at_level(logging.DEBUG, logger="linux_voice_assistant.sendspin.player"):
+        assert player.lower_group_volume(80, 0.25)
+        player.restore_group_volume()
+
+    assert fake.commands() == ["vol 20", "vol 80"]
+    assert saved.call_args_list == [((80, 20),), ((None, None),)]
+    assert "Sendspin group volume ducked from 80 to 20, factor 0.25" in caplog.text
+    assert "Sendspin group volume restored to 80" in caplog.text
+
+
+def test_volume_set_while_group_is_ducked_stays_ducked(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock")
+    player.lower_group_volume(80, 0.5)
+    player.set_volume(60)
+    player.restore_group_volume()
+
+    assert fake.commands() == ["vol 40", "vol 30", "vol 60"]
+
+
+def test_restore_group_volume_without_ducking_does_nothing(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock")
+    player.restore_group_volume()
+    assert fake.commands() == []
+
+
+def test_lower_group_volume_reports_a_refused_command(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock")
+    fake.refuse = True
+    assert not player.lower_group_volume(80, 0.5)
+    player.restore_group_volume()
+    assert fake.commands() == ["vol 40"]
+
+
+def test_stop_for_duck_and_start_after_duck(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock")
+    assert player.stop_for_duck()
+    player.start_after_duck()
+    player.start_after_duck()
+
+    assert fake.commands() == ["stop", "play"]
+
+
+def test_start_after_duck_without_stop_does_nothing(tmp_path, fake):
+    player = connected_player(tmp_path / "control.sock")
+    player.start_after_duck()
+    assert fake.commands() == []
+
+
+@pytest.mark.usefixtures("fake")
+def test_current_status_reads_without_changing_the_connection(tmp_path):
+    player = SendspinPlayer(tmp_path / "control.sock")
+    assert player.current_status() == SendspinStatus(state="playing", volume=80, muted=False)
+    assert not player.is_connected
+
+
+@pytest.mark.usefixtures("fake")
+def test_polling_lets_the_switch_catch_up_while_connected(tmp_path):
+    refreshed = threading.Event()
+    player = connected_player(tmp_path / "control.sock")
+    player.start_polling(lambda status: None, refreshed.set)
+
+    assert refreshed.wait(2.5)

@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event.pull_request.user.type != 'Bot'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: 🏷 Check the type and the migration text in the PR description
         env:
@@ -32,7 +32,7 @@ jobs:
         run: echo "${{ github.event.pull_request.number }}" > "$RUNNER_TEMP/pr-number"
 
       - name: Upload the checked type for pr-label-apply.yml
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: pr-type
           path: |

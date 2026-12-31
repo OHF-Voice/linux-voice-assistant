@@ -318,6 +318,7 @@ def _media_player(system_volume, sendspin_player=None):
         music_player=players[0],
         announce_player=players[1],
         alarm_player=players[2],
+        ducking=MagicMock(is_sendspin_ducking=False),
         initial_volume=0.5,
         sendspin_player=sendspin_player,
         system_volume=system_volume,
@@ -360,7 +361,7 @@ def test_entity_takes_over_a_sink_change_and_ends_a_mute():
 
 
 def test_entity_with_system_volume_sends_no_volume_or_mute_to_sendspin():
-    sendspin = MagicMock(is_ducking=False)
+    sendspin = MagicMock()
     entity, _server, _players = _media_player(MagicMock(), sendspin_player=sendspin)
     entity.set_volume(0.3)
     list(entity.handle_message(MediaPlayerCommandRequest(key=1, has_command=True, command=MediaPlayerCommand.MUTE)))
@@ -369,7 +370,7 @@ def test_entity_with_system_volume_sends_no_volume_or_mute_to_sendspin():
 
 
 def test_entity_with_system_volume_does_not_take_over_the_sendspin_group_volume():
-    entity, _server, _players = _media_player(MagicMock(), sendspin_player=MagicMock(is_ducking=False))
+    entity, _server, _players = _media_player(MagicMock(), sendspin_player=MagicMock())
     with patch.object(entity, "_sync_volume_from_sendspin") as sync:
         entity.on_sendspin_status(SimpleNamespace(state="idle", volume=20, muted=True))
     sync.assert_not_called()
@@ -378,7 +379,40 @@ def test_entity_with_system_volume_does_not_take_over_the_sendspin_group_volume(
 
 
 def test_entity_without_system_volume_still_sends_the_volume_to_sendspin():
-    sendspin = MagicMock(is_ducking=False)
+    sendspin = MagicMock()
     entity, _server, _players = _media_player(None, sendspin_player=sendspin)
     entity.set_volume(0.3)
     sendspin.set_volume.assert_called_once_with(30)
+
+
+def test_new_output_devices_get_the_last_volume(caplog):
+    system_volume = SystemVolume((None,))
+    system_volume._known = 0.4
+    caplog.set_level(logging.INFO)
+
+    system_volume.set_output_devices(("pulse/usb", "pulse/usb"))
+
+    assert system_volume.sinks == ("usb",)
+    assert system_volume._requested == 0.4
+    assert "the volume is now set on sink usb" in caplog.text
+
+
+def test_new_output_devices_keep_a_pending_volume():
+    system_volume = SystemVolume((None,))
+    system_volume._known = 0.4
+    system_volume.set_volume(0.7)
+
+    system_volume.set_output_devices(("pulse/usb",))
+
+    assert system_volume._requested == 0.7
+
+
+def test_same_sinks_request_no_volume(caplog):
+    system_volume = SystemVolume(("usb",))
+    system_volume._known = 0.4
+    caplog.set_level(logging.DEBUG)
+
+    system_volume.set_output_devices(("pulse/usb",))
+
+    assert system_volume._requested is None
+    assert "the volume stays on sink usb" in caplog.text
