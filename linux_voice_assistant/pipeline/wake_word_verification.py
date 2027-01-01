@@ -21,7 +21,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     VoiceAssistantAudio,
     VoiceAssistantRequest,
 )
-from aioesphomeapi.model import VoiceAssistantEventType
+from aioesphomeapi.model import VoiceAssistantCommandFlag, VoiceAssistantEventType
 from google.protobuf import message
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
@@ -709,4 +709,10 @@ def _pipeline_start_request(wake_word_phrase: str) -> VoiceAssistantRequest:
 
     The audio settings are the same as in the start request of a verified run, see ``pipeline_audio_settings()``.
     """
-    return VoiceAssistantRequest(start=True, wake_word_phrase=wake_word_phrase, audio_settings=pipeline_audio_settings())
+    return VoiceAssistantRequest(
+        start=True,
+        # Home Assistant ends the command when the user stops speaking
+        flags=VoiceAssistantCommandFlag.USE_VAD,
+        wake_word_phrase=wake_word_phrase,
+        audio_settings=pipeline_audio_settings(),
+    )

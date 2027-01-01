@@ -4,7 +4,7 @@ import logging
 
 import numpy as np
 import pytest
-from aioesphomeapi.model import VoiceAssistantSubscriptionFlag
+from aioesphomeapi.model import VoiceAssistantCommandFlag, VoiceAssistantSubscriptionFlag
 
 from linux_voice_assistant.models import DetectionResult
 from linux_voice_assistant.wake_word_audio import (
@@ -134,6 +134,7 @@ class TestStartRequest:
         request = start_request("Hey Jarvis", detection, WakeWordAudio(b"\x00" * 100, b"\x00" * 120))
 
         assert request.start
+        assert request.flags == VoiceAssistantCommandFlag.USE_VAD
         assert request.wake_word_phrase == "Hey Jarvis"
         assert request.wake_word_id == "Internal - MWW - Hey Jarvis"
         assert request.wake_word_audio_bytes == 100

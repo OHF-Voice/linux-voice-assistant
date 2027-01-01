@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock
 
-from aioesphomeapi.model import VoiceAssistantAudioSettings, VoiceAssistantCommand
+from aioesphomeapi.model import VoiceAssistantAudioSettings, VoiceAssistantCommand, VoiceAssistantCommandFlag
 
 from linux_voice_assistant.pipeline.standard import _pipeline_start_request
 from tests.unit.conftest import make_satellite
@@ -23,6 +23,10 @@ def test_request_starts_a_pipeline_with_the_wake_word_phrase():
 
 def test_request_has_an_empty_phrase_without_a_wake_word():
     assert _pipeline_start_request("").wake_word_phrase == ""
+
+
+def test_request_asks_home_assistant_to_detect_the_end_of_speech():
+    assert _pipeline_start_request("Okay Nabu").flags == VoiceAssistantCommandFlag.USE_VAD
 
 
 def test_audio_settings_are_sent_explicitly():
