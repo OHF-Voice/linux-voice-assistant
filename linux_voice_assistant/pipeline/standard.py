@@ -26,7 +26,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     VoiceAssistantAudioSettings,
     VoiceAssistantRequest,
 )
-from aioesphomeapi.model import VoiceAssistantEventType
+from aioesphomeapi.model import VoiceAssistantCommandFlag, VoiceAssistantEventType
 from pymicro_wakeword import MicroWakeWord
 from pyopen_wakeword import OpenWakeWord
 
@@ -629,4 +629,10 @@ def _pipeline_start_request(wake_word_phrase: str) -> VoiceAssistantRequest:
     of 0.0 and Home Assistant mutes the audio. LVA processes the audio itself (Mic Volume, WebRTC), so it asks for no processing.
     """
     audio_settings = VoiceAssistantAudioSettings(noise_suppression_level=0, auto_gain=0, volume_multiplier=1.0)
-    return VoiceAssistantRequest(start=True, wake_word_phrase=wake_word_phrase, audio_settings=audio_settings)
+    return VoiceAssistantRequest(
+        start=True,
+        # Home Assistant ends the command when the user stops speaking
+        flags=VoiceAssistantCommandFlag.USE_VAD,
+        wake_word_phrase=wake_word_phrase,
+        audio_settings=audio_settings,
+    )

@@ -22,7 +22,7 @@ from aioesphomeapi.api_pb2 import (  # type: ignore[attr-defined]
     VoiceAssistantAudioSettings,
     VoiceAssistantRequest,
 )
-from aioesphomeapi.model import VoiceAssistantSubscriptionFlag
+from aioesphomeapi.model import VoiceAssistantCommandFlag, VoiceAssistantSubscriptionFlag
 
 from .models import DetectionResult
 
@@ -140,6 +140,8 @@ def start_request(wake_word_phrase: str, detection: DetectionResult, audio: Wake
     """
     return VoiceAssistantRequest(
         start=True,
+        # Home Assistant ends the command when the user stops speaking
+        flags=VoiceAssistantCommandFlag.USE_VAD,
         wake_word_phrase=wake_word_phrase,
         wake_word_id=detection.wake_word_id,
         wake_word_audio_bytes=len(audio.data),

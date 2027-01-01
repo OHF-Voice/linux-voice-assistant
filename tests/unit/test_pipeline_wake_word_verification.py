@@ -5,7 +5,7 @@ from typing import Any, Callable, List
 from unittest.mock import MagicMock, patch
 
 from aioesphomeapi.api_pb2 import VoiceAssistantAudio, VoiceAssistantRequest  # type: ignore[attr-defined]  # pylint: disable=no-name-in-module
-from aioesphomeapi.model import VoiceAssistantEventType
+from aioesphomeapi.model import VoiceAssistantCommandFlag, VoiceAssistantEventType
 
 from linux_voice_assistant.models import DetectionResult
 from linux_voice_assistant.peripheral_api import LVAEvent
@@ -224,6 +224,7 @@ class TestVerifiedStart:
         pipeline.state.tts_player.play.call_args.kwargs["done_callback"]()
 
         assert sent(pipeline)[0].start
+        assert sent(pipeline)[0].flags == VoiceAssistantCommandFlag.USE_VAD
         assert sent(pipeline)[0].wake_word_phrase == ""
 
     def test_start_is_logged(self, tmp_path, caplog):
