@@ -34,6 +34,7 @@ if TYPE_CHECKING:
         WakeWord1SensitivityNumberEntity,
         WakeWord2SensitivityNumberEntity,
     )
+    from .incubator.satellite import IncubatorSatellite
     from .mpv_player import MpvMediaPlayer
     from .player.system_volume import SystemVolume
     from .satellite import VoiceSatelliteProtocol
@@ -211,6 +212,8 @@ class ServerState:
     continue_conversation_sound: str = ""
     media_player_entity: "Optional[MediaPlayerEntity]" = None
     satellite: "Optional[VoiceSatelliteProtocol]" = None
+    # The Voice Incubator satellite, set only with --enable-incubator 1, where there is no connection to Home Assistant
+    incubator: "Optional[IncubatorSatellite]" = None
     connections: "List[VoiceSatelliteProtocol]" = field(default_factory=list)
     client_disconnected: asyncio.Event = field(default_factory=asyncio.Event)
     mute_switch_entity: "Optional[MuteSwitchEntity]" = None

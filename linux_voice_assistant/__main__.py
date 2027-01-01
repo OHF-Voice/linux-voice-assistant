@@ -8,8 +8,9 @@ import os
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
-from typing import List, NoReturn, Optional
+from typing import List, NoReturn, Optional, Tuple
 
 import numpy as np
 import soundcard as sc
@@ -18,6 +19,8 @@ from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
 from .encryption import encryption_key_path, read_or_create_encryption_key
+from .incubator.options import incubator_settings, peripheral_port_for_incubator
+from .incubator.runtime import run_incubator
 from .microphone import (
     MicrophoneActivity,
     ReconnectingRecorder,
@@ -48,6 +51,7 @@ from .util import (
     resolve_mac_address,
     warn_about_removed_options,
 )
+from .voice_frontend import voice_frontend
 from .wake_word.detection import ActiveWakeWord, apply_sensitivities, gate_wake_words, process_wake_words, select_active_wake_words, stored_slot_sensitivities, wake_words_need_refresh
 from .wake_word.names import replace_hidden_wake_words
 from .wake_word.wake_word import load_available_wake_words, load_stop_model, load_wake_models, wake_word_ids_for_selections, wake_word_selections_for_ids
@@ -310,6 +314,42 @@ async def main() -> None:
         ),
     )
     # ------------------------------------------------------------------
+    # Voice Incubator (experimental, an alternative to Home Assistant's voice pipeline)
+    # ------------------------------------------------------------------
+    parser.add_argument(
+        "--enable-incubator",
+        type=int,
+        default=0,
+        choices=(0, 1),
+        help="1 runs LVA as a satellite of the Voice Incubator app instead of Home Assistant: the ESPHome API is not started, there is no connection to Home Assistant "
+        "and no Home Assistant entities. 0 is the normal mode (default: %(default)s). Experimental",
+    )
+    parser.add_argument(
+        "--incubator-port",
+        type=int,
+        default=6055,
+        help="TCP port the Voice Incubator app connects to, with --enable-incubator 1. The peripheral API moves to port 6060 if it has the same port (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--incubator-preroll-ms",
+        type=int,
+        default=1500,
+        help="Milliseconds of microphone audio from before the wake word that are sent to the Voice Incubator app, 0 to 5000. The app needs about 1500 "
+        "to check the wake word (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--incubator-output-rates",
+        default="16000,48000",
+        help="Sample rates in Hz, separated by commas, that the satellite offers the Voice Incubator app for the audio it plays. 16000 is always offered, "
+        "the app uses the highest one it knows (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--incubator-call-timeout",
+        type=float,
+        default=30.0,
+        help="Seconds after which a call is ended when the Voice Incubator app does not hang up, 0 = no limit (default: %(default)s)",
+    )
+    # ------------------------------------------------------------------
     # Peripheral API (LEDs, buttons, HAT boards)
     # ------------------------------------------------------------------
     parser.add_argument(
@@ -393,6 +433,23 @@ async def main() -> None:
         logging.basicConfig(level=logging.INFO, format=_LOG_FORMAT, datefmt=_LOG_DATE_FORMAT)
 
     _LOGGER.debug(args)
+
+    # Voice Incubator mode: check its options first, nothing has started yet
+    peripheral_port = args.peripheral_port
+    if args.enable_incubator == 1:
+        try:
+            base_incubator_settings = incubator_settings(
+                args.incubator_port, args.incubator_preroll_ms, args.incubator_output_rates, args.incubator_call_timeout, output_device=args.audio_output_device
+            )
+            peripheral_port = peripheral_port_for_incubator(args.peripheral_port, args.incubator_port, not args.disable_peripheral_api)
+        except ValueError as err:
+            _LOGGER.error("%s, app stopped.", err)
+            sys.exit(1)
+        if args.enable_encryption:
+            _LOGGER.warning("--enable-encryption is for the ESPHome API and is ignored with --enable-incubator 1")
+            args.enable_encryption = False
+        _LOGGER.info("Voice Incubator mode: the ESPHome API is not started, LVA does not connect to Home Assistant")
+
     if args.list_input_devices:
         print("Audio Input devices:")
         print("=" * 13)
@@ -682,16 +739,28 @@ async def main() -> None:
     if not args.disable_peripheral_api:
         peripheral_api = PeripheralAPIServer(
             host=args.peripheral_host,
-            port=args.peripheral_port,
+            port=peripheral_port,
             volume_step=args.peripheral_volume_step,
         )
         peripheral_api.set_state(state)
         state.peripheral_api = peripheral_api
 
+    loop = asyncio.get_running_loop()
+
+    if args.enable_incubator == 1:
+        await run_incubator(
+            state,
+            replace(base_incubator_settings, host=host_ip_address),
+            args.enable_zeroconf == 1,
+            peripheral_api,
+            sendspin_stream_ducker,
+            lambda: _start_audio(state, mic, args.audio_input_block_size, loop),
+        )
+        return
+
     # ------------------------------------------------------------------
     # ESPHome TCP server (with retry on EADDRINUSE)
     # ------------------------------------------------------------------
-    loop = asyncio.get_running_loop()
     max_attempts = 15
     attempt = 1
     server = None
@@ -748,17 +817,7 @@ async def main() -> None:
     # ------------------------------------------------------------------
     # Audio processing thread
     # ------------------------------------------------------------------
-    process_audio_thread: Optional[threading.Thread] = None
-    microphone_watchdog: Optional[asyncio.Task] = None
-    if mic is not None:
-        microphone_activity = MicrophoneActivity()
-        process_audio_thread = threading.Thread(
-            target=process_audio,
-            args=(state, mic, args.audio_input_block_size, microphone_activity),
-            daemon=True,
-        )
-        process_audio_thread.start()
-        microphone_watchdog = loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
+    process_audio_thread, microphone_watchdog = _start_audio(state, mic, args.audio_input_block_size, loop)
 
     # Auto discovery (zeroconf, mDNS)
     discovery = await start_discovery(
@@ -825,6 +884,23 @@ async def main() -> None:
 
 
 # -----------------------------------------------------------------------------
+def _start_audio(state: ServerState, mic, block_size: int, loop: asyncio.AbstractEventLoop) -> Tuple[Optional[threading.Thread], Optional[asyncio.Task]]:
+    """
+    Start recording from the microphone and the watchdog that ends LVA when the microphone stalls.
+    :param state: Shared server state.
+    :param mic: soundcard microphone to record from, None without one (``--output-only``).
+    :param block_size: Frames per recorded block.
+    :param loop: The running event loop, for the watchdog.
+    :return: The audio thread and the task of the watchdog, both None without a microphone.
+    """
+    if mic is None:
+        return None, None
+    microphone_activity = MicrophoneActivity()
+    audio_thread = threading.Thread(target=process_audio, args=(state, mic, block_size, microphone_activity), daemon=True)
+    audio_thread.start()
+    return audio_thread, loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
+
+
 def _check_output_devices(devices: List[str]) -> None:
     """
     Exit with status 1 if mpv does not know one of the output devices. Skips the check with a warning if mpv does not report its devices.
@@ -937,10 +1013,9 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                     if not audio_chunk:
                         continue
 
-                # A satellite still in its __init__ has no pipeline yet and is skipped
-                satellite = state.satellite if hasattr(state.satellite, "pipeline") else None
-                # Without Home Assistant only the stop word of a ringing timer is listened for
-                if satellite is None and not state.timer_alarm.ringing:
+                # Without a voice pipeline (no Home Assistant connected) only the stop word of a ringing timer is listened for
+                frontend = voice_frontend(state)
+                if frontend is None and not state.timer_alarm.ringing:
                     continue
 
                 # WAKE WORD
@@ -1003,15 +1078,15 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                 try:
                     # data=ch0 (after WebRTC gain/noise suppression), data2=ch0 before any WebRTC processing
                     audio_chunk_2 = audio_chunk_unprocessed
-                    if satellite is not None:
-                        satellite.pipeline.handle_audio(audio_chunk, audio_chunk_2)
+                    if frontend is not None:
+                        frontend.handle_audio(audio_chunk, audio_chunk_2)
 
                     assert micro_features is not None
                     micro_inputs.clear()
                     micro_inputs.extend(micro_features.process_streaming(audio_chunk))
 
-                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or satellite.pipeline.active, wake_word_running)
-                    if wake_word_running and satellite is not None:
+                    wake_word_running = gate_wake_words(wake_words, oww_features, frontend is None or frontend.active, wake_word_running)
+                    if wake_word_running and frontend is not None:
                         if has_oww:
                             assert oww_features is not None
                             oww_inputs.clear()
@@ -1020,7 +1095,7 @@ def process_audio(state: ServerState, mic, block_size: int, microphone_activity:
                         now = time.monotonic()
                         detections, last_active = process_wake_words(state, wake_words, micro_inputs, oww_inputs, last_active, now)
                         for wake_word, detection in detections:
-                            satellite.pipeline.wakeup(wake_word, detection)
+                            frontend.wakeup(wake_word, detection)
 
                     stopped, stop_word_running = process_stop_word(state, micro_inputs, stop_word_running)
 

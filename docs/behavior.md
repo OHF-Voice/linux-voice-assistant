@@ -26,6 +26,7 @@ For the list of Home Assistant entities see [configuration.md](configuration.md)
 - [Microphone failure](#microphone-failure)
 - [Peripheral API versions](#peripheral-api-versions)
 - [Connection to Home Assistant](#connection-to-home-assistant)
+- [Voice Incubator mode (experimental)](#voice-incubator-mode-experimental)
 - [Quick reference: what happens to music?](#quick-reference-what-happens-to-music)
 
 ---
@@ -497,6 +498,59 @@ Music of LVA's music player keeps playing during this reconnect, also if Home As
 
 ---
 
+## Voice Incubator mode (experimental)
+
+`--enable-incubator 1` (`ENABLE_INCUBATOR`) turns LVA into a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app. **It is off by default.** With `0`, none of this exists: LVA opens no port for the app, announces nothing via mDNS and starts nothing for it, and everything else on this page applies unchanged. The two modes do not run at the same time: in this mode LVA does not connect to Home Assistant. The parameters are in [configuration.md](configuration.md#voice-incubator-mode-experimental), the protocol and the design in [development/voice_incubator.md](development/voice_incubator.md).
+
+**Who does what.** LVA detects the wake word, records the microphone and plays the audio it receives. The app checks the wake word again, recognizes the speech, decides when the speaker is done, answers, plays text to speech, and owns timers, announcements and intercom. LVA has no speech detection or endpointing of its own in this mode.
+
+**Connection.**
+
+- LVA listens on `--incubator-port` (default `6055`) on the address it uses for the ESPHome server (`--host` or the address of `--network-interface`), and announces the service `_voice-incubator._tcp` via mDNS with the text records `mac` (12 lowercase hex digits) and `protocol`, unless `--enable-zeroconf 0`: then add the satellite in the app by its address and port. If the port cannot be used, LVA tries again every second and stops with status 1 after 15 attempts.
+- **One app at a time.** A second app that connects while one is connected is refused: LVA closes that connection (warning in the log) and the first one is not disturbed. When the app is gone, the next one is accepted.
+- **HELLO.** LVA sends `HELLO` as soon as an app connects: protocol `3`, its name (`lva-<mac>`), MAC address, LVA's version, the pre-roll it keeps (`--incubator-preroll-ms`), the size of its output buffer and the sample rates it offers (`--incubator-output-rates`, 16000 Hz always). It does not offer features it does not have: no wake word audio format, no echo cancellation reference, no monitor, no intercom and no stop word. The app may then ask for one of the offered rates with `CONFIG`; a rate that was not offered is refused with a warning and LVA stays at 16000 Hz. The rate applies to the connection and is 16000 Hz again for the next one.
+- **Dead connections.** The connection has TCP keepalive like every other connection of LVA: a dead one is closed after about 10 s.
+- **Peripherals.** `lva_status` is `starting` while LVA starts and `started` when it waits for an app. It is `connected` while an app is connected and `disconnected` when it goes away again. (In this mode "connected" means the app, not Home Assistant.) The peripheral API moves from port `6055` to `6060` when it would use the port of the satellite.
+- **The app goes away.** A call that is open ends (peripherals: `idle`), playback stops, music is restored from ducking, and LVA waits for the next connection.
+
+**A call (one conversation).**
+
+1. The wake word is detected while an app is connected, the microphone is not muted and no call is open. LVA sends `CALL_START` with the wake word, the probability, the maximum probability and the cutoff of the detection (0 to 255), then the **pre-roll**: the microphone audio from before the detection, at most `--incubator-preroll-ms` long (shorter if LVA has not been listening that long, for example only the audio since the microphone was unmuted), ending with the audio block that completed the detection. Live audio follows right away, in order, without gaps or repeats. Audio is 16 kHz, 16-bit, mono, after LVA's own processing (`--mic-volume`, `--mic-auto-gain`, `--mic-noise-suppression`).
+2. Music is ducked (as in [Quick reference](#quick-reference-what-happens-to-music)), and peripherals get `wake_word_detected`. LVA plays **no wake sound** and none of the other sounds of the voice pipeline: what is heard is decided by the app. (The step sounds of a peripheral's volume buttons still play.) A wake word during a call is ignored.
+3. The app's reply plays while the call is open, peripherals see `tts_speaking` when it starts and `tts_finished` when it has been played. Audio of the app is played as it arrives, at the sample rate the app chose with `CONFIG`. LVA does not resample it, the sound server does if the sound card needs another rate.
+4. The call ends when the app hangs up (`HANGUP`). LVA does not echo it. Audio of the reply that is still buffered is played to the end. Music is restored and peripherals get `idle`.
+5. **Follow-up.** A `HANGUP` that asks to listen (`listen: true`) opens the microphone again at once for the answer: a new call with the wake word `follow_up`, **no pre-roll, no wake sound**, and music stays ducked. It is ended like any call. If the microphone is muted, the call just ends.
+6. **Timeout.** If the app has not hung up `--incubator-call-timeout` seconds (default 30) after the start of a call, LVA ends the call with `CALL_END` (reason `timeout`). The time counts from the start of the call, not from the last audio; a follow-up call starts its own time. What the app still sends is played.
+7. **Cancel.** Muting the microphone during a call ends it with `CALL_END` (reason `cancelled`) and no more audio is sent. The reply that is playing is cut off and the audio the app has already sent is dropped until it ends that stream (the app always answers a cancelled call with `AUDIO_OUT_END`).
+
+**Playback.** The app's audio plays on `--audio-output-device` (a `pulse/...` or `pipewire/...` name is mapped to that sink, any other value plays on the default output), at the volume of LVA (the sink volume with `--enable-volume-hardware-sync 1`). The output buffer is about 1 s; LVA reads from the app only as fast as it can play, so the app is slowed down by TCP instead of LVA buffering without limit. After `AUDIO_OUT_END`, LVA sends `PLAYBACK_DRAINED` only once the audio has actually been played (or at once if there was nothing to play, or it was dropped). Audio outside a call (an alarm, an announcement, intercom) plays the same way, without peripheral events. A new call cuts off whatever is playing. If the sound server cannot be opened, the stream is dropped with a warning, `AUDIO_OUT_END` is still answered.
+
+**Microphone audio that the app cannot take.** LVA never blocks the microphone. If the app or the network takes audio slower than it arrives (more than about 2 s waiting), the audio is dropped, not queued, and LVA logs a warning (at most every 5 s).
+
+**Events.** What the app reports with `EVENT` is passed on to peripherals:
+
+| App event | Peripheral event |
+|-----------|------------------|
+| `listening` | `listening` |
+| `processing` | `thinking` |
+| `recognized`, `not_recognized` | `stt_text` (with the text) |
+| `responding` | `tts_text` (with the text) |
+| `result` with `ok: false` | `pipeline_error` |
+| `wake_rejected` | `wake_word_rejected` (version 2 only). This only reports; the call ends with the `HANGUP` the app sends right after |
+| any other | ignored |
+
+**Music and Sendspin.** Ducking works as in the normal mode, for a Sendspin player too, with the same owner as a conversation. The app does not play music through LVA.
+
+**What does not work in this mode yet.** These exist in the normal mode and are planned, not available now; LVA logs what it ignores:
+
+- Starting or stopping a call from a peripheral (`start_listening` / `stop_pipeline`), the stop word, and muting the microphone at runtime by a peripheral or a button. The mute state stored in `preferences.json` is applied at start, and a mute during a call cancels it, but nothing changes it while LVA runs.
+- Volume by a peripheral works (it sets LVA's volume), the media player and all Home Assistant entities do not exist.
+- Wake word models sent by the satellite to the app for a second check (`MODEL_*`), wake word reports with audio format `wake_format`, echo cancellation reference audio, monitor and intercom, device events and timer or night events of the app: LVA does not offer them in `HELLO` and ignores them when they arrive (one warning per kind).
+- Following a change of the network address: the listener stays on the address it had at start.
+- Whether the app's own wake word check accepts the wake words of LVA depends on the app: it verifies some wake words by name (for example `okay_nabu`, `hey_jarvis`, `hey_mycroft`) and accepts any other as detected. This is not tested against a real app on real hardware.
+
+---
+
 ## Quick reference: what happens to music?
 
 | Situation | Music |
@@ -513,6 +567,7 @@ Music of LVA's music player keeps playing during this reconnect, also if Home As
 | Stop word said | Music is not stopped, only restored from ducking |
 | Same situations with a Sendspin player | While it plays: its stream lowered to 50 % (`pulse`, default), stopped (`stop`) or its group volume lowered to 50 % (`duck`), see [Sendspin player](#sendspin-player) |
 | Mute switch toggled | Unchanged |
+| Voice Incubator mode: wake word, follow-up call | Ducked from `CALL_START`, stays ducked between a call and its follow-up, restored when the call ends or the app disconnects, see [Voice Incubator mode](#voice-incubator-mode-experimental) |
 | Media player stop (Home Assistant / peripheral) | Stopped |
 | Last Home Assistant client disconnects | Stopped (kept when LVA closed the connections itself so Home Assistant reads the device again) |
 

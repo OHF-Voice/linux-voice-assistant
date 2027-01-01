@@ -122,6 +122,20 @@ This description comes from reading the source of the Home Assistant `esphome` a
 
 Which voice pipelines LVA has, when each one runs, how the satellite changes between them, and what happens during a voice request (the messages between LVA, Home Assistant and peripherals, with one diagram of all pipelines): see [pipelines.md](pipelines.md).
 
+## Voice Incubator mode (experimental)
+
+With `--enable-incubator 1` LVA does not run the ESPHome server and has no connection to Home Assistant. It is a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app instead, with a lifecycle of its own that does not use the voice pipelines above (the package `linux_voice_assistant/incubator/`). With `--enable-incubator 0` (default) nothing of it is imported into a running part of LVA: no port, no mDNS, no objects.
+
+| Interface | Direction | Purpose | Option |
+|-----------|-----------|---------|--------|
+| Voice Incubator protocol (TCP `6055`) | App → LVA | Framed messages: `HELLO`, `CALL_START`, `AUDIO_IN`, `AUDIO_OUT`, `HANGUP` and so on; raw PCM for audio, JSON for the rest. One app at a time | `--incubator-port` |
+| mDNS (`_voice-incubator._tcp`) | LVA → network | Lets the app discover the satellite (text records `mac` and `protocol`) | `--enable-zeroconf` |
+| Peripheral WebSocket API (TCP `6060`) | Peripheral ⇄ LVA | Moves here from `6055` when it would use the port of the satellite | `--peripheral-port` |
+
+The firewall needs an inbound rule for the incubator port instead of `6053`. Differences in the startup order: the peripheral API starts first (`lva_status` `starting`), then the satellite binds its port (15 attempts), then the audio thread starts, the mDNS service is registered and `lva_status` `started` is sent. The ESPHome server, the timer countdown and the test-creation of the satellite protocol are not part of it.
+
+Threads: the audio thread calls `IncubatorSatellite.handle_audio()` and `wakeup()` (through `voice_frontend()`, which picks the Home Assistant pipeline or the Voice Incubator satellite) and only hands work to the event loop with `call_soon_threadsafe`, which runs it in order. All state of a call changes on the event loop. The audio output has its own worker thread that is fed through a bounded queue. Design, protocol decisions and open questions are in [voice_incubator.md](voice_incubator.md), what the user sees in [behavior.md](../behavior.md#voice-incubator-mode-experimental).
+
 ## Peripherals: the WebSocket API
 
 LVA is the WebSocket **server** on port `6055`, a peripheral connects as a client. Messages are JSON:
@@ -159,6 +173,7 @@ Messages from other threads are handed to the event loop, so the socket is only 
 |----------|----------|
 | [audio_pipeline.md](audio_pipeline.md) | Microphone to Home Assistant, in detail |
 | [pipelines.md](pipelines.md) | The voice pipelines: which ones exist, when each runs, how the satellite changes between them |
+| [voice_incubator.md](voice_incubator.md) | The experimental Voice Incubator mode: design, protocol decisions, phases, open questions |
 | [behavior.md](../behavior.md) | What the user experiences in each situation |
 | [configuration.md](../configuration.md) | Entities on the Home Assistant device page |
 | [peripheral_api/readme.md](../peripheral_api/readme.md) | WebSocket protocol for peripheral authors |

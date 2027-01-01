@@ -269,3 +269,133 @@ class TestFloatToPcm16:
         _float_to_pcm16(samples, 1.0)
 
         assert np.array_equal(samples, original)
+
+
+# ---------------------------------------------------------------------------
+# process_audio — who takes the audio (voice_frontend)
+# ---------------------------------------------------------------------------
+
+
+class TestProcessAudioFrontend:
+    """The audio thread hands the audio to the voice pipeline of Home Assistant or to the Voice Incubator satellite, and to nobody without one."""
+
+    @pytest.fixture(autouse=True)
+    def _stub_soundcard(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "soundcard", MagicMock())
+
+    @staticmethod
+    def run_process_audio(state, detections, chunks=3):
+        """Run ``process_audio`` on ``chunks`` blocks of silence. Returns the arguments ``gate_wake_words`` got for whether a voice pipeline is active."""
+        from unittest.mock import patch
+
+        from linux_voice_assistant import __main__ as main_module
+
+        recorder = MagicMock()
+        recorder.record.side_effect = [np.zeros((1024, 1), dtype=np.float32)] * chunks + [RuntimeError("no more audio")]
+        gated = []
+
+        def gate(_wake_words, _oww_features, paused, _running):
+            gated.append(paused)
+            return not paused
+
+        with (
+            patch.object(main_module, "ReconnectingRecorder") as recorder_class,
+            patch.object(main_module, "wake_words_need_refresh", side_effect=lambda _state, refreshed: not refreshed),
+            patch.object(main_module, "select_active_wake_words", return_value=[]),
+            patch.object(main_module, "apply_sensitivities"),
+            patch.object(main_module, "MicroWakeWordFeatures") as features_class,
+            patch.object(main_module, "gate_wake_words", side_effect=gate),
+            patch.object(main_module, "process_wake_words", return_value=(detections, None)),
+            patch.object(main_module, "process_stop_word", return_value=(False, False)),
+            patch.object(main_module, "_exit_without_microphone") as exit_without_microphone,
+        ):
+            recorder_class.return_value.__enter__.return_value = recorder
+            features_class.return_value.process_streaming.return_value = []
+            main_module.process_audio(state, MagicMock(), 1024, MagicMock())
+        exit_without_microphone.assert_called_once()
+        return gated
+
+    def test_the_voice_pipeline_of_home_assistant_gets_the_audio_and_the_wake_word(self, tmp_path):
+        state = make_state(tmp_path)
+        state.satellite = MagicMock()
+        pipeline = state.satellite.pipeline
+        pipeline.active = False
+        wake_word, detection = MagicMock(), MagicMock()
+
+        gated = self.run_process_audio(state, [(wake_word, detection)])
+
+        assert pipeline.handle_audio.call_count == 3
+        assert pipeline.wakeup.call_count == 3
+        pipeline.wakeup.assert_called_with(wake_word, detection)
+        assert gated == [False, False, False]
+
+    def test_the_wake_words_are_paused_while_the_pipeline_is_active(self, tmp_path):
+        state = make_state(tmp_path)
+        state.satellite = MagicMock()
+        state.satellite.pipeline.active = True
+
+        gated = self.run_process_audio(state, [(MagicMock(), MagicMock())])
+
+        assert gated == [True, True, True]
+        state.satellite.pipeline.wakeup.assert_not_called()
+
+    def test_the_incubator_satellite_gets_the_audio_and_the_wake_word(self, tmp_path):
+        state = make_state(tmp_path)
+        state.incubator = MagicMock()
+        state.incubator.active = False
+        wake_word, detection = MagicMock(), MagicMock()
+
+        self.run_process_audio(state, [(wake_word, detection)])
+
+        assert state.incubator.handle_audio.call_count == 3
+        state.incubator.wakeup.assert_called_with(wake_word, detection)
+
+    def test_the_wake_words_are_paused_during_an_incubator_call(self, tmp_path):
+        state = make_state(tmp_path)
+        state.incubator = MagicMock()
+        state.incubator.active = True
+
+        assert self.run_process_audio(state, [(MagicMock(), MagicMock())]) == [True, True, True]
+        state.incubator.wakeup.assert_not_called()
+
+    def test_without_a_pipeline_nothing_listens(self, tmp_path):
+        state = make_state(tmp_path)
+        assert not state.timer_alarm.ringing
+
+        gated = self.run_process_audio(state, [])
+
+        assert not gated
+
+
+class TestStartAudio:
+    @pytest.fixture(autouse=True)
+    def _stub_soundcard(self, monkeypatch):
+        monkeypatch.setitem(sys.modules, "soundcard", MagicMock())
+
+    async def test_without_a_microphone_nothing_starts(self, tmp_path):
+        import asyncio
+
+        from linux_voice_assistant.__main__ import _start_audio
+
+        assert _start_audio(make_state(tmp_path), None, 1024, asyncio.get_running_loop()) == (None, None)
+
+    async def test_the_audio_thread_and_the_watchdog_start(self, tmp_path):
+        import asyncio
+        from unittest.mock import patch
+
+        from linux_voice_assistant import __main__ as main_module
+
+        state = make_state(tmp_path)
+        mic = MagicMock()
+        mic.name = "Test microphone"
+        with (
+            patch.object(main_module, "process_audio") as process_audio,
+            patch.object(main_module, "watch_microphone", new=MagicMock(return_value=asyncio.sleep(0))) as watch_microphone,
+        ):
+            thread, watchdog = main_module._start_audio(state, mic, 512, asyncio.get_running_loop())
+            thread.join(2)
+            await watchdog
+        assert thread.daemon
+        process_audio.assert_called_once()
+        assert process_audio.call_args.args[:3] == (state, mic, 512)
+        assert watch_microphone.call_args.args[1] == "Test microphone"

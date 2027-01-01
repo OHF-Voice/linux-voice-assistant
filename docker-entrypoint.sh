@@ -173,6 +173,26 @@ if [ -n "${VOICE_PIPELINE}" ]; then
   EXTRA_ARGS+=( "--voice-pipeline" "$VOICE_PIPELINE" )
 fi
 
+if [ -n "${ENABLE_INCUBATOR}" ]; then
+  EXTRA_ARGS+=( "--enable-incubator" "$ENABLE_INCUBATOR" )
+fi
+
+if [ -n "${INCUBATOR_PORT}" ]; then
+  EXTRA_ARGS+=( "--incubator-port" "$INCUBATOR_PORT" )
+fi
+
+if [ -n "${INCUBATOR_PREROLL_MS}" ]; then
+  EXTRA_ARGS+=( "--incubator-preroll-ms" "$INCUBATOR_PREROLL_MS" )
+fi
+
+if [ -n "${INCUBATOR_OUTPUT_RATES}" ]; then
+  EXTRA_ARGS+=( "--incubator-output-rates" "$INCUBATOR_OUTPUT_RATES" )
+fi
+
+if [ -n "${INCUBATOR_CALL_TIMEOUT}" ]; then
+  EXTRA_ARGS+=( "--incubator-call-timeout" "$INCUBATOR_CALL_TIMEOUT" )
+fi
+
 if [ "$LISTEN_DURING_WAKE_SOUND" = "1" ]; then
   EXTRA_ARGS+=( "--listen-during-wake-sound" )
 fi
