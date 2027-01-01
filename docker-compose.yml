@@ -4,6 +4,7 @@
 services:
   # Fix permissions for the wake word, sound and configuration volumes
   fix-permissions:
+    build: .
     image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant}:${LVA_IMAGE_TAG:-incubator}"
     entrypoint: []
     command: "chown -R ${LVA_USER_ID:-1000}:${LVA_USER_GROUP:-1000} /app/wakewords /app/configuration /app/sounds/custom"
@@ -25,6 +26,7 @@ services:
 
   # Linux Voice Assistant
   linux-voice-assistant:
+    build: .
     image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant}:${LVA_IMAGE_TAG:-incubator}"
     restart: unless-stopped
     network_mode: "host"
