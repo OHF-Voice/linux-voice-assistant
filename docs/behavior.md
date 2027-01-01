@@ -500,6 +500,8 @@ Music of LVA's music player keeps playing during this reconnect, also if Home As
 
 ## Voice Incubator mode (experimental)
 
+**This mode requires the [Voice Incubator app](https://github.com/OHF-Voice/voice-incubator).** It is the only counterpart of LVA here, there is no Home Assistant connection to fall back on while the mode is on.
+
 `--enable-incubator 1` (`ENABLE_INCUBATOR`) turns LVA into a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app. **It is off by default.** With `0`, none of this exists: LVA opens no port for the app, announces nothing via mDNS and starts nothing for it, and everything else on this page applies unchanged. The two modes do not run at the same time: in this mode LVA does not connect to Home Assistant. The parameters are in [configuration.md](configuration.md#voice-incubator-mode-experimental), the protocol and the design in [development/voice_incubator.md](development/voice_incubator.md).
 
 **Who does what.** LVA detects the wake word, records the microphone and plays the audio it receives. The app checks the wake word again, recognizes the speech, decides when the speaker is done, answers, plays text to speech, and owns timers, announcements and intercom. LVA has no speech detection or endpointing of its own in this mode.

@@ -1,6 +1,7 @@
 # Voice Incubator satellite mode (experimental)
 
-> **Experimental, branch `voice-incubator`.** Off by default. Nothing here has been tested against the real Voice Incubator app or
+> **Experimental, branch `voice-incubator`.** Requires the [Voice Incubator app](https://github.com/OHF-Voice/voice-incubator) to be of any use.
+> Docker image: `ghcr.io/ohf-voice/linux-voice-assistant:incubator`. Off by default. Nothing here has been tested against the real Voice Incubator app or
 > with real microphone/speaker hardware yet, see [Status](#status).
 
 LVA can run as a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app instead of as an ESPHome voice

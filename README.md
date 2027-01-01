@@ -10,6 +10,14 @@ Unlike simpler voice satellites that run on microcontrollers with very limited c
 
 Because it runs on a full Linux system and offers access significantly more local computing resources for additional features and other integrations on the same satellite, this approach also provides greater flexibility for customization (such as for example experiment with using PipeWire).
 
+> [!IMPORTANT]
+> **Branch `voice-incubator` (experimental).** This branch adds a second, independent mode in which LVA is a satellite of the
+> [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app instead of Home Assistant (`--enable-incubator 1`). **That mode
+> requires the Voice Incubator app**: it does the speech recognition, the answers and the text to speech, and LVA has nothing to talk
+> to without it. The mode is off by default, without it LVA works as described below. The Docker image of this branch is
+> `ghcr.io/ohf-voice/linux-voice-assistant:incubator` (the default of `docker-compose.yml` here). See
+> [Voice Incubator mode](docs/configuration.md#voice-incubator-mode-experimental).
+
 News about this software: [Discussion #495](https://github.com/OHF-Voice/linux-voice-assistant/discussions/495).
 
 ![Linux-Voice-Assistant](docs/images/banner.svg)

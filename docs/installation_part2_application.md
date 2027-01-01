@@ -55,6 +55,7 @@ You can change the used version in the docker-compose.yml.
 |-----|-------------|---------|
 | `latest` | Latest stable release | `ghcr.io/ohf-voice/linux-voice-assistant:latest` |
 | `nightly` | Latest development build | `ghcr.io/ohf-voice/linux-voice-assistant:nightly` |
+| `incubator` | Build of the experimental branch `voice-incubator`, the default of `docker-compose.yml` on that branch. Its Voice Incubator mode requires the [Voice Incubator app](https://github.com/OHF-Voice/voice-incubator) | `ghcr.io/ohf-voice/linux-voice-assistant:incubator` |
 | `x.y.z` | Specific version release | `ghcr.io/ohf-voice/linux-voice-assistant:1.0.0` |
 | `x.y` | Major.Minor with auto updates | `ghcr.io/ohf-voice/linux-voice-assistant:1.0` |
 | `<branch>` | Branch-specific build | `ghcr.io/ohf-voice/linux-voice-assistant:my-branch` |

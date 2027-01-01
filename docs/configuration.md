@@ -150,6 +150,10 @@ These variables have no command line parameter.
 
 ## Voice Incubator mode (experimental)
 
+> **Requires the [Voice Incubator app](https://github.com/OHF-Voice/voice-incubator).** In this mode LVA does not talk to Home Assistant, the app is the only
+> counterpart. Without a running app LVA only waits for a connection and nobody answers. The Docker image of the branch `voice-incubator` is
+> `ghcr.io/ohf-voice/linux-voice-assistant:incubator`, which is the default image of its `docker-compose.yml` (set `LVA_IMAGE_TAG` in `.env` to use another tag).
+
 With `--enable-incubator 1` LVA is a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app instead of a voice satellite of Home Assistant. LVA still detects the wake word and records and plays audio, the app does everything else (checking the wake word, speech recognition, answering, text to speech, timers and announcements). How the mode behaves is described in [behavior.md](behavior.md#voice-incubator-mode), the design and the protocol in [voice_incubator.md](development/voice_incubator.md).
 
 What changes compared with the normal mode:

@@ -1,8 +1,10 @@
 ---
+# Branch voice-incubator: the default image is the build of this branch (tag incubator). Its Voice Incubator mode needs the
+# Voice Incubator app, see docs/configuration.md#voice-incubator-mode-experimental.
 services:
   # Fix permissions for the wake word, sound and configuration volumes
   fix-permissions:
-    image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant}:${LVA_IMAGE_TAG:-latest}"
+    image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant}:${LVA_IMAGE_TAG:-incubator}"
     entrypoint: []
     command: "chown -R ${LVA_USER_ID:-1000}:${LVA_USER_GROUP:-1000} /app/wakewords /app/configuration /app/sounds/custom"
     environment:
@@ -23,7 +25,7 @@ services:
 
   # Linux Voice Assistant
   linux-voice-assistant:
-    image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant}:${LVA_IMAGE_TAG:-latest}"
+    image: "${LVA_IMAGE:-ghcr.io/ohf-voice/linux-voice-assistant}:${LVA_IMAGE_TAG:-incubator}"
     restart: unless-stopped
     network_mode: "host"
     user: "${LVA_USER_ID:-1000}:${LVA_USER_GROUP:-1000}"
