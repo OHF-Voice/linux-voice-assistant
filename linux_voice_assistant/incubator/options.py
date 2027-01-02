@@ -8,9 +8,6 @@ from .satellite import IncubatorSettings
 
 _LOGGER = logging.getLogger(__name__)
 
-PERIPHERAL_PORT_WITH_INCUBATOR = 6060
-"""The peripheral API moves here when it would use the port of the Voice Incubator satellite."""
-
 MAX_PREROLL_MS = 5000
 RECOMMENDED_PREROLL_MS = 1500
 """The app checks the wake word in the last 1.4 s before the detection, a shorter pre-roll leaves it less than that."""
@@ -41,20 +38,24 @@ def parse_output_rates(text: str) -> Tuple[int, ...]:
     return tuple(rates)
 
 
-def peripheral_port_for_incubator(peripheral_port: int, incubator_port: int, peripheral_api_enabled: bool = True) -> int:
+def check_ports(incubator_port: int, peripheral_port: int, esphome_port: int, peripheral_api_enabled: bool = True) -> None:
     """
-    The port of the peripheral API when the Voice Incubator mode runs. Both default to 6055, so the peripheral API moves to 6060.
-    :param peripheral_port: ``--peripheral-port``.
+    Check that the servers of the Voice Incubator mode listen on different ports: the satellite for the app, the ESPHome API for Home Assistant
+    and the peripheral API.
     :param incubator_port: ``--incubator-port``.
-    :param peripheral_api_enabled: False with ``--disable-peripheral-api``, then there is nothing to move.
-    :raises ValueError: if the peripheral API would still use the port of the satellite.
+    :param peripheral_port: ``--incubator-peripheral-port``, the port of the peripheral API in this mode.
+    :param esphome_port: ``--port``.
+    :param peripheral_api_enabled: False with ``--disable-peripheral-api``, then its port is not used.
+    :raises ValueError: with a message for the log if two servers would use the same port, or the peripheral port is not a port.
     """
-    if not peripheral_api_enabled or peripheral_port != incubator_port:
-        return peripheral_port
-    if incubator_port == PERIPHERAL_PORT_WITH_INCUBATOR:
-        raise ValueError(f"--peripheral-port and --incubator-port are both {incubator_port}, they need different ports")
-    _LOGGER.info("The peripheral API moves from port %d to %d, because the Voice Incubator satellite uses %d", peripheral_port, PERIPHERAL_PORT_WITH_INCUBATOR, incubator_port)
-    return PERIPHERAL_PORT_WITH_INCUBATOR
+    if peripheral_api_enabled and not 1 <= peripheral_port <= 65535:
+        raise ValueError(f"--incubator-peripheral-port: {peripheral_port} is not a port")
+    if incubator_port == esphome_port:
+        raise ValueError(f"--incubator-port and --port are both {incubator_port}, they need different ports")
+    if peripheral_api_enabled and peripheral_port == incubator_port:
+        raise ValueError(f"--incubator-peripheral-port and --incubator-port are both {incubator_port}, they need different ports")
+    if peripheral_api_enabled and peripheral_port == esphome_port:
+        raise ValueError(f"--incubator-peripheral-port and --port are both {esphome_port}, they need different ports")
 
 
 def incubator_settings(

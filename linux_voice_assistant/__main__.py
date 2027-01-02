@@ -18,8 +18,9 @@ from aioesphomeapi.api_pb2 import NumberStateResponse  # type: ignore  # pylint:
 from pymicro_wakeword import MicroWakeWordFeatures
 from pyopen_wakeword import OpenWakeWord, OpenWakeWordFeatures
 
+from .ducking import startup_duck_volume_reduction
 from .encryption import encryption_key_path, read_or_create_encryption_key
-from .incubator.options import incubator_settings, peripheral_port_for_incubator
+from .incubator.options import check_ports, incubator_settings
 from .incubator.runtime import run_incubator
 from .microphone import (
     MicrophoneActivity,
@@ -36,7 +37,8 @@ from .mpv_player import MpvMediaPlayer
 from .network import EsphomeEndpoint, follow_interface_address
 from .peripheral_api import LVAEvent, PeripheralAPIServer
 from .pipeline.choice import stored_pipeline_choice
-from .player.output_devices import list_output_devices, output_device_exists
+from .player.output_choice import music_player_device, startup_music_output_device, startup_output_device
+from .player.output_devices import OutputDevice, OutputDeviceList, list_output_devices, output_device_exists
 from .player.system_volume import apply_startup_volume, create_system_volume, start_system_volume
 from .satellite import VoiceSatelliteProtocol
 from .sendspin.bridge import create_sendspin_player, start_sendspin_bridge
@@ -106,7 +108,7 @@ async def main() -> None:
         type=int,
         default=0,
         choices=(0, 1),
-        help="1 sets LVA's volume on the sink of --audio-output-device (and --music-output-device) in PulseAudio/PipeWire instead of in its own players, "
+        help="1 sets LVA's volume on the sink of the audio (and music) output device in PulseAudio/PipeWire instead of in its own players, "
         "and takes over changes of that sink volume (for example from the volume buttons of a USB speaker); the players then stay at 100 %%. "
         "0 sets the volume in LVA's own players (default: %(default)s)",
     )
@@ -115,7 +117,17 @@ async def main() -> None:
         default="duck",
         choices=("duck", "pause"),
         help="What the music player does while the assistant talks, an announcement plays or a timer rings: "
-        "duck lowers the volume to 50 %%, pause pauses the music and resumes it afterwards (default: %(default)s)",
+        "duck lowers the volume by --duck-volume-reduction, pause pauses the music and resumes it afterwards (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--duck-volume-reduction",
+        type=int,
+        default=None,
+        choices=list(range(101)),
+        metavar="0-100",
+        help="Percent by which ducking lowers the music, the timer alarm and a Sendspin player (pulse and duck mode): 0 leaves the volume unchanged, "
+        "50 halves it, 100 silences it. Sets the number 'Duck volume reduction' on every start and stores it. "
+        "Not set: the stored value is kept (50 until changed in Home Assistant)",
     )
     parser.add_argument(
         "--enable-sendspin-bridge",
@@ -135,8 +147,8 @@ async def main() -> None:
         default="pulse",
         choices=("pulse", "stop", "duck"),
         help="What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: pulse lowers its sound stream "
-        "in PulseAudio/PipeWire to 50 %% (the Local Audio add-on passes this on to its Sendspin group), stop stops it and starts it again afterwards, duck lowers the volume of the whole "
-        "Sendspin group to 50 %% (default: %(default)s)",
+        "in PulseAudio/PipeWire by --duck-volume-reduction (the Local Audio add-on passes this on to its Sendspin group), stop stops it and starts it again afterwards, duck lowers "
+        "the volume of the whole Sendspin group by --duck-volume-reduction (default: %(default)s)",
     )
     parser.add_argument(
         "--list-output-devices",
@@ -306,11 +318,21 @@ async def main() -> None:
     parser.add_argument(
         "--voice-pipeline",
         default=None,
-        choices=("standard", "second_verification", "incubator"),
+        choices=("standard", "second_verification"),
         help=(
             "Sets the select 'Voice pipeline' at startup and stores it. second_verification only runs while Home Assistant asks "
-            "for wake word audio, incubator is a placeholder; otherwise the standard pipeline runs. "
+            "for wake word audio, otherwise the standard pipeline runs. "
             "Not set: the stored value is kept (standard until changed)"
+        ),
+    )
+    parser.add_argument(
+        "--wake-word-verification-timeout",
+        type=_positive_seconds,
+        default=2.0,
+        metavar="SECONDS",
+        help=(
+            "Seconds to wait for Home Assistant to accept or reject a wake word in the second_verification pipeline, counted from the "
+            "start request. Then the run is aborted. Must be above 0 (default: %(default)s)"
         ),
     )
     # ------------------------------------------------------------------
@@ -321,14 +343,20 @@ async def main() -> None:
         type=int,
         default=0,
         choices=(0, 1),
-        help="1 runs LVA as a satellite of the Voice Incubator app instead of Home Assistant: the ESPHome API is not started, there is no connection to Home Assistant "
-        "and no Home Assistant entities. 0 is the normal mode (default: %(default)s). Experimental",
+        help="1 runs LVA as a satellite of the Voice Incubator app, which needs to be installed. Home Assistant still connects over the ESPHome API, but only gets the "
+        "media player, the microphone settings with the mute switch and the audio settings: the voice assistant is the app. 0 is the normal mode (default: %(default)s). Experimental",
     )
     parser.add_argument(
         "--incubator-port",
         type=int,
         default=6055,
-        help="TCP port the Voice Incubator app connects to, with --enable-incubator 1. The peripheral API moves to port 6060 if it has the same port (default: %(default)s)",
+        help="TCP port the Voice Incubator app connects to, with --enable-incubator 1 (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--incubator-peripheral-port",
+        type=int,
+        default=6060,
+        help="Port of the peripheral WebSocket API with --enable-incubator 1, it replaces --peripheral-port in this mode (default: %(default)s)",
     )
     parser.add_argument(
         "--incubator-preroll-ms",
@@ -361,7 +389,7 @@ async def main() -> None:
         "--peripheral-port",
         type=int,
         default=6055,
-        help="Port for the peripheral WebSocket API (default: 6055)",
+        help="Port for the peripheral WebSocket API. With --enable-incubator 1 --incubator-peripheral-port is used instead (default: 6055)",
     )
     parser.add_argument(
         "--peripheral-volume-step",
@@ -437,18 +465,19 @@ async def main() -> None:
     # Voice Incubator mode: check its options first, nothing has started yet
     peripheral_port = args.peripheral_port
     if args.enable_incubator == 1:
+        peripheral_port = args.incubator_peripheral_port
         try:
             base_incubator_settings = incubator_settings(
                 args.incubator_port, args.incubator_preroll_ms, args.incubator_output_rates, args.incubator_call_timeout, output_device=args.audio_output_device
             )
-            peripheral_port = peripheral_port_for_incubator(args.peripheral_port, args.incubator_port, not args.disable_peripheral_api)
+            check_ports(args.incubator_port, peripheral_port, args.port, not args.disable_peripheral_api)
         except ValueError as err:
             _LOGGER.error("%s, app stopped.", err)
             sys.exit(1)
-        if args.enable_encryption:
-            _LOGGER.warning("--enable-encryption is for the ESPHome API and is ignored with --enable-incubator 1")
-            args.enable_encryption = False
-        _LOGGER.info("Voice Incubator mode: the ESPHome API is not started, LVA does not connect to Home Assistant")
+        _LOGGER.info(
+            "Voice Incubator mode: the voice assistant is the Voice Incubator app, Home Assistant only gets the media player, the microphone and the audio settings. Peripheral API on port %s",
+            peripheral_port,
+        )
 
     if args.list_input_devices:
         print("Audio Input devices:")
@@ -458,9 +487,7 @@ async def main() -> None:
         return
 
     if args.list_output_devices:
-        from mpv import MPV
-
-        output_devices = list_output_devices(MPV).devices
+        output_devices = _read_output_devices().devices
         if output_devices is None:
             sys.exit(1)
         print("Audio output devices:")
@@ -564,7 +591,8 @@ async def main() -> None:
         _exit_with_input_devices()
 
     # Validate output devices, mpv silently accepts unknown names
-    _check_output_devices([device for device in (args.audio_output_device, args.music_output_device) if device])
+    output_devices = _read_output_devices().devices
+    _check_output_devices([device for device in (args.audio_output_device, args.music_output_device) if device], output_devices)
 
     # Load available wake words
     wake_word_root = Path(args.wake_word_root_dir)
@@ -612,6 +640,8 @@ async def main() -> None:
         preferences.thinking_sound = 1
 
     preferences.voice_pipeline = stored_pipeline_choice(preferences.voice_pipeline, args.voice_pipeline).value
+    duck_volume_reduction_stored = preferences.duck_volume_reduction is not None
+    preferences.duck_volume_reduction = startup_duck_volume_reduction(preferences.duck_volume_reduction, args.duck_volume_reduction)
 
     if args.mic_auto_gain or args.mic_noise_suppression:
         try:
@@ -664,6 +694,8 @@ async def main() -> None:
         preferences.stop_word_sensitivity, preferences.wake_word_1_sensitivity, preferences.wake_word_2_sensitivity = sensitivities
         preferences.save(preferences_path)
 
+    audio_output_device = startup_output_device(args.audio_output_device, preferences.audio_output_device, output_devices)
+    music_output_device = startup_music_output_device(args.music_output_device, preferences.music_output_device, output_devices)
     sendspin_player, sendspin_stream_ducker = create_sendspin_player(args.enable_sendspin_bridge == 1, args.sendspin_control_dir, args.sendspin_player_duck_mode, preferences)
 
     state = ServerState(
@@ -679,11 +711,14 @@ async def main() -> None:
         wake_words=wake_models,
         active_wake_words=set(wake_word_slots),
         stop_word=stop_model,
-        music_player=MpvMediaPlayer(device=args.music_output_device or args.audio_output_device, name="music", duck_mode=args.mpv_player_duck_mode),
-        tts_player=MpvMediaPlayer(device=args.audio_output_device, name="tts"),
-        alarm_player=MpvMediaPlayer(device=args.audio_output_device, name="alarm"),
+        music_player=MpvMediaPlayer(device=music_player_device(music_output_device, audio_output_device), name="music"),
+        tts_player=MpvMediaPlayer(device=audio_output_device, name="tts"),
+        alarm_player=MpvMediaPlayer(device=audio_output_device, name="alarm"),
         sendspin_player=sendspin_player,
-        system_volume=create_system_volume(args.enable_volume_hardware_sync == 1, (args.audio_output_device, args.music_output_device), sendspin_bridge=sendspin_player is not None),
+        sendspin_stream_ducker=sendspin_stream_ducker,
+        system_volume=create_system_volume(
+            args.enable_volume_hardware_sync == 1, (audio_output_device, music_player_device(music_output_device, audio_output_device)), sendspin_bridge=sendspin_player is not None
+        ),
         wakeup_sound=args.wakeup_sound,
         start_listening_sound=args.start_listening_sound,
         timer_finished_sound=args.timer_finished_sound,
@@ -698,6 +733,12 @@ async def main() -> None:
         continue_conversation_sound=args.continue_conversation_sound,
         continue_conversation_sound_enabled=args.enable_continue_conversation_sound == 1,
         preferences=preferences,
+        audio_output_device=audio_output_device,
+        configured_audio_output_device=args.audio_output_device,
+        output_devices=output_devices,
+        output_device_lister=_read_output_devices,
+        music_output_device=music_output_device,
+        configured_music_output_device=args.music_output_device,
         preferences_path=preferences_path,
         timers=TimerList.from_dicts(preferences.timers),
         refractory_seconds=args.refractory_seconds,
@@ -709,6 +750,10 @@ async def main() -> None:
         button_controls_locked=initial_button_controls_locked,
         muted=initial_muted,
         voice_pipeline=preferences.voice_pipeline,
+        wake_word_verification_timeout=args.wake_word_verification_timeout,
+        duck_volume_reduction=preferences.duck_volume_reduction,
+        music_duck_mode=args.mpv_player_duck_mode,
+        sendspin_duck_mode=args.sendspin_player_duck_mode,
         remote_unmute_enabled=args.enable_remote_unmute == 1,
         mic_volume=preferences.mic_volume,
         mic_auto_gain=preferences.mic_auto_gain,
@@ -727,7 +772,15 @@ async def main() -> None:
         state.preferences.save(state.preferences_path)
         state.wake_words_changed = True
 
-    if args.enable_thinking_sound or args.voice_pipeline is not None or args.mic_volume is not None or args.mic_auto_gain or args.mic_noise_suppression:
+    if (
+        args.enable_thinking_sound
+        or args.voice_pipeline is not None
+        or args.duck_volume_reduction is not None
+        or not duck_volume_reduction_stored
+        or args.mic_volume is not None
+        or args.mic_auto_gain
+        or args.mic_noise_suppression
+    ):
         state.preferences.save(state.preferences_path)
 
     apply_startup_volume(initial_volume, (state.music_player, state.tts_player, state.alarm_player), state.system_volume)
@@ -751,9 +804,9 @@ async def main() -> None:
         await run_incubator(
             state,
             replace(base_incubator_settings, host=host_ip_address),
+            args.port,
             args.enable_zeroconf == 1,
             peripheral_api,
-            sendspin_stream_ducker,
             lambda: _start_audio(state, mic, args.audio_input_block_size, loop),
         )
         return
@@ -840,7 +893,7 @@ async def main() -> None:
             await peripheral_api.emit_event(LVAEvent.LVA_STATUS, {"status": "starting"})
 
     countdown = loop.create_task(state.timer_alarm.run_countdown())
-    sendspin_stream_ducking = start_sendspin_bridge(state, sendspin_stream_ducker)
+    sendspin_stream_ducking = start_sendspin_bridge(state)
     system_volume_following = start_system_volume(state)
 
     endpoint = EsphomeEndpoint(
@@ -901,16 +954,21 @@ def _start_audio(state: ServerState, mic, block_size: int, loop: asyncio.Abstrac
     return audio_thread, loop.create_task(watch_microphone(microphone_activity, mic.name, _exit_without_microphone))
 
 
-def _check_output_devices(devices: List[str]) -> None:
+def _read_output_devices() -> OutputDeviceList:
+    """Ask mpv for its audio output devices (blocking, at most the time limit of :py:func:`list_output_devices`)."""
+    from mpv import MPV
+
+    return list_output_devices(MPV)
+
+
+def _check_output_devices(devices: List[str], output_devices: Optional[List[OutputDevice]]) -> None:
     """
     Exit with status 1 if mpv does not know one of the output devices. Skips the check with a warning if mpv does not report its devices.
     :param devices: Device names of --audio-output-device and --music-output-device that are set.
+    :param output_devices: Devices mpv reported, None if it did not report them.
     """
     if not devices:
         return
-    from mpv import MPV
-
-    output_devices = list_output_devices(MPV).devices
     if output_devices is None:
         _LOGGER.warning("Cannot check the audio output devices %s, starting without the check", devices)
         return
@@ -1121,7 +1179,8 @@ def _float_to_pcm16(samples: np.ndarray, scalar: float) -> bytes:
     scaled = samples * scalar
     np.clip(scaled, -1.0, 1.0, out=scaled)
     scaled *= 32767.0
-    return scaled.astype("<i2").tobytes()
+    pcm: bytes = scaled.astype("<i2").tobytes()
+    return pcm
 
 
 def _default_input():
@@ -1149,6 +1208,18 @@ def _exit_without_microphone() -> None:
 
 def run():
     asyncio.run(main())
+
+
+def _positive_seconds(value: str) -> float:
+    """
+    Parse a duration given on the command line.
+    :param value: Seconds as text.
+    :return: The seconds, a finite number above 0.
+    """
+    seconds = float(value)
+    if not 0 < seconds < float("inf"):
+        raise argparse.ArgumentTypeError(f"must be a number of seconds above 0, not {value}")
+    return seconds
 
 
 if __name__ == "__main__":

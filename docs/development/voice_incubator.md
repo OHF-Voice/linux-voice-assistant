@@ -9,6 +9,12 @@ satellite of Home Assistant. The two architectures differ so much that the Voice
 pipeline: it has its own server, its own call lifecycle and its own playback path. It only reuses what is independent of Assist
 (microphone capture, wake word engines, ducking, peripherals, Sendspin).
 
+Home Assistant stays connected over ESPHome, but with a reduced device: **no Assist satellite** (`voice_assistant_feature_flags` is 0), only the
+media player, the microphone settings with the mute switch, the audio settings (duck volume reduction, output devices) and the entities that
+peripherals register (LED light, button press sensor, button lock). Everything that belongs to the conversation is in the app. The same device
+(name, MAC address) is used in both modes, entity names and object ids are identical where an entity exists in both, so Home Assistant keeps
+its entities when the mode is switched.
+
 The sources this design was derived from (read at these commits, not from memory):
 
 | Source | Commit | What for |
@@ -57,7 +63,7 @@ wake word check, speaker identification, timers and alarms on the satellite, ann
 
 ## 3. Proposed module structure
 
-Everything new lives in `linux_voice_assistant/incubator/`. Nothing in it imports the ESPHome API, `pipeline/` or `satellite.py`.
+Everything new lives in `linux_voice_assistant/incubator/`. Nothing in it imports `pipeline/` or `satellite.py`. Only `home_assistant.py` and `controls.py` use the ESPHome API, for the reduced device that Home Assistant sees.
 
 | Module | Responsibility | Pure? |
 |---|---|---|
@@ -69,8 +75,10 @@ Everything new lives in `linux_voice_assistant/incubator/`. Nothing in it import
 | `playback.py` | `PcmPlayer` (bounded buffer, worker thread, discard, drain signal) and `SoundcardSink` (the only part that touches the sound server). A `PcmSink` protocol in between | Sink: no |
 | `discovery.py` | mDNS announcement | No |
 | `satellite.py` | `IncubatorSatellite`: the TCP server, one connection, frame dispatch, the call state machine, glue to playback/peripherals/ducking | No |
-| `options.py` | Checks the command line options of the mode, the peripheral port that moves to 6060 | Yes |
-| `runtime.py` | `run_incubator()`: the replacement of the ESPHome server block of `main()` (bind with retries, audio thread, mDNS, Sendspin, status events, shutdown) | No |
+| `options.py` | Checks the command line options of the mode, `check_ports()` (the three ports must differ) | Yes |
+| `home_assistant.py` | `HomeAssistantLink(APIServer)`: the reduced ESPHome device (media player, microphone and audio settings, entities of peripherals), one instance per connection of Home Assistant | No |
+| `controls.py` | `IncubatorControls`: stands in for the connection to Home Assistant towards the frozen peripheral API (`state.satellite`): start/stop call, mute, `send_messages()`, registration of the peripheral entities, reconnect of Home Assistant. Stateless | No |
+| `runtime.py` | `run_incubator()`: the replacement of the ESPHome server block of `main()` (bind with retries for the satellite and the ESPHome server, audio thread, both mDNS services, Sendspin, system volume, status events, shutdown) | No |
 
 Shared components that have to change, and nothing else:
 
@@ -79,10 +87,11 @@ Shared components that have to change, and nothing else:
 | `voice_frontend.py` (new) | `VoiceFrontend` protocol (`active`, `handle_audio()`, `wakeup()`) and `voice_frontend(state)`: the incubator if it runs, else `satellite.pipeline`, else None | Returns exactly what `process_audio()` used |
 | `__main__.py` `process_audio()` | Uses `voice_frontend(state)` instead of `state.satellite.pipeline` in 4 places | Unchanged |
 | `__main__.py` `main()` | New options, one early branch that calls the incubator runtime instead of the ESPHome server block, and `_start_audio()` (the lines that started the audio thread and watchdog, moved into a function that both paths call) | Branch not taken |
-| `models.py` | `ServerState.incubator: Optional[IncubatorSatellite] = None` | None |
+| `models.py` | `ServerState.incubator: Optional[IncubatorSatellite] = None`, and the type of `ServerState.satellite` admits `IncubatorControls` | None |
+| `zeroconf.py` | `HomeAssistantZeroconf.close()` | Unused |
 | `docker-entrypoint.sh`, `.env.example`, `docs/*` | The documented checklist for new options | Options unset |
 
-The ESPHome code path is not edited, so with `--enable-incubator 0` (the default) no new service starts, no port is bound, no mDNS
+The ESPHome code path of the normal mode is not edited, so with `--enable-incubator 0` (the default) no new service starts, no port is bound, no mDNS
 record is announced, and `soundcard` is not asked for an output.
 
 ### Threads
@@ -124,7 +133,7 @@ and Sendspin, `emit_event_sync()` and both peripheral APIs, `apply_keepalive()`,
 | Which version? | `PROTOCOL.md` is headed "protocol 2" but its `HELLO` table says `protocol: 3` and the firmware sends `3`. The app speaks 3 (`PROTOCOL = 3`) and reads the version **only** from `HELLO`. Protocol 3 = `output_sample_rates` in `HELLO` + `CONFIG` | `HELLO` says `3` |
 | mDNS TXT `protocol` | Text and firmware YAML still say `2`. The app's discovery reads only the `mac` TXT key and ignores `protocol` | Advertise `3`, what is spoken. Raise the inconsistency upstream, nothing depends on it |
 | Service name | `_voice-incubator._tcp`, `_voice-labs._tcp` is legacy | Only `_voice-incubator._tcp` |
-| Port | Default 6055. The app also takes a satellite "by address" with another port | `--incubator-port`, default 6055. The peripheral API moves to **6060** (below) |
+| Port | Default 6055. The app also takes a satellite "by address" with another port | `--incubator-port`, default 6055. The peripheral API has its own `--incubator-peripheral-port`, default **6060** (below) |
 | `model` | `linux` is defined | `linux` |
 | `wake_format` | Absent = "none from the app", the app pushes nothing and treats the satellite as press-to-talk or own wake words | Absent (no MixedNet) |
 | Wake word name in `CALL_START` | `server.py` `_verify_wake()`: a name the app has a verifier for (`wake.yaml`: `okay_nabu`, `hey_jarvis`, `hey_mycroft`) is **verified with Kaldi on the pre-roll**; any other name "stands as detected" (unverified) | Report the model file id without the openWakeWord version. So LVA's Okay Nabu / Hey Jarvis / Hey Mycroft get the second check. **Untested** with the real app |
@@ -150,14 +159,17 @@ Behavior the spec only implies, read from the firmware and the app, that the imp
 
 ## 6. Conflicts and open questions
 
-1. **Port 6055.** The incubator server and the peripheral API both default to it. In this mode the peripheral API default becomes `6060`
-   (an explicit `--peripheral-port` that differs is kept; one equal to `--incubator-port` is moved to 6060 with a log line).
-2. **No Home Assistant entities** in this mode (mute, volume, sensitivity, `Voice pipeline`). Volume comes from the peripheral API. **Mute does not yet:**
-   the peripheral commands for mute, start and stop reach the pipeline through `state.satellite`, which does not exist in this mode, so they do
-   nothing (Phase 2, needs a change in both peripheral API versions or a fallback to `state.incubator`). The stored mute state is applied at start.
-   Running the ESPHome server **and** the incubator server together is not implemented (the task says it is not required).
-3. **`Voice pipeline: Incubator` placeholder.** The select entity of the ESPHome mode still offers *Incubator*, which falls back to the standard
-   pipeline. It is left alone for now. It should be removed or point to `--enable-incubator` when this leaves the experimental branch.
+1. **Port 6055.** The incubator server and the peripheral API of the normal mode both default to it. In this mode the peripheral API listens on
+   `--incubator-peripheral-port` (default `6060`), `--peripheral-port` is not used, and LVA exits at start unless `--port`, `--incubator-port` and
+   `--incubator-peripheral-port` are three different ports.
+2. **Home Assistant.** The ESPHome server runs in both modes. In this one it offers a device without an Assist satellite (see the beginning of this
+   page). The peripheral API versions are frozen and look for the connection to Home Assistant in `state.satellite`, so `IncubatorControls` is
+   assigned there instead of changing them. Things that are affected by a non-None `state.satellite` were checked: the audio thread's
+   reload of the wake word sensitivities skips the entities, which do not exist in this mode (`IncubatorControls.state` is there for it), the audio thread picks `state.incubator` before `state.satellite`, and `state.connected` is set by
+   `HomeAssistantLink` after login (version 1 decides about a reconnect by it). `lva_status` still describes the app.
+3. **Switching modes.** The entity keys differ between the modes (they are the position in the entity list), but Home Assistant identifies ESPHome
+   entities by name (see `CLAUDE.md`), so the shared entities stay. The Assist entities (Assist satellite, wake word and voice pipeline selects,
+   sensitivities, thinking sound, timers) become unavailable in the incubator mode and return when switching back.
 4. **Wake word verification with LVA's own words** is a code-level conclusion, not a measurement. Detection latency of LVA's microWakeWord must be
    close to the firmware's for the app's 1.4 s window. Needs a test with the real app.
 5. **Cancelling playback.** `soundcard` cannot flush the server buffer, so after a cancel up to the stream's buffer (about 64 ms of audio
@@ -207,7 +219,7 @@ App to satellite:
 |---|---|---|---|
 | 0 | This document | Reviewed | |
 | 1 | Server, mDNS, framing, `HELLO`, mic capture + pre-roll, wake word call, `CALL_START`/`AUDIO_IN`/`CALL_END`/`HANGUP`, `AUDIO_OUT`/`END`/`DRAINED`, `CONFIG` | Frames survive any split of the byte stream; `HELLO` parses with the app's own `Hello.parse`; pre-roll bytes = `preroll_bytes`; the live audio follows the pre-roll in order; a second client is refused; `HANGUP` ends the call; discard after cancel; `DRAINED` only after the sink says the audio was heard; disconnect in a call and in playback cleans up | A basic interaction with the real app, listening tests |
-| 2 | What is left of the call lifecycle: manual call and cancel from peripherals and the stop word (`IncubatorSatellite.start_listening()`/`stop_listening()` exist but nothing calls them), runtime mute, timers/announcement events, `DEVICE_EVENT`, `STATUS`, IP-change following | State machine tests, ducking owners balanced in every end path | Everyday reliability |
+| 2 | What is left of the call lifecycle: the stop word, timers/announcement events, `DEVICE_EVENT`, `STATUS`, IP-change following (manual call, cancel and runtime mute from peripherals and Home Assistant are done, see Status) | State machine tests, ducking owners balanced in every end path | Everyday reliability |
 | 3 | MixedNet executor, `MODEL_*`, `WAKE_REPORT`, model slots, stop word | Blob decoding compared with the app's `check_mixednet.py` | |
 | 4 | AEC capture, monitor, intercom | | Hardware with a second capture |
 
@@ -220,13 +232,19 @@ keepalive, `HELLO` on connect, mDNS, capture with a pre-roll that ends exactly a
 follow-up (`HANGUP listen`), call timeout, cancel by mute, `AUDIO_OUT`/`AUDIO_OUT_END`/`PLAYBACK_DRAINED` with a bounded buffer and TCP backpressure,
 `CONFIG` for the output rate, event mapping, ducking with the owner `conversation`, `lva_status` for the app, the options and the runtime.
 
+Also implemented: the reduced ESPHome device for Home Assistant (media player, microphone settings with the mute switch, duck volume reduction and
+output devices), the peripheral API on `--incubator-peripheral-port` with everything a peripheral needs (LED light, button press sensor and button
+lock entities in Home Assistant, button commands, manual call and cancel, mute, volume, media player).
+
 **Not implemented yet** (not advertised in `HELLO` where the protocol has a capability for it, ignored with one warning per message kind otherwise):
-manual call and cancel from peripherals and the stop word, runtime mute, `STATUS`, `DEVICE_EVENT`, timer/announcement/night events, following a
-changed IP address, `MODEL_*`/`wake_format`/`WAKE_REPORT`, echo cancellation reference, monitor, intercom.
+the stop word, `STATUS`, `DEVICE_EVENT`, timer/announcement/night events, following a changed IP address, `MODEL_*`/`wake_format`/`WAKE_REPORT`,
+echo cancellation reference, monitor, intercom.
 
 **Tested:** unit tests with a mock app over a real TCP connection on localhost and a fake audio sink (`tests/unit/test_incubator_*.py`,
-`test_voice_frontend.py`, the seam in `test_main.py`). A throwaway script (not in the repository) compared the protocol layer with the app's own
+`test_voice_frontend.py`, the seam in `test_main.py`), and end-to-end tests with a real LVA process, the virtual microphone and speaker of
+`tests/e2e/README.md`, a mock app, a fake Home Assistant and a fake peripheral (`tests/e2e/test_voice_incubator.py`,
+`tests/e2e/test_voice_incubator_peripherals.py`). A throwaway script (not in the repository) compared the protocol layer with the app's own
 `voice_incubator/protocol.py` at `d4f2f15`: all message numbers, `HELLO` read by `Hello.parse`, frame bytes in both directions, and the fields
 of `CALL_START`, `HANGUP`, `CONFIG` and `EVENT` the app reads and sends. **Not tested:** the real Voice Incubator app, a real microphone, a real speaker and sound server (latency of
-`PLAYBACK_DRAINED`, what is heard after a cancel), the wake word check of the app with LVA's wake words, echo, and the end-to-end tests of the
-ESPHome mode with the changed `process_audio()` (`./script/e2e` needs PulseAudio). No hardware or compatibility is claimed.
+`PLAYBACK_DRAINED`, what is heard after a cancel), the wake word check of the app with LVA's wake words, echo, real Home Assistant, and real LED or
+button hardware. No hardware or compatibility is claimed.

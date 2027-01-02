@@ -313,7 +313,7 @@ class TestCallStart:
         r = await rig()
         app = await r.connect()
         await open_call(r, app)
-        r.state.music_player.duck.assert_called_once_with(owner="conversation")
+        r.state.ducking.duck.assert_called_once_with("conversation")
 
     async def test_wake_words_are_ignored_while_the_call_is_open(self, rig):
         r = await rig()
@@ -377,7 +377,7 @@ class TestCallEnd:
         app.send_json(MessageType.HANGUP, {"reason": "done"})
         await r.settle(0.1)
         assert not r.satellite.active
-        r.state.music_player.unduck.assert_called_once_with(owner="conversation")
+        r.state.ducking.unduck.assert_called_once_with("conversation")
         assert r.event_types()[-1] == LVAEvent.IDLE
 
     async def test_no_more_audio_goes_to_the_app_after_the_hangup(self, rig):
@@ -409,11 +409,11 @@ class TestCallEnd:
         await open_call(r, app)
         app.send_json(MessageType.HANGUP, {"reason": "question", "listen": True})
         await app.next_of(MessageType.CALL_START)
-        r.state.music_player.duck.assert_called_once()
-        r.state.music_player.unduck.assert_not_called()
+        r.state.ducking.duck.assert_called_once()
+        r.state.ducking.unduck.assert_not_called()
         app.send_json(MessageType.HANGUP, {"reason": "done"})
         await r.settle(0.1)
-        r.state.music_player.unduck.assert_called_once_with(owner="conversation")
+        r.state.ducking.unduck.assert_called_once_with("conversation")
 
     async def test_a_follow_up_does_not_announce_a_second_wake_word(self, rig):
         r = await rig()
@@ -461,7 +461,7 @@ class TestCallEnd:
         assert frame.json() == {"reason": "timeout"}
         await r.settle(0.05)
         assert not r.satellite.active
-        r.state.music_player.unduck.assert_called_once()
+        r.state.ducking.unduck.assert_called_once()
 
     async def test_what_the_app_says_after_a_timeout_is_still_played(self, rig):
         r = await rig(call_timeout_seconds=0.2)
@@ -496,7 +496,7 @@ class TestCallEnd:
         app.close()
         await r.settle(0.3)
         assert not r.satellite.active
-        r.state.music_player.unduck.assert_called_once_with(owner="conversation")
+        r.state.ducking.unduck.assert_called_once_with("conversation")
         assert r.event_types()[-2:] == [LVAEvent.IDLE, LVAEvent.LVA_STATUS]
         await r.audio(2)
         await r.wake()
@@ -523,7 +523,7 @@ class TestCancel:
         assert (await app.next_of(MessageType.CALL_END)).json() == {"reason": "cancelled"}
         await r.settle(0.05)
         assert not r.satellite.active
-        r.state.music_player.unduck.assert_called_once()
+        r.state.ducking.unduck.assert_called_once()
 
     async def test_cancelling_without_a_call_does_nothing(self, rig):
         r = await rig()
@@ -722,6 +722,22 @@ class TestEvents:
         app.send_json(MessageType.EVENT, {"no_type": True})
         await r.settle(0.1)
         assert r.events() == [(LVAEvent.LVA_STATUS, {"status": "connected"})]
+
+
+class TestMediaPlaying:
+    async def test_sendspin_playing_reaches_the_peripherals_between_calls(self, rig):
+        r = await rig()
+        r.satellite.emit_media_playing()
+        assert (LVAEvent.MEDIA_PLAYER_PLAYING, None) in r.events()
+
+    async def test_but_not_during_a_call_so_the_state_of_the_call_stays(self, rig):
+        r = await rig()
+        app = await r.connect()
+        await open_call(r, app)
+        before = r.events()
+        r.satellite.emit_media_playing()
+        await r.settle(0.05)
+        assert r.events() == before
 
 
 class TestMicrophoneBackpressure:

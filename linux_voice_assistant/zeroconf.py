@@ -47,6 +47,10 @@ class HomeAssistantZeroconf:
         await self._aiozc.async_update_service(service_info)
         _LOGGER.debug("Zeroconf discovery updated: %s", service_info)
 
+    async def close(self) -> None:
+        """Remove the announcement and close the mDNS sockets."""
+        await self._aiozc.async_close()
+
     def _build_service_info(self) -> AsyncServiceInfo:
         properties = {
             "version": "2025.9.0",

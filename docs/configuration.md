@@ -10,7 +10,7 @@
 ```sh
 usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] [--list-input-devices] [--audio-input-block-size AUDIO_INPUT_BLOCK_SIZE] [--audio-output-device AUDIO_OUTPUT_DEVICE] [--music-output-device MUSIC_OUTPUT_DEVICE] [--mpv-player-duck-mode {duck,pause}] [--enable-volume-hardware-sync {0,1}] [--enable-sendspin-bridge {0,1}] [--sendspin-control-dir SENDSPIN_CONTROL_DIR] [--sendspin-player-duck-mode {pulse,stop,duck}] [--list-output-devices] [--wake-word-root-dir WAKE_WORD_ROOT_DIR]  [--mic-auto-gain] [--mic-noise-suppression]
                    [--wake-model WAKE_MODEL] [--wake-model-2 WAKE_MODEL_2] [--stop-model STOP_MODEL] [--refractory-seconds REFRACTORY_SECONDS] [--wakeup-sound WAKEUP_SOUND] [--timer-finished-sound TIMER_FINISHED_SOUND] [--processing-sound PROCESSING_SOUND] [--continue-conversation-sound CONTINUE_CONVERSATION_SOUND]
-                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification,incubator}] [--enable-incubator {0,1}] [--incubator-port INCUBATOR_PORT] [--incubator-preroll-ms INCUBATOR_PREROLL_MS] [--incubator-output-rates INCUBATOR_OUTPUT_RATES] [--incubator-call-timeout INCUBATOR_CALL_TIMEOUT] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
+                   [--mute-sound MUTE_SOUND] [--unmute-sound UNMUTE_SOUND] [--preferences-file PREFERENCES_FILE] [--host HOST] [--network-interface NETWORK_INTERFACE] [--mac-address MAC_ADDRESS] [--port PORT] [--enable-encryption] [--encryption-key-file ENCRYPTION_KEY_FILE] [--enable-thinking-sound] [--enable-continue-conversation-sound {0,1}] [--voice-pipeline {standard,second_verification}] [--wake-word-verification-timeout SECONDS] [--enable-incubator {0,1}] [--incubator-port INCUBATOR_PORT] [--incubator-peripheral-port INCUBATOR_PERIPHERAL_PORT] [--incubator-preroll-ms INCUBATOR_PREROLL_MS] [--incubator-output-rates INCUBATOR_OUTPUT_RATES] [--incubator-call-timeout INCUBATOR_CALL_TIMEOUT] [--enable-zeroconf {0,1}] [--listen-during-wake-sound] [--debug]
 ```
 
 </details>
@@ -40,13 +40,14 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--audio-input-device` | `AUDIO_INPUT_DEVICE` | Input device, by its name (or a part of it) from the device list (`--list-input-devices`, `LIST_DEVICES`). Microphones are searched first, then monitor sources (they record a speaker output). Without it, the default input of PulseAudio/PipeWire at startup is used; if that is a monitor source, the first microphone is used, and without any microphone LVA exits with an error, see [behavior.md](behavior.md#basics-three-audio-channels) | Default input at startup |
 | `--audio-input-block-size` | `AUDIO_INPUT_BLOCK_SIZE` | Audio input block size in samples | 1024 |
 | `--audio-input-channels` | `AUDIO_INPUT_CHANNELS` | Number of audio input channels to capture (2 for devices with a hardware AEC reference channel). Does not change what is sent to Home Assistant | 1 |
-| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm | `pulse` |
-| `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device) | `--audio-output-device` |
-| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume to 50 %, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
-| `--enable-volume-hardware-sync` | `ENABLE_VOLUME_HARDWARE_SYNC` | `1` sets LVA's volume on the sink of `--audio-output-device` (and `--music-output-device`) in PulseAudio/PipeWire instead of in its own players, and takes over changes of that sink volume (for example from the volume buttons of a USB speaker). The players then stay at 100 % and the sink volume also changes everything else that plays on it; volume and mute are then not synced with a Sendspin group. `0` sets the volume in the players. See [behavior.md](behavior.md#volume) | `0` |
+| `--audio-output-device` | `AUDIO_OUTPUT_DEVICE` | Audio output device name, use a `pulse/...` name from the device list (`--list-output-devices`, `LIST_DEVICES`). Used for the assistant sounds and for the timer alarm. A device name (`pulse/...`) wins over the device chosen in the [Output Device Default](#audio-output-device) select at every start, a bare driver name such as `pulse` does not | `pulse` |
+| `--music-output-device` | `MUSIC_OUTPUT_DEVICE` | Music/media output device name (defaults to the voice output device). A device name (`pulse/...`) wins over the choice in the [Output Device Music](#music-output-device) select at every start, a bare driver name such as `pulse` does not | `--audio-output-device` |
+| `--mpv-player-duck-mode` | `MPV_PLAYER_DUCK_MODE` | What the music of LVA does while the assistant talks, an announcement plays or a timer rings: `duck` lowers the volume by `--duck-volume-reduction`, `pause` pauses the music and resumes it afterwards. Does not change the assistant player or the timer alarm: the alarm is always lowered, never paused | `duck` |
+| `--duck-volume-reduction` | `DUCK_VOLUME_REDUCTION` | Percent by which ducking lowers the volume, 0 to 100: `0` leaves it unchanged, `50` halves it, `100` silences it. Applies to LVA's music (`--mpv-player-duck-mode duck`), the timer alarm while the assistant speaks and a Sendspin player (`pulse` and `duck` mode), for every reason to duck. Sets the number *Duck volume reduction* and stores it on every start, so a value set in Home Assistant lasts only until the next start. Leave it unset or empty to keep the stored value. See [behavior.md](behavior.md#basics-three-audio-channels) | stored value, else 50 |
+| `--enable-volume-hardware-sync` | `ENABLE_VOLUME_HARDWARE_SYNC` | `1` sets LVA's volume on the sink of the audio (and music) output device in PulseAudio/PipeWire instead of in its own players, and takes over changes of that sink volume (for example from the volume buttons of a USB speaker). The players then stay at 100 % and the sink volume also changes everything else that plays on it; volume and mute are then not synced with a Sendspin group. `0` sets the volume in the players. See [behavior.md](behavior.md#volume) | `0` |
 | `--enable-sendspin-bridge` | `ENABLE_SENDSPIN_BRIDGE` | `1` controls a Sendspin player (`sendspin-cli`, for example the Music Assistant Local Audio add-on) through its control socket: ducking, the state of the media player, play/pause/stop, volume and mute, see [behavior.md](behavior.md#sendspin-player). `0` turns it off, LVA then leaves the player alone | 1 |
 | `--sendspin-control-dir` | `SENDSPIN_CONTROL_DIR` | Directory that holds `control.sock`, the control socket of the Sendspin player. Nothing is controlled through the socket while it does not exist. The socket has mode `0600`, so the player has to run as the user of LVA. In Docker the directory is mounted at the same path | `/run/sendspin-cli/socket` |
-| `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire to 50 % (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group to 50 % | `pulse` |
+| `--sendspin-player-duck-mode` | `SENDSPIN_PLAYER_DUCK_MODE` | What happens to the Sendspin player while the assistant talks, an announcement plays or a timer rings: `pulse` lowers its sound stream in PulseAudio/PipeWire by `--duck-volume-reduction` (only while it plays; the Local Audio add-on passes the change on to its Sendspin group, so the other players are ducked too, needs the control socket to see that; without the sound server or a stream of the player nothing is ducked), `stop` stops it and starts it again afterwards, `duck` lowers the volume of the whole Sendspin group by `--duck-volume-reduction` | `pulse` |
 | `--mic-volume` | `MIC_VOLUME` | Microphone volume 0 to 100, overrides the stored Mic Volume on every start. Leave it unset or empty to keep the stored value | stored value, else 100 |
 | `--mic-auto-gain` | `MIC_AUTO_GAIN` | Add WebRTC Gain to Mic | 0 |
 | `--mic-noise-suppression` | `MIC_NOISE_SUPPRESSION` | Add WebRTC Noise Suppression to Mic | 0 |
@@ -68,7 +69,8 @@ usage: __main__.py [-h] [--name NAME] [--audio-input-device AUDIO_INPUT_DEVICE] 
 | `--continue-conversation-delay` | `CONTINUE_CONVERSATION_DELAY` | Delay before mic opens for continued conversation | 0.5 |
 | `--enable-thinking-sound` | `ENABLE_THINKING_SOUND` | Enable thinking sound on startup | False |
 | `--enable-continue-conversation-sound` | `ENABLE_CONTINUE_CONVERSATION_SOUND` | `1` plays a sound when the microphone opens again for a follow-up question, `0` does not. See [behavior](behavior.md#talking-to-the-assistant) | 0 |
-| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard`, `second_verification` or `incubator`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, `incubator` is a placeholder (native Voice Incubator support is the separate `--enable-incubator` mode); otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
+| `--voice-pipeline` | `VOICE_PIPELINE` | Sets the select *Voice pipeline* at startup and stores it: `standard` or `second_verification`. Not set: the stored value is kept, which is `standard` until it is changed. `second_verification` only runs while Home Assistant asks for wake word audio, otherwise the standard pipeline runs. See [Voice pipeline](#voice-pipeline) | not set (stored value, `standard`) |
+| `--wake-word-verification-timeout` | `WAKE_WORD_VERIFICATION_TIMEOUT` | Seconds to wait for Home Assistant to accept or reject a wake word in the *Second-verification* pipeline, counted from the detection. Then LVA aborts the run. Must be above 0. Has no effect with the standard pipeline. See [behavior.md](behavior.md#wake-word-verification-by-home-assistant) | `2` |
 | `--timer-max-ring-seconds` | `TIMER_MAX_RING_SECONDS` | Seconds after which the timer stops ringing. `0` turns the limit off: a timer then rings until it is stopped | 900.0 |
 
 </details>
@@ -80,8 +82,9 @@ These parameters only matter with `--enable-incubator 1`, see [Voice Incubator m
 
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
-| `--enable-incubator` | `ENABLE_INCUBATOR` | `1` runs LVA as a satellite of the Voice Incubator app instead of Home Assistant: the ESPHome API is not started, LVA does not connect to Home Assistant and there are no Home Assistant entities. `0` is the normal mode, in which none of the Voice Incubator parts run | 0 |
-| `--incubator-port` | `INCUBATOR_PORT` | TCP port the Voice Incubator app connects to. The peripheral API moves to port `6060` if it would use the same port | 6055 |
+| `--enable-incubator` | `ENABLE_INCUBATOR` | `1` runs LVA as a satellite of the Voice Incubator app, which has to be installed: the app is the voice assistant. Home Assistant still connects over the ESPHome API (`--port`), but only gets the media player, the microphone settings with the mute switch and the audio settings, see [Voice Incubator mode](#voice-incubator-mode-experimental). `0` is the normal mode, in which none of the Voice Incubator parts run | 0 |
+| `--incubator-port` | `INCUBATOR_PORT` | TCP port the Voice Incubator app connects to. Must differ from `--port` and `--incubator-peripheral-port` | 6055 |
+| `--incubator-peripheral-port` | `INCUBATOR_PERIPHERAL_PORT` | Port of the peripheral WebSocket API with `--enable-incubator 1`. It replaces `--peripheral-port` in this mode, so the API does not use the port `6055` of the satellite. Must differ from `--port` and `--incubator-port` | 6060 |
 | `--incubator-preroll-ms` | `INCUBATOR_PREROLL_MS` | Milliseconds of microphone audio from before the wake word that LVA sends to the app (0 to 5000). The app checks the wake word in this audio and needs about 1500 | 1500 |
 | `--incubator-output-rates` | `INCUBATOR_OUTPUT_RATES` | Sample rates in Hz, separated by commas, that LVA offers for the audio the app plays. `16000` is always offered, the app uses the highest rate it knows. LVA plays at the rate the app chose | 16000,48000 |
 | `--incubator-call-timeout` | `INCUBATOR_CALL_TIMEOUT` | Seconds after the start of a call at which LVA ends it if the app has not hung up. `0` turns the limit off | 30.0 |
@@ -113,7 +116,7 @@ These parameters only matter with `--enable-incubator 1`, see [Voice Incubator m
 | Parameter | Environment variable | Description | Default |
 | --- | --- | --- | --- |
 | `--peripheral-host` | `PERIPHERAL_HOST` | Bind address for the peripheral WebSocket API. The default accepts connections from this machine only; `0.0.0.0` accepts them from every device on the network (no authentication) | 127.0.0.1 |
-| `--peripheral-port` | `PERIPHERAL_PORT` | Port for the peripheral WebSocket API. With `--enable-incubator 1` and the same port as `--incubator-port`, the peripheral API uses `6060` instead | 6055 |
+| `--peripheral-port` | `PERIPHERAL_PORT` | Port for the peripheral WebSocket API. Not used with `--enable-incubator 1`: `--incubator-peripheral-port` applies then | 6055 |
 | `--peripheral-volume-step` | `PERIPHERAL_VOLUME_STEP` | Volume change per button press, 0.0–1.0 | 0.05 |
 | `--enable-remote-unmute` | `ENABLE_REMOTE_UNMUTE` | `1`: Home Assistant can mute and unmute the microphone, like a peripheral. `0`: only a peripheral can unmute; Home Assistant has no Mute switch and only shows the mute state | 1 |
 | `--disable-peripheral-api` | `DISABLE_PERIPHERAL_API` | Disable the peripheral WebSocket API entirely | False |
@@ -150,19 +153,24 @@ These variables have no command line parameter.
 
 ## Voice Incubator mode (experimental)
 
-> **Requires the [Voice Incubator app](https://github.com/OHF-Voice/voice-incubator).** In this mode LVA does not talk to Home Assistant, the app is the only
-> counterpart. Without a running app LVA only waits for a connection and nobody answers. The Docker image of the branch `voice-incubator` is
+> **Requires the [Voice Incubator app](https://github.com/OHF-Voice/voice-incubator).** In this mode the app is the voice assistant: Assist of Home Assistant is not
+> used. Without a running app LVA only waits for a connection and nobody answers. The Docker image of the branch `voice-incubator` is
 > `ghcr.io/ohf-voice/linux-voice-assistant:incubator`, which is the default image of its `docker-compose.yml` (set `LVA_IMAGE_TAG` in `.env` to use another tag).
 
-With `--enable-incubator 1` LVA is a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app instead of a voice satellite of Home Assistant. LVA still detects the wake word and records and plays audio, the app does everything else (checking the wake word, speech recognition, answering, text to speech, timers and announcements). How the mode behaves is described in [behavior.md](behavior.md#voice-incubator-mode), the design and the protocol in [voice_incubator.md](development/voice_incubator.md).
+With `--enable-incubator 1` LVA is a satellite of the [Voice Incubator](https://github.com/OHF-Voice/voice-incubator) app instead of a voice satellite of Home Assistant. LVA still detects the wake word and records and plays audio, the app does everything else (checking the wake word, speech recognition, answering, text to speech, timers and announcements). LVA stays an ESPHome device for Home Assistant, but not a voice assistant. How the mode behaves is described in [behavior.md](behavior.md#voice-incubator-mode), the design and the protocol in [voice_incubator.md](development/voice_incubator.md).
 
 What changes compared with the normal mode:
 
-- The ESPHome API on `--port` is not started and LVA does not announce itself to Home Assistant. There are no entities on a device page, so the settings of [Dashboard / HomeAssistant Entities](#dashboard--homeassistant-entities) cannot be changed at runtime in this mode: they come from the stored preferences and the parameters. The volume can be changed by a [peripheral](peripheral_api/readme.md). Muting the microphone at runtime is not available in this mode yet (the stored mute state is applied at start).
-- LVA listens on `--incubator-port` (default `6055`) and announces `_voice-incubator._tcp` via mDNS, unless `--enable-zeroconf 0` is set. Then add the satellite in the app by its address. One app is served at a time.
-- The peripheral API moves from port `6055` to `6060` when both use the same port. A peripheral that connects to the default port has to use `6060`; the log says which port the peripheral API uses.
-- `--enable-encryption` only applies to the ESPHome API and is ignored.
-- The wake words and their sensitivity are the stored ones (see `--wake-model`), the microphone settings (`--mic-volume`, `--mic-auto-gain`, `--mic-noise-suppression`) and Sendspin ducking work as before. LVA's own music player and timers are not used, playing music and timers are the business of the app.
+- **Home Assistant** connects as usual (ESPHome API on `--port`, mDNS `_esphomelib._tcp`, `--enable-encryption` works). LVA does not announce a voice assistant, so Home Assistant creates no Assist satellite. The device page has only these entities, described in [Dashboard / HomeAssistant Entities](#dashboard--homeassistant-entities):
+  - the **Media Player**,
+  - the microphone settings **Mic Auto Gain**, **Mic Noise Suppression**, **Mic Volume** and the **Mute** switch (a muted microphone cancels a call that is open and starts no new one),
+  - the audio settings **Duck volume reduction**, **Output Device Default** and **Output Device Music**,
+  - what peripherals register over the [peripheral API](peripheral_api/readme.md): their LED light, **Button Press** and **Disable button controls**. They appear after the entities above, as in the normal mode (Home Assistant reconnects once when a peripheral registers late).
+
+  Everything else (wake word selects and sensitivities, *Voice pipeline*, *Active voice pipeline*, *Thinking Sound*, *Timer ringing*) is not offered: the voice assistant side is inside the app. The wake words and their sensitivity are the stored ones (see `--wake-model`).
+- LVA listens on `--incubator-port` (default `6055`) and announces `_voice-incubator._tcp` via mDNS, unless `--enable-zeroconf 0` is set. Then add the satellite in the app by its address. One app is served at a time. `--enable-zeroconf 0` also stops the announcement for Home Assistant: add the device there by its address and port `6053`.
+- The peripheral API (all versions) listens on `--incubator-peripheral-port` (default `6060`), not on `--peripheral-port`, so it never uses the port of the satellite. A peripheral has to use that port; the log says which one. LEDs, buttons, mute, volume and the media player of a peripheral work as in the normal mode, and a button can start or cancel a call. LVA stops at startup with status 1 if `--port`, `--incubator-port` and `--incubator-peripheral-port` are not three different ports.
+- The microphone settings (`--mic-volume`, `--mic-auto-gain`, `--mic-noise-suppression`), ducking and Sendspin ducking work as before. LVA's own timers are not used, timers are the business of the app.
 
 ---
 
@@ -253,11 +261,10 @@ LVA has several voice pipelines, each runs a whole conversation in its own way (
 | --- | --- | --- |
 | **Standard** (default) | `standard` | The standard pipeline: wake sound, then listening. |
 | **Second-verification** | `second_verification` | The wake word verification pipeline while Home Assistant asks for wake word audio (Voice support app): LVA sends the audio from before each detected wake word, Home Assistant can reject false detections, and no wake sound plays. While Home Assistant does not ask for it (the Voice support integration is not set up, an active wake word is unknown to it, or LVA runs with `--output-only`), the standard pipeline runs. |
-| **Incubator** | `incubator` | A placeholder, not implemented yet. The standard pipeline runs, LVA logs a warning and the sensor *Active voice pipeline* shows the error below. It is not the Voice Incubator mode: that one is started with `--enable-incubator 1` and does not talk to Home Assistant. |
 
-All options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
+Both options are always offered. The choice is stored. It takes effect at once, or when the conversation that is running has ended. `--voice-pipeline` sets it at every start, without the option the stored value is kept.
 
-The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead: always with *Incubator*, and with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
+The read-only sensor **Active voice pipeline** under *Diagnostic* shows the pipeline that really runs: `Standard` or `Second-verification`. It shows `ERROR (fallback to standard enabled)` while the chosen pipeline cannot run and the standard pipeline runs instead, that is with *Second-verification* while Home Assistant does not ask for wake word audio. See [behavior.md](behavior.md#voice-pipelines-different-ways-a-conversation-runs).
 
 </details>
 
@@ -273,6 +280,50 @@ The **Media Player** entity controls playback (play, pause, stop) and volume of:
 All of them share one volume. The slider changes all of them at once, and the value is restored on the next startup.
 
 ![Media player entity](images/media_player.png)
+
+</details>
+
+<details id="audio-output-device">
+<summary><b>Output Device Default</b> – Select: choose the PulseAudio/PipeWire output of the satellite</summary>
+
+Matching parameters: `--audio-output-device`<br>
+Matching environment variables: `AUDIO_OUTPUT_DEVICE`
+
+The **Output Device Default** select lists the outputs of the sound server by the names that `--list-output-devices` prints: `pulse` (the default output of the sound server) and every `pulse/...` device, for example local speakers, USB sound cards, Bluetooth speakers connected by the system or AirPlay speakers. LVA reads the list at startup and again whenever Home Assistant connects; a device added later appears after the next reconnect at the latest.
+
+Choosing a device moves the assistant sounds, the timer sound and the music to that device. The music only moves along while the [Output Device Music](#music-output-device) select is set to `Same as Output Device Default`. `pulse` returns to the default output of the sound server. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--audio-output-device` until the device is back.
+
+If `--audio-output-device` / `AUDIO_OUTPUT_DEVICE` names a device (for example `pulse/alsa_output.usb`), that device is used on every start and the select shows it. A choice in Home Assistant then applies until the next restart. With the default `pulse` the stored choice is used.
+
+</details>
+
+<details id="music-output-device">
+<summary><b>Output Device Music</b> – Select: choose the output of the music player</summary>
+
+Matching parameters: `--music-output-device`<br>
+Matching environment variables: `MUSIC_OUTPUT_DEVICE`
+
+The **Output Device Music** select chooses where the music of the satellite plays. `Same as Output Device Default` (the default) plays it where the assistant sounds play. The other options are the same devices as in the [Output Device Default](#audio-output-device) select.
+
+Choosing a device moves the music to that device, it keeps playing; the assistant sounds and the timer sound stay where they are. The choice is saved in `preferences.json` and used on the next start; if the device is missing at that start, LVA uses `--music-output-device` (or the audio output) until the device is back.
+
+If `--music-output-device` / `MUSIC_OUTPUT_DEVICE` names a device (for example `pulse/alsa_output.usb`), that device is used on every start and the select shows it. A choice in Home Assistant then applies until the next restart.
+
+</details>
+
+<details id="duck-volume-reduction">
+<summary><b>Duck volume reduction</b> – Number: how much the music is lowered while the assistant talks (0–100 %)</summary>
+
+Matching parameter: `--duck-volume-reduction`<br>
+Matching environment variable: `DUCK_VOLUME_REDUCTION`
+
+While the assistant talks, an announcement plays or a timer rings, LVA lowers (*ducks*) the music. **Duck volume reduction** sets by how many percent of the set volume: `0` leaves the music as loud as it is, `50` (the default) halves it, `100` silences it. The same value is used for:
+
+- LVA's own music (with `--mpv-player-duck-mode duck`, the default; with `pause` the music is paused instead and the value is not used),
+- the sound of a ringing timer while the assistant speaks or an announcement plays,
+- a Sendspin player in the duck modes `pulse` and `duck` (not in `stop`).
+
+The value is stored; if none is stored yet, 50 is stored at startup. A change applies from the next ducking on, music that is ducked right now keeps its volume until the ducking ends. If `--duck-volume-reduction` or `DUCK_VOLUME_REDUCTION` is set, it sets the value at every start, see [behavior.md](behavior.md#basics-three-audio-channels).
 
 </details>
 

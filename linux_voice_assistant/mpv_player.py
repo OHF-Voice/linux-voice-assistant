@@ -1,13 +1,10 @@
 # mpv_player.py
 import logging
 import threading
-from typing import Callable, List, Optional, Set, Union
+from typing import Callable, List, Optional, Union
 
 from .player.libmpv import LibMpvPlayer
 from .player.state import PlayerState
-
-_DUCK_OWNERS = ("conversation", "timer", "announce", "media_announcement")
-_DUCK_MODES = ("duck", "pause")
 
 
 class MpvMediaPlayer:
@@ -18,37 +15,36 @@ class MpvMediaPlayer:
     delegates all playback logic to LibMpvPlayer.
     """
 
-    def __init__(self, device: str | None = None, name: str = "mpv", duck_mode: str = "duck") -> None:
+    def __init__(self, device: str | None = None, name: str = "mpv") -> None:
         """
         :param device: mpv audio device name, None for the default.
         :param name: Name of the player in the log, for example ``music`` or ``tts``.
-        :param duck_mode: ``duck`` lowers the volume while ducked, ``pause`` pauses playback and resumes it afterwards.
-        :raises ValueError: If the duck mode is not a known one.
         """
-        if duck_mode not in _DUCK_MODES:
-            raise ValueError(f"Unknown duck mode {duck_mode!r}, expected one of {_DUCK_MODES}")
         self._log = logging.getLogger(f"{self.__class__.__name__}[{name}]")
         self._player = LibMpvPlayer(device=device, name=name)
         self._done_callback: Optional[Callable[[], None]] = None
+        self._done_on_supersede = False
         self._playlist: List[str] = []
         self._duck_lock = threading.Lock()
-        self._duck_owners: Set[str] = set()
-        self._duck_mode = duck_mode
         self._paused_by_duck = False
 
-        self._log.debug("MpvMediaPlayer initialized (device=%s, duck mode=%s)", device, duck_mode)
+        self._log.debug("MpvMediaPlayer initialized (device=%s)", device)
 
     def play(
         self,
         url: Union[str, List[str]],
         done_callback: Optional[Callable[[], None]] = None,
         stop_first: bool = False,
+        done_on_supersede: bool = False,
     ) -> None:
         """
         Play a media URL.
         :param url: Media URL or list of URLs for sequential playback.
         :param done_callback: Optional callback invoked when playback finishes.
         :param stop_first: Kept for API compatibility.
+        :param done_on_supersede: Also invoke ``done_callback`` when a later ``play()`` replaces this playback.
+            By default a replaced playback drops its callback. That includes a playback that already ended
+            and only waits for its audio to drain.
         """
         # Handle single URL vs list
         if isinstance(url, str):
@@ -61,10 +57,13 @@ class MpvMediaPlayer:
             return
 
         # Track is changing - stop if needed
+        superseded: Optional[Callable[[], None]] = None
         if self._done_callback is not None:
             if self._player.state() != PlayerState.IDLE:
                 self._log.debug("Stopping active playback before starting new media")
                 self._player.stop(for_replacement=True)
+            if self._done_on_supersede:
+                superseded = self._done_callback
             self._done_callback = None
 
         self._log.info("Playing %d URL(s): %s", len(urls), urls[0])
@@ -73,10 +72,18 @@ class MpvMediaPlayer:
         # Store playlist and callback
         self._playlist = urls
         self._done_callback = done_callback
+        self._done_on_supersede = done_on_supersede
 
         # Start playing first URL
         next_url = self._playlist.pop(0)
         self._player.play(next_url, done_callback=self._on_track_finished, stop_first=stop_first)
+
+        if superseded is not None:
+            self._log.debug("Invoking done_callback of the replaced playback")
+            try:
+                superseded()
+            except Exception as e:
+                self._log.exception("Error in done_callback: %s", e)
 
     def _on_track_finished(self) -> None:
         """Called when a track finishes - plays next or invokes done callback."""
@@ -108,6 +115,13 @@ class MpvMediaPlayer:
         self._log.debug("resume() called")
         self._release_pause_by_duck()
         self._player.resume()
+
+    def set_audio_device(self, device: str) -> None:
+        """
+        Switch the audio output device. What is playing moves to the new device and keeps playing.
+        :param device: mpv device name, empty for mpv's automatic output.
+        """
+        self._player.set_audio_device(device)
 
     def stop(self) -> None:
         """Stop playback and invoke the done callback if present."""
@@ -141,52 +155,38 @@ class MpvMediaPlayer:
         """
         self._player.set_volume(volume)
 
-    def duck(self, owner: str, factor: float = 0.5) -> None:
+    def lower_volume(self, factor: float) -> None:
         """
-        Temporarily reduce volume, or pause playback in ``pause`` mode.
-        :param owner: Who asks: ``conversation``, ``timer``, ``announce`` or ``media_announcement``. The volume is restored when every owner has called :meth:`unduck`.
-        :param factor: Volume multiplier (0.0-1.0), not used in ``pause`` mode.
-        :raises ValueError: If the owner is not a known one.
+        Lower the volume for a ducking until :meth:`restore_volume`. The set volume stays, see :meth:`set_volume`.
+        :param factor: Fraction of the volume that is left, 0.0 (silent) to 1.0 (unchanged).
         """
-        self._check_duck_owner(owner)
-        with self._duck_lock:
-            self._duck_owners.add(owner)
-            self._log.debug("Duck requested by %s, factor %.2f (owners: %s)", owner, factor, sorted(self._duck_owners))
-            if self._duck_mode == "pause":
-                if self._player.state() == PlayerState.PLAYING and not self._paused_by_duck:
-                    self._log.debug("Pausing instead of ducking")
-                    self._paused_by_duck = True
-                    self._player.pause()
-            else:
-                self._player.duck(factor)
+        self._log.debug("Lowering the volume to %.2f for ducking", factor)
+        self._player.duck(factor)
 
-    def unduck(self, owner: str) -> None:
-        """
-        Restore volume (or resume playback in ``pause`` mode) after ducking, once no owner wants it ducked any more.
-        :param owner: The owner that called :meth:`duck`.
-        :raises ValueError: If the owner is not a known one.
-        """
-        self._check_duck_owner(owner)
+    def restore_volume(self) -> None:
+        """Give the volume back that :meth:`lower_volume` lowered."""
+        self._log.debug("Restoring the volume after ducking")
+        self._player.unduck()
+
+    def pause_for_duck(self) -> None:
+        """Pause playback for a ducking if it plays, to be resumed with :meth:`resume_after_duck`. Such a pause does not count for :attr:`is_paused`."""
         with self._duck_lock:
-            self._duck_owners.discard(owner)
-            if self._duck_owners:
-                self._log.debug("Unduck by %s, stays ducked for %s", owner, sorted(self._duck_owners))
-            else:
-                self._log.debug("Unduck by %s, no owner left", owner)
-                if self._duck_mode == "pause":
-                    if self._paused_by_duck:
-                        self._paused_by_duck = False
-                        if self._player.state() == PlayerState.PAUSED:
-                            self._log.debug("Resuming playback paused for ducking")
-                            self._player.resume()
-                else:
-                    self._player.unduck()
+            if self._player.state() == PlayerState.PLAYING and not self._paused_by_duck:
+                self._log.debug("Pausing for ducking")
+                self._paused_by_duck = True
+                self._player.pause()
+
+    def resume_after_duck(self) -> None:
+        """Resume playback that :meth:`pause_for_duck` paused. A pause, play, resume or stop from outside in between takes the pause over, then nothing happens."""
+        with self._duck_lock:
+            if not self._paused_by_duck:
+                return
+            self._paused_by_duck = False
+            if self._player.state() == PlayerState.PAUSED:
+                self._log.debug("Resuming playback paused for ducking")
+                self._player.resume()
 
     def _release_pause_by_duck(self) -> None:
         """A command from outside takes over a pause that only served ducking, so the unduck does not undo it."""
         with self._duck_lock:
             self._paused_by_duck = False
-
-    def _check_duck_owner(self, owner: str) -> None:
-        if owner not in _DUCK_OWNERS:
-            raise ValueError(f"Unknown duck owner {owner!r}, expected one of {_DUCK_OWNERS}")

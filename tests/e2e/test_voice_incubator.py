@@ -19,7 +19,9 @@ import pytest
 
 from .audio import PROBE_TONE_HZ, TTS_TONE_HZ, SpeakerRecorder, VirtualAudio, has_sound, has_tone, play_into_mic
 from .conftest import LVA_START_TIMEOUT, SETTLE_SECONDS, _free_port, _store_log
+from .fake_ha import FakeHomeAssistant, FixtureServer
 from .lva import LvaProcess
+from .music import RESTORED_SHARE, music_amplitude, start_music, stop_music
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
@@ -126,13 +128,27 @@ def incubator_port() -> int:
 
 
 @pytest.fixture(scope="module")
-def incubator_lva(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory, incubator_port: int) -> Iterator[LvaProcess]:
-    """An LVA in Voice Incubator mode, with a call timeout of 6 s so a test can wait for it."""
+def incubator_peripheral_port() -> int:
+    return _free_port()
+
+
+@pytest.fixture(scope="module")
+def incubator_lva(virtual_audio: VirtualAudio, tmp_path_factory: pytest.TempPathFactory, incubator_port: int, incubator_peripheral_port: int) -> Iterator[LvaProcess]:
+    """An LVA in Voice Incubator mode, with a call timeout of 6 s so a test can wait for it. Its --peripheral-port is not the one of the peripheral API here."""
     process = LvaProcess(
         _free_port(),
         _free_port(),
         tmp_path_factory.mktemp("lva-incubator"),
-        extra_args=["--enable-incubator", "1", "--incubator-port", str(incubator_port), "--incubator-call-timeout", str(CALL_TIMEOUT_SECONDS)],
+        extra_args=[
+            "--enable-incubator",
+            "1",
+            "--incubator-port",
+            str(incubator_port),
+            "--incubator-peripheral-port",
+            str(incubator_peripheral_port),
+            "--incubator-call-timeout",
+            str(CALL_TIMEOUT_SECONDS),
+        ],
     )
     process.start()
     try:
@@ -152,6 +168,15 @@ async def app(incubator_lva: LvaProcess, incubator_port: int) -> AsyncIterator[M
     await asyncio.sleep(SETTLE_SECONDS)
     yield mock_app
     await mock_app.close()
+
+
+@pytest.fixture
+async def incubator_ha(incubator_lva: LvaProcess) -> AsyncIterator[FakeHomeAssistant]:
+    """Home Assistant, connected to the ESPHome API of the LVA in Voice Incubator mode."""
+    home_assistant = FakeHomeAssistant()
+    await home_assistant.connect(incubator_lva.api_port)
+    yield home_assistant
+    await home_assistant.disconnect()
 
 
 async def start_call(app: MockApp) -> Dict[str, Any]:
@@ -272,3 +297,71 @@ async def test_a_call_can_follow_the_app_that_went_away_in_the_middle_of_one(app
         next_app.send_json(HANGUP, {"reason": "done"})
     finally:
         await next_app.close()
+
+
+# What Home Assistant gets in this mode: the media player, the microphone settings with the mute switch, the audio settings
+OFFERED_ENTITIES = [
+    "Media Player",
+    "Mute",
+    "Mic Auto Gain",
+    "Mic Noise Suppression",
+    "Mic Volume",
+    "Output Device Default",
+    "Output Device Music",
+    "Duck volume reduction",
+]
+
+
+async def test_home_assistant_gets_only_the_media_player_the_microphone_and_the_audio_settings(incubator_ha: FakeHomeAssistant) -> None:
+    """Home Assistant connects as usual, but the voice assistant entities are left to the app and no Assist satellite is announced."""
+    assert sorted(entity.name for entity in incubator_ha.entities) == sorted(OFFERED_ENTITIES)
+    assert (await incubator_ha.device_info()).voice_assistant_feature_flags == 0
+
+
+async def test_the_duck_volume_reduction_of_home_assistant_lowers_the_music_during_a_call(app: MockApp, incubator_ha: FakeHomeAssistant, speaker: SpeakerRecorder, media_server: FixtureServer) -> None:
+    """Music from Home Assistant is lowered by the duck volume reduction while a call is open, and returns when the call is over."""
+    duck = incubator_ha.entity_by_name("Duck volume reduction").key
+    incubator_ha.client.number_command(duck, 80)
+    normal = await start_music(incubator_ha, speaker, media_server)
+    try:
+        await start_call(app)
+        await asyncio.sleep(1.0)
+        ducked = music_amplitude(speaker)
+        app.send_json(HANGUP, {"reason": "done"})
+        await asyncio.sleep(2.0)
+        restored = music_amplitude(speaker)
+    finally:
+        await stop_music(incubator_ha)
+        incubator_ha.client.number_command(duck, 50)
+
+    assert ducked < normal * 0.5, f"music not lowered by 80 % during the call: {normal:.0f} -> {ducked:.0f}"
+    assert restored > normal * RESTORED_SHARE, f"music not restored after the call: {normal:.0f} -> {restored:.0f}"
+
+
+async def test_muting_in_home_assistant_ends_the_call_and_the_wake_word_stays_quiet(app: MockApp, incubator_ha: FakeHomeAssistant) -> None:
+    """The Mute switch cancels a call that is open, a wake word while muted starts nothing, and after unmuting a call starts again."""
+    mute = incubator_ha.entity_by_name("Mute").key
+    await start_call(app)
+    try:
+        incubator_ha.client.switch_command(mute, True)
+        assert await app.json_frame(CALL_END, timeout=5) == {"reason": "cancelled"}
+        app.send(AUDIO_OUT_END)
+        await asyncio.sleep(SETTLE_SECONDS)
+
+        await play_into_mic(FIXTURES_DIR / "okay_nabu.wav")
+        with pytest.raises(TimeoutError):
+            await app.frame(CALL_START, timeout=3)
+    finally:
+        incubator_ha.client.switch_command(mute, False)
+    await asyncio.sleep(SETTLE_SECONDS)
+
+    assert (await start_call(app))["wake_word"] == "okay_nabu"
+    app.send_json(HANGUP, {"reason": "done"})
+
+
+async def test_the_peripheral_api_listens_on_the_incubator_peripheral_port(incubator_lva: LvaProcess, incubator_peripheral_port: int) -> None:
+    """In this mode the peripheral API uses --incubator-peripheral-port, and --peripheral-port is not used."""
+    _, writer = await asyncio.open_connection("127.0.0.1", incubator_peripheral_port)
+    writer.close()
+    with pytest.raises(OSError):
+        await asyncio.open_connection("127.0.0.1", incubator_lva.peripheral_port)

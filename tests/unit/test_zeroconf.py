@@ -81,6 +81,15 @@ class TestInit:
 # ---------------------------------------------------------------------------
 
 
+class TestClose:
+    @pytest.mark.asyncio
+    async def test_the_announcement_and_the_sockets_are_closed(self):
+        zc = make_zeroconf()
+        zc._mock_zc.async_close = AsyncMock()
+        await zc.close()
+        zc._mock_zc.async_close.assert_awaited_once_with()
+
+
 class TestRegisterServer:
     @pytest.mark.asyncio
     async def test_register_service_called(self):

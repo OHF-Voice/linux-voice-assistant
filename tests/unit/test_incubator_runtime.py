@@ -2,10 +2,12 @@
 
 import asyncio
 import errno
+import socket
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from linux_voice_assistant.incubator.controls import IncubatorControls
 from linux_voice_assistant.incubator.protocol import FrameDecoder, MessageType
 from linux_voice_assistant.incubator.runtime import bind_with_retries, run_incubator
 from linux_voice_assistant.incubator.satellite import IncubatorSettings
@@ -38,6 +40,12 @@ class TestBindWithRetries:
         sleep.assert_awaited_once_with(2.5)
 
 
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
 def make_peripheral_api():
     api = MagicMock()
     api.start = AsyncMock()
@@ -48,11 +56,16 @@ def make_peripheral_api():
 
 @pytest.fixture
 def discovery():
-    with patch("linux_voice_assistant.incubator.runtime.IncubatorZeroconf") as zeroconf_class:
+    with (
+        patch("linux_voice_assistant.incubator.runtime.IncubatorZeroconf") as zeroconf_class,
+        patch("linux_voice_assistant.incubator.runtime.start_discovery", new_callable=AsyncMock) as esphome_discovery,
+    ):
         instance = MagicMock()
         instance.register = AsyncMock()
         instance.close = AsyncMock()
         zeroconf_class.return_value = instance
+        esphome_discovery.return_value = MagicMock(close=AsyncMock())
+        zeroconf_class.esphome = esphome_discovery
         yield zeroconf_class, instance
 
 
@@ -64,10 +77,11 @@ async def wait_for(condition, timeout=3.0):
         await asyncio.sleep(0.01)
 
 
-async def start_running(state, settings, api, discovery_enabled=True, start_audio=None):
+async def start_running(state, settings, api, discovery_enabled=True, start_audio=None, esphome_port=None):  # pylint: disable=too-many-arguments,too-many-positional-arguments
     start_audio = start_audio or MagicMock(return_value=(None, None))
-    task = asyncio.create_task(run_incubator(state, settings, discovery_enabled, api, None, start_audio))
-    await wait_for(lambda: state.incubator is not None and state.incubator._server is not None)
+    esphome_port = esphome_port or free_port()
+    task = asyncio.create_task(run_incubator(state, settings, esphome_port, discovery_enabled, api, start_audio))
+    await wait_for(lambda: state.incubator is not None and state.incubator._server is not None and start_audio.called)
     return task, start_audio
 
 
@@ -107,6 +121,16 @@ class TestRunIncubator:
         finally:
             await stop_running(task)
 
+    @pytest.mark.usefixtures("discovery")
+    async def test_the_peripheral_api_finds_the_controls_where_it_looks_for_the_connection_to_home_assistant(self, tmp_path):
+        state = make_state(tmp_path)
+        task, _ = await start_running(state, IncubatorSettings(port=0, host="127.0.0.1"), make_peripheral_api())
+        try:
+            assert isinstance(state.satellite, IncubatorControls)
+            assert state.satellite.pipeline is state.incubator
+        finally:
+            await stop_running(task)
+
     async def test_everything_is_given_back_when_it_ends(self, tmp_path, discovery):
         _, instance = discovery
         state = make_state(tmp_path)
@@ -115,6 +139,7 @@ class TestRunIncubator:
         satellite = state.incubator
         await stop_running(task)
         assert state.incubator is None
+        assert state.satellite is None
         assert satellite._server is None
         instance.close.assert_awaited_once()
         api.stop.assert_awaited_once()
@@ -141,9 +166,47 @@ class TestRunIncubator:
         start_audio = MagicMock(return_value=(None, None))
         with patch("linux_voice_assistant.incubator.runtime.bind_with_retries", new=AsyncMock(return_value=False)):
             with pytest.raises(SystemExit) as exit_info:
-                await run_incubator(state, IncubatorSettings(port=6055, host="127.0.0.1"), True, api, None, start_audio)
+                await run_incubator(state, IncubatorSettings(port=6055, host="127.0.0.1"), 6053, True, api, start_audio)
         assert exit_info.value.code == 1
         start_audio.assert_not_called()
         zeroconf_class.assert_not_called()
         api.stop.assert_awaited_once()
         assert state.incubator is None
+
+
+class TestHomeAssistantServer:
+    async def test_home_assistant_finds_the_esphome_api_next_to_the_satellite(self, tmp_path, discovery):
+        zeroconf_class, _ = discovery
+        state = make_state(tmp_path)
+        esphome_port = free_port()
+        task, _ = await start_running(state, IncubatorSettings(port=0, host="127.0.0.1"), make_peripheral_api(), esphome_port=esphome_port)
+        try:
+            _, writer = await asyncio.open_connection("127.0.0.1", esphome_port)
+            writer.close()
+            zeroconf_class.esphome.assert_awaited_once()
+            assert zeroconf_class.esphome.await_args.kwargs["port"] == esphome_port
+            assert zeroconf_class.esphome.await_args.kwargs["enabled"] is True
+            assert zeroconf_class.esphome.await_args.kwargs["encrypted"] is False
+        finally:
+            await stop_running(task)
+
+    async def test_the_esphome_server_and_its_announcement_end_with_the_mode(self, tmp_path, discovery):
+        zeroconf_class, _ = discovery
+        state = make_state(tmp_path)
+        esphome_port = free_port()
+        task, _ = await start_running(state, IncubatorSettings(port=0, host="127.0.0.1"), make_peripheral_api(), esphome_port=esphome_port)
+        await stop_running(task)
+        zeroconf_class.esphome.return_value.close.assert_awaited_once()
+        with pytest.raises(OSError):
+            await asyncio.open_connection("127.0.0.1", esphome_port)
+
+    async def test_an_esphome_port_that_stays_in_use_ends_the_process_before_audio_starts(self, tmp_path, discovery):
+        zeroconf_class, _ = discovery
+        state = make_state(tmp_path)
+        start_audio = MagicMock(return_value=(None, None))
+        with patch("linux_voice_assistant.incubator.runtime.bind_with_retries", new=AsyncMock(return_value=False)) as bind:
+            with pytest.raises(SystemExit):
+                await run_incubator(state, IncubatorSettings(port=0, host="127.0.0.1"), 6053, True, None, start_audio)
+        assert bind.await_count == 1
+        start_audio.assert_not_called()
+        zeroconf_class.assert_not_called()

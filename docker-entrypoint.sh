@@ -129,6 +129,10 @@ if [ -n "${MPV_PLAYER_DUCK_MODE}" ]; then
   EXTRA_ARGS+=( "--mpv-player-duck-mode" "$MPV_PLAYER_DUCK_MODE" )
 fi
 
+if [ -n "${DUCK_VOLUME_REDUCTION}" ]; then
+  EXTRA_ARGS+=( "--duck-volume-reduction" "$DUCK_VOLUME_REDUCTION" )
+fi
+
 if [ -n "${ENABLE_VOLUME_HARDWARE_SYNC}" ]; then
   EXTRA_ARGS+=( "--enable-volume-hardware-sync" "$ENABLE_VOLUME_HARDWARE_SYNC" )
 fi
@@ -181,6 +185,10 @@ if [ -n "${INCUBATOR_PORT}" ]; then
   EXTRA_ARGS+=( "--incubator-port" "$INCUBATOR_PORT" )
 fi
 
+if [ -n "${INCUBATOR_PERIPHERAL_PORT}" ]; then
+  EXTRA_ARGS+=( "--incubator-peripheral-port" "$INCUBATOR_PERIPHERAL_PORT" )
+fi
+
 if [ -n "${INCUBATOR_PREROLL_MS}" ]; then
   EXTRA_ARGS+=( "--incubator-preroll-ms" "$INCUBATOR_PREROLL_MS" )
 fi
@@ -191,6 +199,10 @@ fi
 
 if [ -n "${INCUBATOR_CALL_TIMEOUT}" ]; then
   EXTRA_ARGS+=( "--incubator-call-timeout" "$INCUBATOR_CALL_TIMEOUT" )
+fi
+
+if [ -n "${WAKE_WORD_VERIFICATION_TIMEOUT}" ]; then
+  EXTRA_ARGS+=( "--wake-word-verification-timeout" "$WAKE_WORD_VERIFICATION_TIMEOUT" )
 fi
 
 if [ "$LISTEN_DURING_WAKE_SOUND" = "1" ]; then

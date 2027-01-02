@@ -117,6 +117,11 @@ class IncubatorSatellite:  # pylint: disable=too-many-instance-attributes
         """True while a call is open (or about to open), so wake words are ignored."""
         return self._claimed
 
+    @property
+    def announcing(self) -> bool:
+        """Always False: the app has no announcements. Announcements of Home Assistant play through the media player."""
+        return False
+
     def handle_audio(self, audio_chunk: bytes, audio_chunk_2: Optional[bytes] = None) -> None:  # pylint: disable=unused-argument
         """
         Keep the audio for a pre-roll and send it to the app while a call is open. Called from the audio thread for every chunk, before the
@@ -150,6 +155,11 @@ class IncubatorSatellite:  # pylint: disable=too-many-instance-attributes
         start = call_start_for_detection(detection, self._state.available_wake_words, fallback)
         preroll = self._preroll.snapshot()
         self._schedule(self._begin_call, start.wake_word, preroll, (start.probability, start.max_probability, start.cutoff), detection)
+
+    def emit_media_playing(self) -> None:
+        """Tell the peripherals that a Sendspin player started playing. Skipped during a call, so it does not replace the state of the call."""
+        if not self.active:
+            self._emit(LVAEvent.MEDIA_PLAYER_PLAYING, None)
 
     def start_listening(self) -> None:
         """Open a call without a wake word (a button), with no audio from before it."""
@@ -362,7 +372,7 @@ class IncubatorSatellite:  # pylint: disable=too-many-instance-attributes
             self._call.timeout = loop.call_later(self._settings.call_timeout_seconds, self._on_timeout, self._call)
         if not self._ducked:
             self._ducked = True
-            self._state.duck_music(_DUCK_OWNER)
+            self._state.ducking.duck(_DUCK_OWNER)
         if not follow_up:
             if detection is not None:
                 self._emit(LVAEvent.WAKE_WORD_DETECTED, {"wake_word_id": detection.wake_word_id, "slot": detection.slot, "score": detection.score})
@@ -420,7 +430,7 @@ class IncubatorSatellite:  # pylint: disable=too-many-instance-attributes
             return
         if self._ducked:
             self._ducked = False
-            self._state.unduck_music(_DUCK_OWNER)
+            self._state.ducking.unduck(_DUCK_OWNER)
         self._release_claim()
         if call is not None:
             self._emit(LVAEvent.IDLE, None)

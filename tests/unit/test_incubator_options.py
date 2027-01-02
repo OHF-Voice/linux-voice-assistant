@@ -3,10 +3,9 @@
 import pytest
 
 from linux_voice_assistant.incubator.options import (
-    PERIPHERAL_PORT_WITH_INCUBATOR,
+    check_ports,
     incubator_settings,
     parse_output_rates,
-    peripheral_port_for_incubator,
 )
 
 
@@ -35,20 +34,30 @@ class TestParseOutputRates:
             parse_output_rates(text)
 
 
-class TestPeripheralPort:
-    def test_both_default_to_6055_so_the_peripheral_api_moves(self):
-        assert peripheral_port_for_incubator(6055, 6055) == PERIPHERAL_PORT_WITH_INCUBATOR == 6060
+class TestCheckPorts:
+    def test_the_defaults_fit_together(self):
+        check_ports(incubator_port=6055, peripheral_port=6060, esphome_port=6053)
 
-    def test_different_ports_are_kept(self):
-        assert peripheral_port_for_incubator(7000, 6055) == 7000
-        assert peripheral_port_for_incubator(6055, 6100) == 6055
+    @pytest.mark.parametrize("peripheral_port", [0, -1, 65536])
+    def test_a_peripheral_port_that_does_not_exist(self, peripheral_port):
+        with pytest.raises(ValueError, match="--incubator-peripheral-port: .* is not a port"):
+            check_ports(6055, peripheral_port, 6053)
 
-    def test_nothing_moves_without_a_peripheral_api(self):
-        assert peripheral_port_for_incubator(6055, 6055, peripheral_api_enabled=False) == 6055
+    def test_the_peripheral_api_must_not_use_the_port_of_the_satellite(self):
+        with pytest.raises(ValueError, match="--incubator-peripheral-port and --incubator-port"):
+            check_ports(6055, 6055, 6053)
 
-    def test_the_moved_port_must_not_be_the_port_of_the_satellite(self):
-        with pytest.raises(ValueError, match="different ports"):
-            peripheral_port_for_incubator(6060, 6060)
+    def test_the_peripheral_api_must_not_use_the_esphome_port(self):
+        with pytest.raises(ValueError, match="--incubator-peripheral-port and --port"):
+            check_ports(6055, 6053, 6053)
+
+    def test_the_satellite_must_not_use_the_esphome_port(self):
+        with pytest.raises(ValueError, match="--incubator-port and --port"):
+            check_ports(6053, 6060, 6053)
+
+    def test_without_a_peripheral_api_its_port_does_not_matter(self):
+        check_ports(6055, 6055, 6053, peripheral_api_enabled=False)
+        check_ports(6055, 0, 6053, peripheral_api_enabled=False)
 
 
 class TestIncubatorSettings:
